@@ -1,0 +1,27 @@
+{
+  "name": "words",
+  "productName": "AUTEVICO Bureau Words",
+  "version": "0.4.0",
+  "description": "AUTEVICO Bureau Words – word processor of AUTEVICO Bureau",
+  "license": "GPL-3.0-or-later",
+  "author": "AUTEVICO Bureau contributors",
+  "homepage": "https://github.com/Chrisski333/Words",
+  "private": true,
+  "scripts": {
+    "tauri": "tauri",
+    "dev": "tauri dev",
+    "build": "tauri build",
+    "android": "tauri android",
+    "ios": "tauri ios",
+    "locales": "node tools/make-locales.js",
+    "icons": "python3 tools/gen_icons.py && python3 tools/app_icons.py",
+    "dictionaries": "node tools/fetch-dictionaries.mjs",
+    "check": "node tools/make-locales.js --check && node --test test/*.test.mjs",
+    "test": "node --test test/*.test.mjs",
+    "test:ui": "node test/ui/run.mjs src-tauri/target/debug/words",
+    "test:rust": "cargo test --manifest-path src-tauri/Cargo.toml"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "2.13.1"
+  }
+}

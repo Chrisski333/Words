@@ -1,0 +1,85 @@
+# AUTEVICO Bureau Words – Hinweise für Claude Code
+
+AUTEVICO Bureau Words (kurz Words) ist die Textverarbeitung von AUTEVICO Bureau (GPL-3.0-or-later).
+Oberfläche: HTML, CSS und JavaScript (ES-Module, keine Laufzeit-Abhängigkeiten) in `app/renderer/`;
+Programm: Rust mit Tauri 2 in `src-tauri/` (Windows, macOS, Linux; Android und iOS/iPadOS vorbereitet).
+Vorgänger: WordSpace (Electron) und TextPAD (C++/Qt). Stand und offene Punkte in `README.md` (Deutsch).
+
+## Arbeitsweise
+
+- Code und Kommentare auf Englisch, README und Antworten an den Nutzer auf Deutsch.
+- Nach Änderungen: `npm test`, `npm run test:rust`, bei Änderungen am Programm oder an der
+  Oberfläche `cargo build --manifest-path src-tauri/Cargo.toml` und `xvfb-run npm run test:ui`.
+- README.md bei neuen Funktionen nachführen (Tabelle „Funktionen“, Abschnitt „Noch offen“).
+- Das Repository ist öffentlich: keine persönlichen Daten, Zugangsdaten oder lokalen Pfade einchecken.
+- Tauri-Versionen: Plattform-Crates (`webkit2gtk`, `webview2-com`, `windows`, `objc2-*`) müssen zu
+  den Versionen passen, die `wry` verwendet (siehe `Cargo.lock`).
+
+## Sicherheit
+
+- Die Oberfläche hat keinen direkten Systemzugriff; nur die Befehle in `src-tauri/src/lib.rs`
+  (`#[tauri::command]`), aufgerufen über `window.ws` (`app/renderer/bridge.js`). Jeder Befehl braucht
+  eine Berechtigung: in `src-tauri/build.rs` (Liste `COMMANDS`) und `capabilities/default.json`
+  (`allow-<befehl>`) eintragen. Nur das Fenster `main` hat Berechtigungen, die versteckten
+  Druckfenster (`wsprint://`) keine.
+- Dateien liest und schreibt das Programm nur, wenn der Nutzer sie ausgewählt hat (Dialog, Liste der
+  zuletzt verwendeten Dateien, Kommandozeile, „Öffnen mit“): `files.rs` (`Access`). Pfade sind auf
+  Desktop-Systemen Dateipfade, auf Android/iOS URIs der Dateiauswahl (`tauri-plugin-fs`).
+- Eingelesenes HTML läuft immer durch `sanitizeFragment` (`app/renderer/sanitize.js`, Positivlisten).
+- CSP in `src-tauri/tauri.conf.json`; keine Inline-Skripte.
+
+## Programm (src-tauri)
+
+- `lib.rs` – Befehle, Einstellungen (`settings.rs`, JSON im Konfigurationsordner), Hauptfenster
+  (Größe/Position, Schließen erst nach Rückfrage der Oberfläche: Ereignis `close-requested`, Befehl
+  `window_close_confirmed`), eine Instanz (`tauri-plugin-single-instance`, Ereignis `open-path`).
+- `files.rs` – Dialoge (`tauri-plugin-dialog`), Lesen/Schreiben (atomar über eine temporäre Datei),
+  Grenzen 64 MiB lesen. Binärdaten gehen roh über IPC (`tauri::ipc::Response`, Request-Body mit
+  Kopfzeilen `x-path`/`x-remember`).
+- `spell.rs` – Hunspell-Wörterbücher mit `spellbook` (Kodierung aus `SET` per `encoding_rs`), Ordner:
+  Ressourcen `dictionaries/` (von `npm run dictionaries`, nicht im Repository), Datenordner, Linux-System;
+  eigene Wörter in `<Datenordner>/words.dic`. Die Oberfläche markiert über `::highlight(ws-spell)`.
+- `fonts.rs` (Schriften mit `fontdb`), `clipboard.rs` (HTML/Text mit `arboard`, nur Desktop).
+- `printing/` – Druckdokument aus `print.js` in einem versteckten Fenster (eigenes Protokoll
+  `wsprint`); `linux.rs` (WebKitGTK-PrintOperation, „Print to File“), `windows.rs` (WebView2
+  `PrintToPdf`, `ShowPrintUI`), `apple.rs` (WKWebView `createPDF` je Seite, `pdfmerge.rs` fügt mit
+  `lopdf` zusammen und skaliert px → pt; Drucken über PDFKit bzw. `UIPrintInteractionController`),
+  `android.rs` (noch nicht verfügbar). `print.js` macht jede Seite 1 px kürzer als das Papier, sonst
+  fügt WebKit leere Seiten ein (`Geometry::step_px`).
+- WebKit (macOS, iOS, Linux) kennt `column-height`/`column-wrap` nicht: `columns.js` teilt dort
+  Abschnitte mit Spalten seitenweise in Container (`data-ws-cont`), `cleanForSave` fügt sie wieder zusammen.
+
+## Übersetzungen
+
+- Oberfläche in sieben Sprachen: de, en, fr, it, nl, pt, es. Texte im Code mit `t('English text')`.
+- Quelle: `tools/data.txt`, eine Zeile je Text: `Englischer Quelltext|de|fr|it|nl|pt|es`.
+- `npm run locales` erzeugt `app/renderer/locales/*.js` und meldet fehlende Texte als `MISSING '<Text>'`;
+  fehlende Zeilen in `data.txt` ergänzen, bis `ok` erscheint. Die erzeugten Dateien nicht von Hand ändern.
+
+## Symbole
+
+- SVG-Vorlagen in `tools/icons/icons.py` (Platzhalter `{fg}`, `{bg}`, `{ac}`, `{rd}` für Farben).
+- `npm run icons`: `tools/gen_icons.py` schreibt `app/renderer/icons.js`, `tools/app_icons.py` das
+  Programmsymbol für alle Systeme nach `src-tauri/icons/` (braucht `rsvg-convert`). Beide Ausgaben
+  nicht von Hand ändern.
+
+## Architektur (Kurzüberblick)
+
+- `editor.js` – Editor auf `contentEditable`, Auswahl als Zeichen-Offsets, eigenes Rückgängig (`history.js`).
+- `pages.js` – Seitenansicht: Blätter hinter dem Text, Seitenumbruch durch Abstände bzw. `.ws-push`-Elemente
+  zwischen Zeilen; `cleanForSave` entfernt diese Hilfen vor dem Speichern.
+- `notes.js` – Fuß- und Endnoten: Der Text einer Note steht im Attribut `data-note` ihrer Marke
+  (`<sup class="ws-note">`), so wirken Rückgängig und Kopieren ohne Extra-Verwaltung. `pages.js` reserviert Platz
+  für die Fußnoten jeder Seite und stellt die Noten zum Bearbeiten dar (`Editor.areas`).
+- `print.js` – Druck und PDF: jede Seite genau wie in der Seitenansicht (Absätze an den Hilfs-Abständen geteilt).
+- `formats/` – `txtp.js` (WordSpace `.wsd` und TextPAD `.txtp`, gleiches XML; unbekannte Abschnitte bleiben
+  roh erhalten), `html.js`, `text.js`, `zip.js` (ZIP lesen/schreiben mit `CompressionStream`, Grenzen gegen
+  ZIP-Bomben), `docx-read.js` und `docx-write.js` (Word), `odt-read.js` und `odt-write.js` (OpenDocument), `rtf-read.js` und `rtf-write.js` (RTF), `epub.js` (EPUB), `doc-read.js` (Word 97–2003: Compound File, Piece Table, CHPX/PAPX, SEPX, Kopf-/Fußzeilen, Bilder aus PICF und OfficeArt), `sheet.js` (Tabellen-Export XLSX/ODS/XLS/CSV). Maße: Längen in px (96 dpi), Schriftgrößen in pt,
+  Seiten in mm; in DOCX Twips (1/1440 Zoll, px = Twips/15), halbe Punkte für Schriftgrößen, EMU für Bilder.
+- `code.js` (Codeansicht: Scanner für die Syntaxhervorhebung, `CodeView` mit Textfeld über eingefärbtem `<pre>`; `doc.kind` 'rich' oder 'code'),
+  `comments.js` (Kommentare: Markierung `<span data-comment="id">`, Speicher `Comments`, Bereich `CommentsPane`), `bibliography.js` (Literaturverwaltung: `Library`, BibTeX/RIS, Zitat `<span data-cite="schlüssel;…|seite|id" class="ws-cite" contenteditable="false">`, Verzeichnis `<p data-bibliography>`; Dialoge in `bibliography-ui.js`), `columns.js` (Textspalten: Abschnitt `<div class="ws-columns" data-columns="TPCOL1|…">`, in der Seitenansicht CSS-Mehrspaltensatz mit `column-height`/`column-wrap`, eine Zeile je Seite, in WebKit `splitSections`; Umwandlung für .txtp, DOCX, ODT, RTF), `media.js` (Audio und Video: `MediaStore`, Bild `<img data-media="id">`, Abspieler `MediaPlayer`), `grammar.js` (Grammatikregeln, Markierung über die CSS Custom Highlight API `::highlight(ws-grammar)`, eigenes Kontextmenü), `typography.js` (OpenType-Funktionen: `font-feature-settings` ↔ Attribut `features` „liga=0,tnum=1“), `styles.js` (Formatvorlagen wie in Word: Absatz- und Zeichenvorlagen, eingebaute Vorlagen mit Word-IDs/-Namen `WORD_STYLE_IDS`/`WORD_STYLE_NAMES`, `builtInIdOf` erkennt Word- und LibreOffice-Namen; Absatzvorlage `data-style` am Block, Zeichenvorlage `<span data-style>`), `colors.js` (Farbauswahl wie in Word: `colorPalette`, `colorButton`, `moreColorsDialog`), `numwords.js` (Zahlwörter und Ordnungszahlen für Listenformate in sieben Sprachen), `tables.js`, `images.js`, `find.js`, `dialogs.js`, `ribbon.js`, `ui.js`.
+- `lists.js` – Listen wie in Word: `<ol>/<ul>/<li>` bleiben, die oberste Liste trägt die Definition (9 Ebenen, JSON) in `data-list`,
+  `data-continue` setzt die vorige Liste fort, `li[value]` setzt einen Nummerierungswert. `renumberLists` berechnet die Nummern
+  (`li[data-marker]`, gezeichnet über `::before`, CSS-Variablen `--wsl-*`), `repairLists` räumt ungültige Verschachtelung auf
+  (z. B. nach dem Einfügen); `cleanForSave` entfernt die berechneten Attribute. Dialoge in `lists-ui.js`.
+- `app.js` – Befehle, Menüband, Statusleiste, Backstage, Öffnen/Speichern.

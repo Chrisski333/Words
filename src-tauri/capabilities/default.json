@@ -1,0 +1,33 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "The commands of the main window (the hidden print windows get nothing).",
+  "windows": ["main"],
+  "permissions": [
+    "core:event:allow-listen",
+    "core:event:allow-unlisten",
+    "allow-app-info",
+    "allow-app-ready",
+    "allow-settings-get",
+    "allow-settings-set",
+    "allow-recent-list",
+    "allow-recent-clear",
+    "allow-file-open-dialog",
+    "allow-file-pick",
+    "allow-file-read",
+    "allow-file-save-dialog",
+    "allow-file-write",
+    "allow-pdf-export",
+    "allow-print-document",
+    "allow-open-external",
+    "allow-window-title",
+    "allow-window-close-confirmed",
+    "allow-window-request-close",
+    "allow-spell-languages",
+    "allow-spell-check",
+    "allow-spell-suggest",
+    "allow-spell-add",
+    "allow-font-families",
+    "allow-clipboard-read"
+  ]
+}
