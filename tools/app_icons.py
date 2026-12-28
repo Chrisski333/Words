@@ -3,7 +3,7 @@
 #
 # Writes the program icon for every system to src-tauri/icons (run: python3 tools/app_icons.py;
 # needs rsvg-convert from librsvg). The drawing is the AUTEVICO Bureau Words icon: a white "W"
-# and seven lines of text on a green gradient (#009933 to #00CC66), drawn on a 10000 x 10000 grid.
+# and six lines of text on a green gradient (#009933 to #00CC66), drawn on a 10000 x 10000 grid.
 #
 #   Windows   icon.ico: the full square; 16 to 32 px with three thicker lines (readable when small)
 #   macOS     icon.icns: the shape of macOS 11 and later (824 of 1024 px, rounded, with a shadow)
@@ -28,7 +28,7 @@ GREEN_B = '#00CC66'
 W_POINTS = ('5496.2,7503.8 6296.2,7503.8 6771.2,6553.8 7246.2,5603.8 7721.2,6553.8 8196.2,7503.8 '
             '8996.2,7503.8 8996.2,2503.8 8196.2,2503.8 8196.2,5903.8 8121.2,5753.8 7246.2,4003.8 '
             '6371.2,5753.8 6296.2,5903.8 6296.2,2503.8 5496.2,2503.8')
-LINES = [2503.8, 3278.8, 4053.8, 4803.8, 5553.8, 6328.8, 7103.8]   # height 400 each
+LINES = [2503.8, 3423.8, 4343.8, 5263.8, 6183.8, 7103.8]   # height 400 each
 SMALL_LINES = [2500, 4375, 6250]   # height 1250 each: whole pixels at 16 and 32 px
 
 
