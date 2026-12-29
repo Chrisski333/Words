@@ -3190,7 +3190,10 @@ async function documentProperties() {
 
 async function exportPdf() {
   if (info.platform === 'android') {
-    message(t('Export as PDF'), t('This function is not available on this system yet.'));
+    // Android: the print dialog of the system saves the pages as a PDF file
+    const go = await dialog(t('Export as PDF'), el('p', { class: 'message' },
+      t('Choose "Save as PDF" as the printer in the next dialog.')), okCancel());
+    if (go) await printDocument();
     return;
   }
   const choice = await pdfVersionDialog(t('Export as PDF'), lastPdfExport, '');

@@ -115,6 +115,7 @@ export default {
  "Check against": "Comprobar según",
  "Check spelling while typing": "Revisar la ortografía al escribir",
  "Checks whether the file meets the PDF/A requirements": "Comprueba si el archivo cumple los requisitos PDF/A",
+ "Choose \"Save as PDF\" as the printer in the next dialog.": "Elija «Guardar como PDF» como impresora en el siguiente cuadro de diálogo.",
  "Citation style:": "Estilo de cita:",
  "Citations and bibliography": "Citas y bibliografía",
  "Cites one or more sources at the cursor": "Cita una o varias fuentes en el cursor",

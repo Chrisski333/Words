@@ -115,6 +115,7 @@ export default {
  "Check against": "Controleren volgens",
  "Check spelling while typing": "Spelling controleren tijdens het typen",
  "Checks whether the file meets the PDF/A requirements": "Controleert of het bestand aan de PDF/A-eisen voldoet",
+ "Choose \"Save as PDF\" as the printer in the next dialog.": "Kies in het volgende venster ‘Opslaan als PDF’ als printer.",
  "Citation style:": "Citeerstijl:",
  "Citations and bibliography": "Citaten en literatuurlijst",
  "Cites one or more sources at the cursor": "Citeert een of meer bronnen bij de cursor",

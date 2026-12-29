@@ -1,6 +1,12 @@
 # Tests and builds AUTEVICO Bureau Words (Tauri) for Windows, macOS, Linux and Android, and
 # checks that it compiles for iOS (in the macOS job). The programs can be downloaded from the run ("Artifacts");
 # a pushed tag "v*" also attaches the desktop programs to the GitHub release of that tag.
+# The packages are signed when the secrets for it are set in the repository (README, "Signieren"):
+#   Windows  WINDOWS_CERTIFICATE (PFX, base64), WINDOWS_CERTIFICATE_PASSWORD
+#   macOS    APPLE_CERTIFICATE (P12, base64), APPLE_CERTIFICATE_PASSWORD, APPLE_SIGNING_IDENTITY;
+#            notarization also with APPLE_ID, APPLE_PASSWORD (app-specific password), APPLE_TEAM_ID
+#   Android  ANDROID_KEYSTORE (JKS, base64), ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD
+# Without them the packages are built unsigned.
 name: Build
 
 on:
@@ -63,6 +69,10 @@ jobs:
             name: linux
             args: ""
     runs-on: ${{ matrix.os }}
+    env:
+      HAS_WINDOWS_CERTIFICATE: ${{ secrets.WINDOWS_CERTIFICATE != '' }}
+      HAS_APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE != '' }}
+      HAS_APPLE_ID: ${{ secrets.APPLE_ID != '' }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -83,8 +93,48 @@ jobs:
           key: ${{ matrix.name }}
       - run: npm ci
       - run: npm run dictionaries
+      - name: Signing certificate (Windows)
+        if: matrix.name == 'windows' && env.HAS_WINDOWS_CERTIFICATE == 'true'
+        shell: pwsh
+        env:
+          WINDOWS_CERTIFICATE: ${{ secrets.WINDOWS_CERTIFICATE }}
+          WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+        run: |
+          $pfx = Join-Path $env:RUNNER_TEMP 'certificate.pfx'
+          [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:WINDOWS_CERTIFICATE))
+          $password = ConvertTo-SecureString $env:WINDOWS_CERTIFICATE_PASSWORD -AsPlainText -Force
+          $certificate = Import-PfxCertificate -FilePath $pfx -CertStoreLocation Cert:\CurrentUser\My -Password $password
+          Remove-Item $pfx
+          $config = @{ bundle = @{ windows = @{ certificateThumbprint = $certificate.Thumbprint; digestAlgorithm = 'sha256'; timestampUrl = 'http://timestamp.digicert.com' } } }
+          $config | ConvertTo-Json -Depth 5 | Set-Content -Path (Join-Path $env:RUNNER_TEMP 'signing.json')
+          "SIGN_ARGS=--config $(Join-Path $env:RUNNER_TEMP 'signing.json')" >> $env:GITHUB_ENV
+      - name: Signing certificate (macOS)
+        if: matrix.name == 'macos' && env.HAS_APPLE_CERTIFICATE == 'true'
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+        run: |
+          {
+            echo "APPLE_CERTIFICATE=$APPLE_CERTIFICATE"
+            echo "APPLE_CERTIFICATE_PASSWORD=$APPLE_CERTIFICATE_PASSWORD"
+            echo "APPLE_SIGNING_IDENTITY=$APPLE_SIGNING_IDENTITY"
+          } >> "$GITHUB_ENV"
+      - name: Notarization (macOS)
+        if: matrix.name == 'macos' && env.HAS_APPLE_CERTIFICATE == 'true' && env.HAS_APPLE_ID == 'true'
+        env:
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          {
+            echo "APPLE_ID=$APPLE_ID"
+            echo "APPLE_PASSWORD=$APPLE_PASSWORD"
+            echo "APPLE_TEAM_ID=$APPLE_TEAM_ID"
+          } >> "$GITHUB_ENV"
       - name: Build
-        run: npx tauri build ${{ matrix.args }}
+        shell: bash
+        run: npx tauri build ${{ matrix.args }} $SIGN_ARGS
       - name: Compile for iOS (device and simulator)
         if: matrix.name == 'macos'
         working-directory: src-tauri
@@ -115,9 +165,11 @@ jobs:
             src-tauri/target/**/release/bundle/appimage/*.AppImage
 
   android:
-    name: Build Android (APK, debug)
+    name: Build Android (APK; signed release APK and AAB with a key)
     needs: test
     runs-on: ubuntu-26.04
+    env:
+      HAS_ANDROID_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE != '' }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -141,14 +193,30 @@ jobs:
           key: android
       - run: npm ci
       - run: npm run dictionaries
-      - name: Android project
+      - name: Signing key
+        if: env.HAS_ANDROID_KEYSTORE == 'true'
+        env:
+          ANDROID_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}
+        run: |
+          echo "$ANDROID_KEYSTORE" | base64 --decode > "$RUNNER_TEMP/upload.jks"
+          echo "ANDROID_KEYSTORE_FILE=$RUNNER_TEMP/upload.jks" >> "$GITHUB_ENV"
+      - name: Android project (icons, print plugin, signing)
         run: |
           npx tauri android init --ci
-          cp -r src-tauri/icons/android/. src-tauri/gen/android/app/src/main/res/
+          node tools/android-project.mjs
       - name: Build
         run: npx tauri android build --ci --debug --apk
+      - name: Build (release, signed)
+        if: env.HAS_ANDROID_KEYSTORE == 'true'
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: npx tauri android build --ci --apk --aab
       - uses: actions/upload-artifact@v7
         with:
           name: Words-android
-          path: src-tauri/gen/android/app/build/outputs/apk/**/*.apk
+          path: |
+            src-tauri/gen/android/app/build/outputs/apk/**/*.apk
+            src-tauri/gen/android/app/build/outputs/bundle/**/*.aab
           if-no-files-found: error

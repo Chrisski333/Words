@@ -9,9 +9,9 @@
 //   Windows  WebView2 PrintToPdf / the print dialog of the system
 //   macOS    WKWebView createPDF for each page, joined into one file; printing through PDFKit
 //   iOS      WKWebView createPDF; printing through UIPrintInteractionController
-//   Android  not available yet
+//   Android  PrintManager of the system (its dialog also saves a PDF file); no PDF export of its own
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{mpsc, Mutex};
@@ -41,6 +41,8 @@ use apple as platform;
 mod android;
 #[cfg(target_os = "android")]
 use android as platform;
+#[cfg(target_os = "android")]
+pub use android::plugin as android_plugin;
 
 pub const SCHEME: &str = "wsprint";
 
@@ -68,6 +70,18 @@ impl Geometry {
     }
 }
 
+// The title of the print document (the name of a print job).
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
+pub fn title_of(html: &str) -> String {
+    let title = html.find("<title>").and_then(|a| html[a + 7..].find("</title>").map(|b| &html[a + 7..a + 7 + b])).unwrap_or("");
+    let title = title.replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&#39;", "'").replace("&amp;", "&");
+    if title.trim().is_empty() {
+        "Document".into()
+    } else {
+        title.chars().take(100).collect()
+    }
+}
+
 // Reads "@page { size: 210mm 297mm; ...}" and counts the pages (<div class="ws-page">).
 pub fn geometry(html: &str) -> Geometry {
     let mut g = Geometry { width_mm: 210.0, height_mm: 297.0, pages: 1 };
@@ -91,7 +105,7 @@ pub fn geometry(html: &str) -> Geometry {
     g
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, Deserialize)]
 pub struct PrintResult {
     pub success: bool,
     pub reason: String,
@@ -131,12 +145,14 @@ fn print_url(id: &str) -> tauri::Url {
 }
 
 // A hidden window with the print document, once it has loaded.
+#[cfg_attr(target_os = "android", allow(dead_code))]
 pub struct PrintWindow<R: Runtime> {
     pub window: WebviewWindow<R>,
     id: String,
     app: AppHandle<R>,
 }
 
+#[cfg_attr(target_os = "android", allow(dead_code))]
 impl<R: Runtime> PrintWindow<R> {
     pub fn open(app: &AppHandle<R>, html: String, geo: &Geometry) -> Result<Self, String> {
         let store = app.state::<PrintStore>();
@@ -187,29 +203,38 @@ pub fn export_pdf<R: Runtime>(
     target: &str,
     options: Option<&crate::pdf::export::ExportOptions>,
 ) -> Result<(), String> {
-    if cfg!(target_os = "android") {
-        return Err("NOT_AVAILABLE".into());
+    #[cfg(target_os = "android")]
+    {
+        let _ = (app, html, target, options);
+        Err("NOT_AVAILABLE".into())
     }
-    let geo = geometry(&html);
-    let win = PrintWindow::open(app, html, &geo)?;
-    let mut bytes = platform::pdf(&win.window, &geo)?;
-    drop(win);
-    // Version, PDF/A, bookmarks, links, metadata (pdf/export.rs).
-    if let Some(options) = options {
-        bytes = crate::pdf::export::finish(bytes, options)?;
+    #[cfg(not(target_os = "android"))]
+    {
+        let geo = geometry(&html);
+        let win = PrintWindow::open(app, html, &geo)?;
+        let mut bytes = platform::pdf(&win.window, &geo)?;
+        drop(win);
+        // Version, PDF/A, bookmarks, links, metadata (pdf/export.rs).
+        if let Some(options) = options {
+            bytes = crate::pdf::export::finish(bytes, options)?;
+        }
+        crate::files::write(app, target, &bytes)
     }
-    crate::files::write(app, target, &bytes)
 }
 
 // Prints the print document with the print dialog of the system.
 pub fn print<R: Runtime>(app: &AppHandle<R>, html: String) -> Result<PrintResult, String> {
-    if cfg!(target_os = "android") {
-        return Err("NOT_AVAILABLE".into());
-    }
     let geo = geometry(&html);
-    let win = PrintWindow::open(app, html, &geo)?;
-    let main = app.get_webview_window("main");
-    platform::print(win, main.as_ref(), &geo)
+    #[cfg(target_os = "android")]
+    {
+        platform::print(app, &html, &geo)
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let win = PrintWindow::open(app, html, &geo)?;
+        let main = app.get_webview_window("main");
+        platform::print(win, main.as_ref(), &geo)
+    }
 }
 
 // A temporary file name for the PDF of the engine.
