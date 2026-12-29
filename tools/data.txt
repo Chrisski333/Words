@@ -951,3 +951,20 @@ Speech output is not available on this system. Install speech-dispatcher or espe
 Tap the microphone key of the on-screen keyboard to dictate.|Tippen Sie zum Diktieren auf die Mikrofontaste der Bildschirmtastatur.|Pour dicter, touchez la touche microphone du clavier à l'écran.|Per dettare, tocca il tasto del microfono della tastiera su schermo.|Tik op de microfoontoets van het schermtoetsenbord om te dicteren.|Para ditar, toque na tecla do microfone do teclado no ecrã.|Para dictar, toque la tecla del micrófono del teclado en pantalla.
 Types what you say with the dictation of the system|Schreibt mit der Diktierfunktion des Systems, was Sie sagen|Écrit ce que vous dites avec la dictée du système|Scrive ciò che dici con la dettatura del sistema|Typt wat u zegt met de dicteerfunctie van het systeem|Escreve o que diz com o ditado do sistema|Escribe lo que dice con el dictado del sistema
 Choose "Save as PDF" as the printer in the next dialog.|Wählen Sie im nächsten Dialog „Als PDF speichern“ als Drucker.|Choisissez « Enregistrer au format PDF » comme imprimante dans la boîte de dialogue suivante.|Scegli «Salva come PDF» come stampante nella finestra successiva.|Kies in het volgende venster ‘Opslaan als PDF’ als printer.|Escolha «Guardar como PDF» como impressora na caixa de diálogo seguinte.|Elija «Guardar como PDF» como impresora en el siguiente cuadro de diálogo.
+Dashed underline|Gestrichelt unterstrichen|Soulignement en tirets|Sottolineatura tratteggiata|Gestippelde onderstreping (streepjes)|Sublinhado tracejado|Subrayado discontinuo
+Dotted underline|Gepunktet unterstrichen|Soulignement pointillé|Sottolineatura punteggiata|Gestippelde onderstreping|Sublinhado pontilhado|Subrayado de puntos
+Double strikethrough|Doppelt durchgestrichen|Barré double|Barrato doppio|Dubbel doorhalen|Rasurado duplo|Tachado doble
+Double underline|Doppelt unterstrichen|Soulignement double|Sottolineatura doppia|Dubbele onderstreping|Sublinhado duplo|Subrayado doble
+More Underlines...|Weitere Unterstreichungen...|Autres soulignements...|Altre sottolineature...|Meer onderstrepingen...|Mais sublinhados...|Más subrayados...
+No Strikethrough|Nicht durchgestrichen|Aucun barré|Nessun barrato|Geen doorhaling|Sem rasurado|Sin tachado
+No Underline|Nicht unterstrichen|Aucun soulignement|Nessuna sottolineatura|Geen onderstreping|Sem sublinhado|Sin subrayado
+Single strikethrough|Einfach durchgestrichen|Barré simple|Barrato singolo|Enkel doorhalen|Rasurado simples|Tachado simple
+Single underline|Einfach unterstrichen|Soulignement simple|Sottolineatura singola|Enkele onderstreping|Sublinhado simples|Subrayado simple
+Strikethrough Color|Farbe der Durchstreichung|Couleur du barré|Colore barrato|Kleur van doorhaling|Cor do rasurado|Color del tachado
+Thick dashed underline|Dick gestrichelt unterstrichen|Soulignement épais en tirets|Sottolineatura tratteggiata spessa|Dikke onderstreping (streepjes)|Sublinhado tracejado espesso|Subrayado discontinuo grueso
+Thick dotted underline|Dick gepunktet unterstrichen|Soulignement pointillé épais|Sottolineatura punteggiata spessa|Dikke gestippelde onderstreping|Sublinhado pontilhado espesso|Subrayado de puntos grueso
+Thick strikethrough|Dick durchgestrichen|Barré épais|Barrato spesso|Dikke doorhaling|Rasurado espesso|Tachado grueso
+Thick underline|Dick unterstrichen|Soulignement épais|Sottolineatura spessa|Dikke onderstreping|Sublinhado espesso|Subrayado grueso
+Thick wavy underline|Dick gewellt unterstrichen|Soulignement ondulé épais|Sottolineatura ondulata spessa|Dikke golvende onderstreping|Sublinhado ondulado espesso|Subrayado ondulado grueso
+Underline Color|Farbe der Unterstreichung|Couleur de soulignement|Colore sottolineatura|Kleur van onderstreping|Cor do sublinhado|Color de subrayado
+Wavy underline|Gewellt unterstrichen|Soulignement ondulé|Sottolineatura ondulata|Golvende onderstreping|Sublinhado ondulado|Subrayado ondulado

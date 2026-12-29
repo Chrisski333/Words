@@ -23,6 +23,7 @@ import { makeRevision } from '../revisions.js';
 import { applyTextBoxProps, createTextBox, DEFAULT_WIDTH } from '../textboxes.js';
 import { createMath, fromOmml, mathFromTree } from '../math.js';
 import { FormatError, cleanProperties } from './txtp.js';
+import { THICK_LINE, underlineCss } from './docx-write.js';
 import { t } from '../i18n.js';
 
 const MAX_DEPTH = 16;
@@ -122,7 +123,10 @@ function runProps(rPr) {
   }
   const strike = toggle(rPr, 'strike');
   const dstrike = toggle(rPr, 'dstrike');
-  if (strike !== undefined || dstrike !== undefined) p.strike = !!(strike || dstrike);
+  if (strike !== undefined || dstrike !== undefined) {
+    p.strike = !!(strike || dstrike);
+    p.dstrike = !!dstrike;
+  }
   const va = val(rPr, 'vertAlign');
   if (va) p.vertAlign = va;
   const sz = num(val(rPr, 'sz'));
@@ -1365,11 +1369,14 @@ function styledSpan(p, base, reader) {
   if (p.strike) deco.push('line-through');
   if (deco.length) {
     s.textDecorationLine = deco.join(' ');
-    if (p.underline === 'double') s.textDecorationStyle = 'double';
-    else if (p.underline === 'dotted' || p.underline === 'dottedHeavy') s.textDecorationStyle = 'dotted';
-    else if (/^dash/.test(p.underline || '')) s.textDecorationStyle = 'dashed';
-    else if (/^wav/.test(p.underline || '')) s.textDecorationStyle = 'wavy';
-    if (p.underlineColor) s.textDecorationColor = p.underlineColor;
+    if (p.underline && p.underline !== 'none') {
+      const css = underlineCss(p.underline);
+      if (css.style) s.textDecorationStyle = css.style;
+      if (css.thick) s.textDecorationThickness = THICK_LINE;
+      if (p.underlineColor) s.textDecorationColor = p.underlineColor;
+    } else if (p.dstrike) {
+      s.textDecorationStyle = 'double';
+    }
   } else if ((p.underline === 'none' && base.underline && base.underline !== 'none') || (p.strike === false && base.strike)) {
     s.textDecorationLine = 'none';
   }

@@ -104,7 +104,7 @@ function el(tag) {
 }
 
 function newChar() {
-  return { bold: false, italic: false, underline: false, strike: false, size: 24, font: -1, color: 0, background: 0,
+  return { bold: false, italic: false, underline: false, ulKind: '', ulColor: 0, strike: false, dstrike: false, size: 24, font: -1, color: 0, background: 0,
     vert: '', caps: false, smallCaps: false, hidden: false, rev: '', revAuthor: 0, revDate: 0, lang: '', spacing: 0, charStyle: -1 };
 }
 
@@ -366,9 +366,15 @@ class RtfReader {
       case 'plain': s.char = { ...newChar(), font: this.defaultFont }; break;
       case 'b': ch.bold = on; break;
       case 'i': ch.italic = on; break;
-      case 'ul': case 'uld': case 'uldb': case 'uldash': case 'ulw': case 'ulwave': case 'ulth': ch.underline = on; break;
+      case 'ul': case 'ulw': ch.underline = on; ch.ulKind = ''; break;
+      case 'uld': case 'uldb': case 'uldash': case 'ulwave': case 'ulth': case 'ulthd': case 'ulthdash': case 'ulhwave':
+        ch.underline = on;
+        ch.ulKind = on ? name : '';
+        break;
+      case 'ulc': ch.ulColor = param ?? 0; break;
       case 'ulnone': ch.underline = false; break;
-      case 'strike': case 'striked': ch.strike = on; break;
+      case 'strike': ch.strike = on; break;
+      case 'striked': ch.strike = on; ch.dstrike = on; break;
       case 'fs': if (param > 0) ch.size = param; break;
       case 'f':
         if (s.dest === 'fonttbl' || s.dest === 'font') {
@@ -1457,7 +1463,18 @@ class RtfReader {
     const deco = [];
     if (c.underline) deco.push('underline');
     if (c.strike) deco.push('line-through');
-    if (deco.length && (c.underline !== base.underline || c.strike !== base.strike)) s.textDecorationLine = deco.join(' ');
+    if (deco.length && (c.underline !== base.underline || c.strike !== base.strike || c.ulKind || c.ulColor || c.dstrike)) {
+      s.textDecorationLine = deco.join(' ');
+      if (c.underline) {
+        const k = c.ulKind;
+        const style = k === 'uldb' ? 'double' : k === 'uld' || k === 'ulthd' ? 'dotted' : k === 'uldash' || k === 'ulthdash' ? 'dashed' : k === 'ulwave' || k === 'ulhwave' ? 'wavy' : '';
+        if (style) s.textDecorationStyle = style;
+        if (k.startsWith('ulth') || k === 'ulhwave') s.textDecorationThickness = '0.14em';
+        if (c.ulColor && this.colors[c.ulColor]) s.textDecorationColor = this.colors[c.ulColor];
+      } else if (c.dstrike) {
+        s.textDecorationStyle = 'double';
+      }
+    }
     else if (!deco.length && (base.underline || base.strike)) s.textDecorationLine = 'none';
     if (c.size !== base.size && !c.vert) s.fontSize = `${c.size / 2}pt`;
     const font = this.fonts.get(c.font >= 0 ? c.font : this.defaultFont);

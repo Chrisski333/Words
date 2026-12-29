@@ -127,9 +127,22 @@ function textProps(tp, fonts) {
   const style = attr(tp, 'font-style');
   if (style) p.italic = style === 'italic' || style === 'oblique';
   const ul = attr(tp, 'text-underline-style');
-  if (ul) p.underline = ul !== 'none';
+  if (ul) {
+    p.underline = ul !== 'none';
+    if (p.underline) {
+      const type = attr(tp, 'text-underline-type');
+      p.ulStyle = type === 'double' ? 'double' : ul === 'dotted' ? 'dotted' : /dash/.test(ul) ? 'dashed' : ul === 'wave' ? 'wavy' : '';
+      p.ulThick = /^(bold|thick)$/.test(attr(tp, 'text-underline-width') || '');
+      const uc = attr(tp, 'text-underline-color');
+      p.ulColor = uc && uc !== 'font-color' ? color(uc) : null;
+    }
+  }
   const lt = attr(tp, 'text-line-through-style');
-  if (lt) p.strike = lt !== 'none';
+  if (lt) {
+    p.strike = lt !== 'none';
+    p.dstrike = p.strike && attr(tp, 'text-line-through-type') === 'double';
+    p.thickStrike = p.strike && /^(bold|thick)$/.test(attr(tp, 'text-line-through-width') || '');
+  }
   const c = attr(tp, 'color');
   if (c) p.color = color(c);
   if (attr(tp, 'use-window-font-color') === 'true') p.color = null;
@@ -1239,8 +1252,17 @@ function spanFor(p, base) {
   const deco = [];
   if (p.underline) deco.push('underline');
   if (p.strike) deco.push('line-through');
-  if (deco.length) s.textDecorationLine = deco.join(' ');
-  else if (p.underline === false || p.strike === false) s.textDecorationLine = 'none';
+  if (deco.length) {
+    s.textDecorationLine = deco.join(' ');
+    if (p.underline) {
+      if (p.ulStyle) s.textDecorationStyle = p.ulStyle;
+      if (p.ulThick) s.textDecorationThickness = '0.14em';
+      if (p.ulColor) s.textDecorationColor = p.ulColor;
+    } else {
+      if (p.dstrike) s.textDecorationStyle = 'double';
+      if (p.thickStrike) s.textDecorationThickness = '0.14em';
+    }
+  } else if (p.underline === false || p.strike === false) s.textDecorationLine = 'none';
   if (differs('size')) s.fontSize = `${round(p.size, 1)}pt`;
   else if (p.sizePercent && p.sizePercent !== 100 && !p.vertAlign) s.fontSize = `${round(p.sizePercent / 100, 3)}em`;
   if (differs('font')) s.fontFamily = /[\s,]/.test(p.font) ? `"${p.font.replace(/"/g, '')}"` : p.font;

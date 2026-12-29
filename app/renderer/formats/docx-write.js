@@ -772,14 +772,46 @@ function getStyle(element, property) {
   return element.style.getPropertyValue(property);
 }
 
+// A thick underline or strikethrough (Word: "thick", "dottedHeavy", ...; ODF: width "bold").
+export const THICK_LINE = '0.14em';
+export function isThickLine(value) {
+  const v = String(value || '').trim();
+  const n = parseFloat(v);
+  if (!Number.isFinite(n)) return v === 'thick';
+  return v.endsWith('em') ? n >= 0.1 : v.endsWith('pt') ? n >= 1.4 : v.endsWith('px') ? n >= 1.9 : false;
+}
+
+// Word's underline values from CSS: line style and thickness.
+const HEAVY = { single: 'thick', dotted: 'dottedHeavy', dash: 'dashedHeavy', wave: 'wavyHeavy' };
+export function underlineValue(style, thickness) {
+  const base = style === 'double' ? 'double' : style === 'dotted' ? 'dotted' : style === 'dashed' ? 'dash' : style === 'wavy' ? 'wave' : 'single';
+  return isThickLine(thickness) ? HEAVY[base] || base : base;
+}
+
+// CSS from Word's underline values (style, thickness).
+export function underlineCss(value) {
+  const v = String(value || 'single');
+  const style = /^double|Double$/.test(v) ? 'double' : /^dotted|^dotDash|^dotDotDash/.test(v) ? 'dotted' : /^dash/.test(v) ? 'dashed' : /^wav/.test(v) ? 'wavy' : '';
+  return { style, thick: /Heavy$|^thick$/.test(v) };
+}
+
 // The character format of an element on top of the inherited one.
 export function mergeFormat(format, element) {
   const f = { ...format };
   const tag = element.nodeName;
   if (tag === 'B' || tag === 'STRONG') f.bold = true;
   if (tag === 'I' || tag === 'EM') f.italic = true;
-  if (tag === 'U') f.underline = 'single';
-  if (tag === 'S') f.strike = true;
+  if (tag === 'U') {
+    // <u> with a line style, thickness and colour (the underline menu)
+    f.underline = underlineValue(element.style?.textDecorationStyle, element.style?.textDecorationThickness);
+    const uc = cssColorToHex(element.style?.textDecorationColor);
+    if (uc) f.underlineColor = uc;
+  }
+  if (tag === 'S') {
+    f.strike = true;
+    f.dstrike = element.style?.textDecorationStyle === 'double';
+    f.thickStrike = isThickLine(element.style?.textDecorationThickness);
+  }
   if (tag === 'SUB') f.vertAlign = 'subscript';
   if (tag === 'SUP') f.vertAlign = 'superscript';
   if (tag === 'CODE') f.font = 'Consolas';
@@ -794,12 +826,22 @@ export function mergeFormat(format, element) {
     if (line.includes('none')) {
       f.underline = null;
       f.strike = false;
+      f.dstrike = false;
+      f.thickStrike = false;
     }
     if (line.includes('underline')) {
-      const st = s.textDecorationStyle;
-      f.underline = st === 'double' ? 'double' : st === 'dotted' ? 'dotted' : st === 'dashed' ? 'dash' : st === 'wavy' ? 'wave' : 'single';
+      f.underline = underlineValue(s.textDecorationStyle, s.textDecorationThickness);
+      const uc = cssColorToHex(s.textDecorationColor);
+      if (uc) f.underlineColor = uc;
     }
-    if (line.includes('line-through')) f.strike = true;
+    if (line.includes('line-through')) {
+      f.strike = true;
+      // style and thickness belong to the strikethrough when the text has no underline
+      if (!line.includes('underline')) {
+        f.dstrike = s.textDecorationStyle === 'double';
+        f.thickStrike = isThickLine(s.textDecorationThickness);
+      }
+    }
   }
   if (s.verticalAlign === 'super') f.vertAlign = 'superscript';
   else if (s.verticalAlign === 'sub') f.vertAlign = 'subscript';
@@ -851,11 +893,11 @@ function runProps(f) {
   if (f.italic !== undefined) p += f.italic ? '<w:i/><w:iCs/>' : '<w:i w:val="0"/><w:iCs w:val="0"/>';
   if (f.caps) p += '<w:caps/>';
   if (f.smallCaps) p += '<w:smallCaps/>';
-  if (f.strike) p += '<w:strike/>';
+  if (f.strike) p += f.dstrike ? '<w:dstrike/>' : '<w:strike/>';
   if (f.color) p += `<w:color w:val="${f.color.slice(1)}"/>`;
   if (f.spacing) p += `<w:spacing w:val="${Math.round(f.spacing * 20)}"/>`;
   if (f.size) p += `<w:sz w:val="${Math.round(f.size * 2)}"/><w:szCs w:val="${Math.round(f.size * 2)}"/>`;
-  if (f.underline) p += `<w:u w:val="${f.underline}"/>`;
+  if (f.underline) p += `<w:u w:val="${f.underline}"${f.underlineColor ? ` w:color="${f.underlineColor.slice(1)}"` : ''}/>`;
   if (f.background) p += `<w:shd w:val="clear" w:color="auto" w:fill="${f.background.slice(1)}"/>`;
   if (f.vertAlign) p += `<w:vertAlign w:val="${f.vertAlign}"/>`;
   if (f.lang) p += `<w:lang w:val="${esc(f.lang)}"/>`;

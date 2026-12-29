@@ -5,7 +5,9 @@
 # needs rsvg-convert from librsvg). The drawing is the AUTEVICO Bureau Words icon: a white "W"
 # and six lines of text on a green gradient (#009933 to #00CC66), drawn on a 10000 x 10000 grid.
 #
-#   Windows   icon.ico: the full square; 16 to 32 px with three thicker lines (readable when small)
+#   Windows   icon.ico: the full square
+# Below 128 px the six lines are put on whole pixels (at least one pixel high, with at least one
+# pixel between them), so that they stay six separate lines even at 16 px.
 #   macOS     icon.icns: the shape of macOS 11 and later (824 of 1024 px, rounded, with a shadow)
 #   Linux     32x32.png, 128x128.png, 128x128@2x.png, icon.png: the square with a small margin
 #   Android   adaptive icon (gradient background, foreground and monochrome layer in the safe
@@ -29,7 +31,8 @@ W_POINTS = ('5496.2,7503.8 6296.2,7503.8 6771.2,6553.8 7246.2,5603.8 7721.2,6553
             '8996.2,7503.8 8996.2,2503.8 8196.2,2503.8 8196.2,5903.8 8121.2,5753.8 7246.2,4003.8 '
             '6371.2,5753.8 6296.2,5903.8 6296.2,2503.8 5496.2,2503.8')
 LINES = [2503.8, 3423.8, 4343.8, 5263.8, 6183.8, 7103.8]   # height 400 each
-SMALL_LINES = [2500, 4375, 6250]   # height 1250 each: whole pixels at 16 and 32 px
+LINE_LEFT, LINE_RIGHT, LINE_HEIGHT = 996.2, 4496.2, 400
+SNAP_BELOW = 128   # pixel sizes that get lines on whole pixels
 
 
 def gradient(gid, x1=1460, y1=1468, x2=8531, y2=8539):
@@ -37,14 +40,32 @@ def gradient(gid, x1=1460, y1=1468, x2=8531, y2=8539):
             f'<stop offset="0" stop-color="{GREEN_A}"/><stop offset="1" stop-color="{GREEN_B}"/></linearGradient>')
 
 
-def artwork(fill='#FFFFFF', small=False):
+def snapped_lines(px, off, k):
+    """The six lines (y, height, x, width in grid units of the drawing) on whole pixels of an image
+    of px pixels, where the drawing is placed at off grid units and scaled by k."""
+    unit = px / 10000                      # pixels per grid unit of the image
+    to_px = lambda u: (off + u * k) * unit
+    to_grid = lambda p: (p / unit - off) / k
+    scale = k * unit
+    height = max(1, round(LINE_HEIGHT * scale))
+    gap = max(1, round(((LINES[-1] + LINE_HEIGHT - LINES[0]) * scale - 6 * height) / 5))
+    total = 6 * height + 5 * gap
+    centre = to_px((LINES[0] + LINES[-1] + LINE_HEIGHT) / 2)
+    top = int(centre - total / 2 + 0.5)
+    left, right = round(to_px(LINE_LEFT)), round(to_px(LINE_RIGHT))
+    return [(to_grid(top + i * (height + gap)), height / scale, to_grid(left), (right - left) / scale) for i in range(6)]
+
+
+def artwork(fill='#FFFFFF', px=None, off=0.0, k=1.0):
+    """The W and the six lines; px: the size of a small image (lines on whole pixels), off and k:
+    where the drawing is placed in that image (grid units, scale)."""
     out = f'<polygon fill="{fill}" points="{W_POINTS}"/>'
-    if small:
-        for y in SMALL_LINES:
-            out += f'<rect fill="{fill}" x="1250" y="{y}" width="3125" height="1250"/>'
+    if px and px < SNAP_BELOW:
+        for y, h, x, w in snapped_lines(px, off, k):
+            out += f'<rect fill="{fill}" x="{x:.2f}" y="{y:.2f}" width="{w:.2f}" height="{h:.2f}"/>'
     else:
         for y in LINES:
-            out += f'<rect fill="{fill}" x="996.2" y="{y}" width="3500" height="400"/>'
+            out += f'<rect fill="{fill}" x="{LINE_LEFT}" y="{y}" width="{LINE_RIGHT - LINE_LEFT:g}" height="{LINE_HEIGHT}"/>'
     return out
 
 
@@ -54,20 +75,20 @@ def svg(body, size=10000, view='0 0 10000 10000', defs=''):
 
 
 # the icon as the user drew it: rounded square (radius 2500), full size
-def full(small=False, radius=2500):
-    return svg(f'<rect width="10000" height="10000" rx="{radius}" fill="url(#g)"/>' + artwork(small=small),
+def full(px=None, radius=2500):
+    return svg(f'<rect width="10000" height="10000" rx="{radius}" fill="url(#g)"/>' + artwork(px=px),
                defs=gradient('g'))
 
 
 # a margin around the full icon (Linux, legacy Android); m = margin in grid units
-def padded(m, small=False):
+def padded(m, px=None):
     s = (10000 - 2 * m) / 10000
     return svg(f'<g transform="translate({m} {m}) scale({s})"><rect width="10000" height="10000" rx="2500" fill="url(#g)"/>'
-               + artwork(small=small) + '</g>', defs=gradient('g'))
+               + artwork(px=px, off=m, k=s) + '</g>', defs=gradient('g'))
 
 
 # macOS 11+: the shape is 824 of 1024 (80.47 %), corner radius 185.4 of 1024, a soft shadow below
-def macos(small=False):
+def macos(px=None):
     k = 10000 / 1024
     size = 824 * k
     off = 100 * k
@@ -78,13 +99,13 @@ def macos(small=False):
               f'<feOffset dy="{10 * k:.1f}"/><feComponentTransfer><feFuncA type="linear" slope="0.3"/></feComponentTransfer>'
               '<feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge></filter>')
     return svg(f'<g filter="url(#s)"><rect x="{off:.1f}" y="{off:.1f}" width="{size:.1f}" height="{size:.1f}" rx="{r:.1f}" fill="url(#g)"/></g>'
-               f'<g transform="translate({off:.1f} {off:.1f}) scale({s:.5f})">' + artwork(small=small) + '</g>',
+               f'<g transform="translate({off:.1f} {off:.1f}) scale({s:.5f})">' + artwork(px=px, off=off, k=s) + '</g>',
                defs=gradient('g', off + 1460 * s, off + 1468 * s, off + 8531 * s, off + 8539 * s) + shadow)
 
 
 # iOS: the whole square, no transparency (the system cuts the corners)
-def ios():
-    return svg('<rect width="10000" height="10000" fill="url(#g)"/>' + artwork(), defs=gradient('g', 0, 0, 10000, 10000))
+def ios(px=None):
+    return svg('<rect width="10000" height="10000" fill="url(#g)"/>' + artwork(px=px), defs=gradient('g', 0, 0, 10000, 10000))
 
 
 # Android adaptive icon (108 x 108 dp; only the circle of 66 dp in the middle is always visible).
@@ -175,48 +196,44 @@ def icns(entries):
 
 
 def main():
-    small = full(small=True)
-    big = full()
-
     # Windows
-    write('icon.ico', ico([(s, render(small if s <= 32 else big, s)) for s in (16, 20, 24, 32, 40, 48, 64, 96, 128, 256)]))
+    write('icon.ico', ico([(s, render(full(px=s), s)) for s in (16, 20, 24, 32, 40, 48, 64, 96, 128, 256)]))
     for name, size in [('Square30x30Logo.png', 30), ('Square44x44Logo.png', 44), ('Square71x71Logo.png', 71),
                        ('Square89x89Logo.png', 89), ('Square107x107Logo.png', 107), ('Square142x142Logo.png', 142),
                        ('Square150x150Logo.png', 150), ('Square284x284Logo.png', 284), ('Square310x310Logo.png', 310),
                        ('StoreLogo.png', 50)]:
-        write(name, render(small if size <= 44 else big, size))
+        write(name, render(full(px=size), size))
 
     # Linux (and the window icon): a small margin as in the icon themes
-    write('32x32.png', render(padded(300, small=True), 32))
-    write('64x64.png', render(padded(400), 64))
+    write('32x32.png', render(padded(300, px=32), 32))
+    write('64x64.png', render(padded(400, px=64), 64))
     write('128x128.png', render(padded(500), 128))
     write('128x128@2x.png', render(padded(500), 256))
     write('icon.png', render(padded(500), 512))
 
     # macOS
-    mac, mac_small = macos(), macos(small=True)
+    mac = macos()
     write('icon.icns', icns([
-        ('icp4', render(mac_small, 16)), ('icp5', render(mac_small, 32)), ('ic11', render(mac_small, 32)),
-        ('icp6', render(mac, 64)), ('ic12', render(mac, 64)), ('ic07', render(mac, 128)),
+        ('icp4', render(macos(px=16), 16)), ('icp5', render(macos(px=32), 32)), ('ic11', render(macos(px=32), 32)),
+        ('icp6', render(macos(px=64), 64)), ('ic12', render(macos(px=64), 64)), ('ic07', render(mac, 128)),
         ('ic08', render(mac, 256)), ('ic13', render(mac, 256)), ('ic09', render(mac, 512)),
         ('ic14', render(mac, 512)), ('ic10', render(mac, 1024)),
     ]))
 
     # iOS (the names of `tauri icon`, used by `tauri ios init`)
-    i = ios()
     for name, size in [('AppIcon-20x20@1x.png', 20), ('AppIcon-20x20@2x.png', 40), ('AppIcon-20x20@2x-1.png', 40),
                        ('AppIcon-20x20@3x.png', 60), ('AppIcon-29x29@1x.png', 29), ('AppIcon-29x29@2x.png', 58),
                        ('AppIcon-29x29@2x-1.png', 58), ('AppIcon-29x29@3x.png', 87), ('AppIcon-40x40@1x.png', 40),
                        ('AppIcon-40x40@2x.png', 80), ('AppIcon-40x40@2x-1.png', 80), ('AppIcon-40x40@3x.png', 120),
                        ('AppIcon-60x60@2x.png', 120), ('AppIcon-60x60@3x.png', 180), ('AppIcon-76x76@1x.png', 76),
                        ('AppIcon-76x76@2x.png', 152), ('AppIcon-83.5x83.5@2x.png', 167), ('AppIcon-512@2x.png', 1024)]:
-        write(os.path.join('ios', name), render(i, size, opaque=True))
+        write(os.path.join('ios', name), render(ios(px=size), size, opaque=True))
 
     # Android
-    legacy = padded(400)
     for density, scale in [('mdpi', 1), ('hdpi', 1.5), ('xhdpi', 2), ('xxhdpi', 3), ('xxxhdpi', 4)]:
         d = f'mipmap-{density}'
-        write(os.path.join('android', d, 'ic_launcher.png'), render(legacy, round(48 * scale)))
+        size = round(48 * scale)
+        write(os.path.join('android', d, 'ic_launcher.png'), render(padded(400, px=size), size))
         write(os.path.join('android', d, 'ic_launcher_round.png'), render(android_round(), round(48 * scale)))
         layer = round(108 * scale)
         write(os.path.join('android', d, 'ic_launcher_foreground.png'), render(android_foreground(), layer))

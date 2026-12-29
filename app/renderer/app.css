@@ -113,8 +113,25 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .rb-quick { height: 26px; width: 28px; }
 .rb-inline-icon { display: inline-flex; align-items: center; justify-content: center; width: 22px; }
 .rb-unit { color: var(--text-2); padding-left: 2px; }
-.rb-font { width: 150px; height: 24px; }
-.rb-size { width: 52px; height: 24px; }
+.rb-combo { display: inline-flex; align-items: stretch; height: 24px; box-sizing: border-box; }
+#ribbon .rb-combo input.rb-combo-input { flex: 1; min-width: 0; height: 100%; margin-right: 0; border-top-right-radius: 0; border-bottom-right-radius: 0; }
+.rb-combo-arrow {
+  width: 16px; padding: 0; border: 1px solid var(--border); border-left: 0; border-radius: 0 4px 4px 0;
+  background: var(--surface); color: var(--text); font-size: 10px; line-height: 1;
+}
+.rb-combo-arrow:hover { background: var(--hover); }
+.rb-combo.rb-font { width: 160px; }
+.rb-combo.rb-size { width: 56px; }
+.rb-combo-list {
+  position: fixed; z-index: 200; overflow-y: auto; background: var(--surface); color: var(--text);
+  border: 1px solid var(--border); border-radius: 4px; box-shadow: 0 6px 24px rgba(0, 0, 0, .25); box-sizing: border-box;
+}
+.rb-combo-rows { position: relative; }
+.rb-combo-row {
+  position: absolute; left: 0; right: 0; height: 24px; line-height: 24px; padding: 0 8px; font-size: 13px;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: default;
+}
+.rb-combo-row.active { background: var(--hover); }
 .rb-linespacing { width: 74px; height: 24px; }
 .rb-spacing { width: 64px; height: 24px; }
 #ribbon select, #ribbon input {

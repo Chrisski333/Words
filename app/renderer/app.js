@@ -46,6 +46,7 @@ import {
   cropDialog, fontDialog, headerFooterOptionsDialog, insertTableDialog, noteOptionsDialog, pageSetupDialog, settingsDialog,
   equationDialog, shapeDialog, styleDialog, styleLabel, textBoxDialog,
 } from './dialogs.js';
+import { ComboBox } from './combobox.js';
 import { createMath, mathOf } from './math.js';
 import { applyTextBoxProps, createTextBox, dragTextBox, isTextBox, textBoxOf, textBoxProps } from './textboxes.js';
 import { createMark, defaultNoteFormats, noteCss } from './notes.js';
@@ -177,7 +178,6 @@ async function loadFonts() {
     const families = (await ws.fontFamilies()).filter(Boolean);
     if (families.length) {
       fonts = families.sort((a, b) => a.localeCompare(b));
-      fillFontBox();
     }
   } catch {
     // keep the common fonts
@@ -292,8 +292,8 @@ function buildCommands() {
 
     bold: cmd(t('Bold'), 'bold', edit('bold'), { checked: state('bold'), shortcut: 'Mod+B' }),
     italic: cmd(t('Italic'), 'italic', edit('italic'), { checked: state('italic'), shortcut: 'Mod+I' }),
-    underline: cmd(t('Underline'), 'underline', edit('underline'), { checked: state('underline'), shortcut: 'Mod+U' }),
-    strike: cmd(t('Strikethrough'), 'strike', edit('strikeThrough'), { checked: state('strikeThrough') }),
+    underline: cmd(t('Underline'), 'underline', () => toggleLine('underline'), { checked: state('underline'), shortcut: 'Mod+U' }),
+    strike: cmd(t('Strikethrough'), 'strike', () => toggleLine('strikeThrough'), { checked: state('strikeThrough') }),
     subscript: cmd(t('Subscript'), 'subscript', edit('subscript'), { checked: state('subscript') }),
     superscript: cmd(t('Superscript'), 'superscript', edit('superscript'), { checked: state('superscript') }),
     smallCaps: cmd(t('Small caps'), 'smallcaps', () => toggleInline('font-variant', 'small-caps', 'normal'),
@@ -488,20 +488,26 @@ function buildRibbon() {
   }, t('File'));
   ribbon.tabRow.firstChild.append(fileButton);
 
-  fontBox = el('select', { class: 'rb-font', title: t('Font'), onchange: () => {
-    editor.setInlineStyle('font-family', fontBox.value ? quoteFamily(fontBox.value) : '');
-    editor.focus();
-  } });
-  sizeBox = el('input', { class: 'rb-size', title: t('Size'), list: 'font-sizes', type: 'text', inputmode: 'decimal',
-    onchange: () => {
-      const n = parseFloat(sizeBox.value.replace(',', '.'));
-      if (Number.isFinite(n) && n >= 1 && n <= 1638) editor.setInlineStyle('font-size', `${n}pt`);
+  // font and size: combo boxes with the whole list (combobox.js)
+  fontBox = new ComboBox({
+    className: 'rb-font', title: t('Font'), items: () => fonts, fontRows: true, listWidth: 240,
+    commit: (name) => {
+      const family = name.trim();
+      if (family) editor.setInlineStyle('font-family', quoteFamily(family));
       editor.focus();
+      syncRibbon();
     },
-    onkeydown: (e) => { if (e.key === 'Enter') sizeBox.dispatchEvent(new Event('change')); } });
-  const sizes = el('datalist', { id: 'font-sizes' }, [8, 9, 10, 10.5, 11, 12, 14, 16, 18, 20, 22, 24, 28, 36, 48, 72].map((s) => el('option', { value: s })));
-  document.body.append(sizes);
-  fillFontBox();
+  });
+  sizeBox = new ComboBox({
+    className: 'rb-size', title: t('Size'), inputmode: 'decimal',
+    items: () => [8, 9, 10, 10.5, 11, 12, 14, 16, 18, 20, 22, 24, 26, 28, 36, 48, 72],
+    commit: (text) => {
+      const n = parseFloat(String(text).replace(',', '.'));
+      if (Number.isFinite(n) && n >= 1 && n <= 1638) editor.setInlineStyle('font-size', `${Math.round(n * 2) / 2}pt`);
+      editor.focus();
+      syncRibbon();
+    },
+  });
   lineSpacingBox = el('select', { class: 'rb-linespacing', title: t('Line spacing'), onchange: () => {
     const pct = Number(lineSpacingBox.value);
     editor.setBlockStyle({ 'line-height': String(Math.round(pct * SINGLE_LINE) / 100) });
@@ -526,8 +532,8 @@ function buildRibbon() {
   ribbon.addTab('home', t('Home'), [
     { label: t('Undo'), items: [{ rows: [['undo'], ['redo']] }] },
     { label: t('Clipboard'), items: ['paste', { small: ['cut', 'copy', 'selectAll'] }] },
-    { label: t('Font'), items: [{ rows: [[fontBox, sizeBox, 'spacing', 'fontDialog'],
-      ['bold', 'italic', 'underline', 'strike', 'subscript', 'superscript', 'smallCaps', 'kerning', textColorButton.node, highlightButton.node]] }] },
+    { label: t('Font'), items: [{ rows: [[fontBox.element, sizeBox.element, 'spacing', 'fontDialog'],
+      ['bold', 'italic', ribbon.splitButton('underline', () => lineMenu('underline')), ribbon.splitButton('strike', () => lineMenu('strikeThrough')), 'subscript', 'superscript', 'smallCaps', 'kerning', textColorButton.node, highlightButton.node]] }] },
     { label: t('Paragraph'), items: [{ rows: [[ribbon.splitButton('bullets', () => bulletMenu()), ribbon.splitButton('numbers', () => numberMenu()), ribbon.item(multiLevel), 'indentLess', 'indentMore', lineSpacingIcon, lineSpacingBox],
       ['alignLeft', 'alignCenter', 'alignRight', 'alignJustify']] }] },
     { label: t('Styles'), items: [styleGallery, moreStyles] },
@@ -636,13 +642,6 @@ function buildRibbon() {
   for (const id of ['save', 'undo', 'redo']) ribbon.addQuick(id);
   ribbon.addCollapseButton();
   ribbon.select('home');
-}
-
-function fillFontBox() {
-  if (!fontBox) return;
-  const current = fontBox.value;
-  fontBox.replaceChildren(...fonts.map((f) => el('option', { value: f, style: { fontFamily: quoteFamily(f) } }, f)));
-  if (current) fontBox.value = current;
 }
 
 function styleSample(style, max = 15) {
@@ -1084,12 +1083,8 @@ function syncRibbon() {
   const info2 = editor.styleAtCursor();
   if (!info2) return;
   const cs = info2.style;
-  if (document.activeElement !== fontBox) {
-    const family = cs.fontFamily.split(',')[0].replace(/["']/g, '').trim();
-    if (family && ![...fontBox.options].some((o) => o.value === family)) fontBox.append(el('option', { value: family }, family));
-    fontBox.value = family;
-  }
-  if (document.activeElement !== sizeBox) sizeBox.value = String(Math.round(parseFloat(cs.fontSize) * 0.75 * 2) / 2);
+  if (document.activeElement !== fontBox.input) fontBox.value = cs.fontFamily.split(',')[0].replace(/["']/g, '').trim();
+  if (document.activeElement !== sizeBox.input) sizeBox.value = String(Math.round(parseFloat(cs.fontSize) * 0.75 * 2) / 2);
   const block = info2.block;
   if (block) {
     const bs = getComputedStyle(block);
@@ -1455,25 +1450,73 @@ function chooseTextColor(anchor) {
   });
 }
 
-// The highlight colours of Word, with their names.
-const highlights = () => [
-  ['#ffff00', t('Yellow')], ['#00ff00', t('Bright green')], ['#00ffff', t('Turquoise')], ['#ff00ff', t('Pink')],
-  ['#0000ff', t('Blue')], ['#ff0000', t('Red')], ['#000080', t('Dark blue')], ['#008080', t('Teal')],
-  ['#008000', t('Green')], ['#800080', t('Violet')], ['#800000', t('Dark red')], ['#808000', t('Dark yellow')],
-  ['#808080', t('Gray 50%')], ['#c0c0c0', t('Gray 25%')], ['#000000', t('Black')],
-];
-
+// The highlight: the same palette as the font colour (theme, standard, recent and more colours),
+// with "No Color" in place of "Automatic".
 function chooseHighlight(anchor) {
-  const current = rgbToHex(currentStyle()?.backgroundColor);
-  const pick = (color) => {
-    lastHighlight = color;
-    highlightButton.setColor(color);
-    editor.setInlineStyle('background-color', color);
-  };
-  const items = highlights().map(([color, name]) => ({ label: name, swatch: color, checked: current === color, run: () => pick(color) }));
+  colorPalette(anchor, {
+    value: rgbToHex(currentStyle()?.backgroundColor) || '', empty: 'none', title: t('Highlight'),
+    onPick: (color) => {
+      if (color) {
+        lastHighlight = color;
+        highlightButton.setColor(color);
+      }
+      editor.setInlineStyle('background-color', color);
+    },
+  });
+}
+
+// Underline and strikethrough as in Word: the button applies the last chosen line, the arrow
+// opens the line styles, the colour and (underline) the font dialog.
+const lastLine = { underline: { style: '', thickness: '', color: '' }, strikeThrough: { style: '', thickness: '', color: '' } };
+
+function toggleLine(command) {
+  editor.setLine(command, editor.queryState(command) ? null : lastLine[command]);
+  syncRibbon();
+}
+
+function applyLine(command, props) {
+  lastLine[command] = props;
+  editor.setLine(command, props);
+  editor.focus();
+  syncRibbon();
+}
+
+const LINE_STYLES = () => [
+  ['underline', t('Single underline'), '', ''],
+  ['underline', t('Double underline'), 'double', ''],
+  ['underline', t('Thick underline'), '', THICK],
+  ['underline', t('Dotted underline'), 'dotted', ''],
+  ['underline', t('Dashed underline'), 'dashed', ''],
+  ['underline', t('Wavy underline'), 'wavy', ''],
+  ['underline', t('Thick dotted underline'), 'dotted', THICK],
+  ['underline', t('Thick dashed underline'), 'dashed', THICK],
+  ['underline', t('Thick wavy underline'), 'wavy', THICK],
+  ['strikeThrough', t('Single strikethrough'), '', ''],
+  ['strikeThrough', t('Double strikethrough'), 'double', ''],
+  ['strikeThrough', t('Thick strikethrough'), '', THICK],
+];
+const THICK = '0.14em';
+
+function lineMenu(command) {
+  const current = editor.lineAtCursor(command);
+  const css = command === 'underline' ? 'underline' : 'line-through';
+  const items = LINE_STYLES().filter(([c]) => c === command).map(([, label, style, thickness]) => ({
+    label,
+    style: { textDecorationLine: css, textDecorationStyle: style || 'solid', textDecorationThickness: thickness || 'auto', textUnderlineOffset: '2px' },
+    checked: !!current && current.style === style && (current.thickness === thickness || (!thickness && current.thickness === '')),
+    run: () => applyLine(command, { ...(current || {}), color: current?.color || '', style, thickness }),
+  }));
   items.push({ separator: true });
-  items.push({ label: t('No Color'), swatch: 'transparent', run: () => pick('') });
-  popupMenu(anchor, items);
+  if (command === 'underline') items.push({ label: t('More Underlines...'), icon: 'fontdialog', run: () => openFontDialog() });
+  items.push({ label: command === 'underline' ? t('Underline Color') : t('Strikethrough Color'), icon: 'textcolor', run: () => {
+    const anchor = document.querySelector(`[data-command="${command === 'underline' ? 'underline' : 'strike'}"]`) || document.body;
+    colorPalette(anchor, {
+      value: current?.color || '', title: command === 'underline' ? t('Underline Color') : t('Strikethrough Color'),
+      onPick: (color) => applyLine(command, { ...(current || lastLine[command]), color }),
+    });
+  } });
+  if (current) items.push({ label: command === 'underline' ? t('No Underline') : t('No Strikethrough'), run: () => { editor.setLine(command, null); editor.focus(); syncRibbon(); } });
+  return items;
 }
 
 function rgbToHex(value) {
@@ -1491,13 +1534,14 @@ async function openFontDialog() {
   const cs = currentStyle();
   if (!cs) return;
   const line = cs.textDecorationLine || '';
+  const ul = editor.lineAtCursor('underline');
   const current = {
     family: cs.fontFamily.split(',')[0].replace(/["']/g, '').trim(),
     size: Math.round(parseFloat(cs.fontSize) * 0.75 * 2) / 2,
     bold: Number(cs.fontWeight) >= 600, italic: cs.fontStyle === 'italic',
-    underline: line.includes('underline') ? (cs.textDecorationStyle || 'solid') : 'none',
-    underlineColor: rgbToHex(cs.textDecorationColor), color: rgbToHex(cs.color),
-    strike: line.includes('line-through'), overline: line.includes('overline'),
+    underline: ul ? ul.style || 'solid' : 'none',
+    underlineColor: ul?.color ? rgbToHex(ul.color) : null, color: rgbToHex(cs.color),
+    strike: !!editor.lineAtCursor('strikeThrough'), overline: line.includes('overline'),
     caps: cs.fontVariantCaps === 'small-caps' ? 'small-caps' : (cs.textTransform !== 'none' ? cs.textTransform : 'none'),
     position: cs.verticalAlign === 'super' || cs.verticalAlign === 'sub' ? cs.verticalAlign : 'baseline',
     spacing: Math.round((parseFloat(cs.letterSpacing) || 0) / parseFloat(cs.fontSize) * 100),
@@ -1511,6 +1555,12 @@ async function openFontDialog() {
   for (const [p, v] of Object.entries(fontProps(r))) {
     if (v !== before[p] && (v !== '' || p === 'color')) editor.setInlineStyle(p, v);
   }
+  // underline and strikethrough: <u> and <s> with their own line styles (see lineMenu)
+  if (r.underline !== current.underline || (r.underlineColor || null) !== current.underlineColor) {
+    editor.setLine('underline', r.underline === 'none' ? null
+      : { style: r.underline === 'solid' ? '' : r.underline, thickness: ul?.thickness || '', color: r.underlineColor || '' });
+  }
+  if (r.strike !== current.strike) editor.setLine('strikeThrough', r.strike ? lastLine.strikeThrough : null);
 }
 
 // The CSS properties of the values of the font dialog.
@@ -1518,9 +1568,7 @@ function fontProps(r) {
   return {
     'font-family': r.family ? quoteFamily(r.family) : '', 'font-size': `${r.size}pt`,
     'font-weight': r.bold ? 'bold' : 'normal', 'font-style': r.italic ? 'italic' : 'normal',
-    'text-decoration-line': [r.underline !== 'none' ? 'underline' : '', r.strike ? 'line-through' : '', r.overline ? 'overline' : ''].filter(Boolean).join(' ') || 'none',
-    'text-decoration-style': r.underline !== 'none' ? r.underline : '',
-    'text-decoration-color': r.underline !== 'none' ? r.underlineColor || '' : '',
+    'text-decoration-line': r.overline ? 'overline' : 'none',
     color: r.color || '', 'font-variant': r.caps === 'small-caps' ? 'small-caps' : 'normal',
     'text-transform': ['uppercase', 'lowercase', 'capitalize'].includes(r.caps) ? r.caps : 'none',
     'vertical-align': r.position, 'letter-spacing': r.spacing ? `${r.spacing / 100}em` : 'normal',

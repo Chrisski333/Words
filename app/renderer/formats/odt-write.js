@@ -149,13 +149,18 @@ function textPropsXml(f, fonts) {
     a += ` fo:font-style="${s}" style:font-style-asian="${s}" style:font-style-complex="${s}"`;
   }
   if (f.underline) {
-    const style = { double: 'solid', dotted: 'dotted', dash: 'dash', wave: 'wave' }[f.underline] || 'solid';
-    a += ` style:text-underline-style="${style}" style:text-underline-width="auto" style:text-underline-color="font-color"`;
+    const kind = f.underline.replace(/Heavy$/, '');
+    const style = { dotted: 'dotted', dash: 'dash', dashed: 'dash', wave: 'wave', wavy: 'wave' }[kind] || 'solid';
+    const width = /Heavy$|^thick$/.test(f.underline) ? 'bold' : 'auto';
+    a += ` style:text-underline-style="${style}" style:text-underline-width="${width}" style:text-underline-color="${f.underlineColor || 'font-color'}"`;
     if (f.underline === 'double') a += ' style:text-underline-type="double"';
   } else if (f.underline === null) {
     a += ' style:text-underline-style="none"';
   }
-  if (f.strike) a += ' style:text-line-through-style="solid" style:text-line-through-type="single"';
+  if (f.strike) {
+    a += ` style:text-line-through-style="solid" style:text-line-through-type="${f.dstrike ? 'double' : 'single'}"`;
+    if (f.thickStrike) a += ' style:text-line-through-width="bold"';
+  }
   if (f.color) a += ` fo:color="${f.color}"`;
   if (f.background) a += ` fo:background-color="${f.background}"`;
   if (f.vertAlign === 'superscript') a += ' style:text-position="super 58%"';

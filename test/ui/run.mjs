@@ -304,6 +304,60 @@ try {
       return m && [m.dataset.math, !!m.querySelector('math mfrac'), !!m.querySelector('msup'), m.getAttribute('contenteditable')].join('|')`);
     assert.equal(r, '\\frac{a}{b}^{2}|true|true|false');
   });
+  await test('font and size lists show all entries', async () => {
+    await s.exec("const e = document.getElementById('editor'); e.innerHTML = '<p>Größe ändern</p>'; e.focus(); getSelection().selectAllChildren(e.firstChild);");
+    await s.exec("document.querySelector('.rb-combo.rb-size .rb-combo-arrow').click()");
+    await wait(200);
+    const sizes = await s.exec("return [...document.querySelectorAll('.rb-combo-list .rb-combo-row')].map((r) => r.textContent)");
+    assert.ok(sizes.length >= 14 && sizes.includes('8') && sizes.includes('72'), sizes.join(' '));
+    await s.exec("[...document.querySelectorAll('.rb-combo-list .rb-combo-row')].find((r) => r.textContent === '20').click()");
+    await wait(300);
+    const px = parseFloat(await s.exec("return getComputedStyle(document.querySelector('#editor p span') || document.querySelector('#editor p')).fontSize"));
+    assert.ok(Math.abs(px * 0.75 - 20) < 0.01, String(px));
+    assert.equal(await s.exec("return document.querySelector('.rb-combo.rb-size input').value"), '20');
+    assert.equal(await s.exec("return document.querySelectorAll('.rb-combo-list').length"), 0);
+    // fonts: the list holds all fonts but builds only the rows in view
+    await s.exec("document.querySelector('.rb-combo.rb-font .rb-combo-arrow').click()");
+    await wait(200);
+    const fonts = await s.exec("const l = document.querySelector('.rb-combo-list'); return [l.querySelectorAll('.rb-combo-row').length, l.firstChild.offsetHeight / 24]");
+    assert.ok(fonts[1] >= 2 && fonts[0] <= 22 && fonts[0] >= Math.min(2, fonts[1]), JSON.stringify(fonts));
+    await s.keys('.rb-combo.rb-font input', '\uE007'); // Enter: keeps the font of the field
+    await wait(200);
+    assert.equal(await s.exec("return document.querySelectorAll('.rb-combo-list').length"), 0);
+  });
+  await test('underline and strikethrough menus, highlight palette', async () => {
+    await s.exec("const e = document.getElementById('editor'); e.innerHTML = '<p>eins zwei drei</p>'; e.focus(); const r = document.createRange(); r.setStart(e.firstChild.firstChild, 5); r.setEnd(e.firstChild.firstChild, 9); getSelection().removeAllRanges(); getSelection().addRange(r);");
+    await s.exec("document.querySelector('[data-command=\"underline\"] .rb-split-arrow').click()");
+    await wait(200);
+    const labels = await s.exec("return [...document.querySelectorAll('.popup-menu .popup-label')].map((l) => l.textContent)");
+    assert.ok(labels.length >= 10, labels.join(' | '));
+    await s.exec("[...document.querySelectorAll('.popup-menu .popup-item')][3].click()"); // dotted
+    await wait(300);
+    const u = await s.exec("const u = document.querySelector('#editor u'); return u ? [u.textContent, u.style.textDecorationStyle] : null");
+    assert.deepEqual(u, ['zwei', 'dotted']);
+    // double strikethrough on the same word keeps the dotted underline
+    await s.exec("document.querySelector('[data-command=\"strike\"] .rb-split-arrow').click()");
+    await wait(200);
+    await s.exec("[...document.querySelectorAll('.popup-menu .popup-item')][1].click()");
+    await wait(300);
+    const both = await s.exec("const u = document.querySelector('#editor u'), x = document.querySelector('#editor s, #editor strike'); return [u?.style.textDecorationStyle, x?.style.textDecorationStyle, x?.textContent]");
+    assert.deepEqual(both, ['dotted', 'double', 'zwei']);
+    // the button removes the strikethrough again
+    await s.exec("document.querySelector('[data-command=\"strike\"] .rb-button:not(.rb-split-arrow)').click()");
+    await wait(300);
+    assert.equal(await s.exec("return document.querySelectorAll('#editor s, #editor strike').length"), 0);
+    assert.equal(await s.exec("return document.querySelector('#editor u')?.style.textDecorationStyle"), 'dotted');
+    // DOCX keeps the underline style
+    const ulFormat = await s.run("const { mergeFormat } = await import('./formats/docx-write.js'); return mergeFormat({}, document.querySelector('#editor u')).underline;");
+    assert.equal(ulFormat, 'dotted');
+    // highlight: the colour palette of the font colour
+    await s.exec("document.querySelector('[data-command=\"highlight\"] .rb-split-arrow').click()");
+    await wait(200);
+    assert.ok(await s.exec("return document.querySelectorAll('.popup-menu .cp-theme .cp-swatch').length") > 20);
+    await s.exec("document.querySelector('.popup-menu .cp-row .cp-swatch').click()");
+    await wait(300);
+    assert.ok(await s.exec("return [...document.querySelectorAll('#editor span')].some((x) => x.style.backgroundColor)"));
+  });
   await test('read aloud and dictation with the programs of the system', async () => {
     const log = () => (fs.existsSync(path.join(work, 'speech.log')) ? fs.readFileSync(path.join(work, 'speech.log'), 'utf8') : '');
     const info = await s.run('return await ws.speechInfo()');

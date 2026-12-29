@@ -11,6 +11,12 @@ import { sectionGroups } from '../columns.js';
 import { imageToPngBase64, tableGrid, cssColorToHex, cleanProperties } from './txtp.js';
 import { LANG_IDS } from './rtf-read.js';
 import { mergeFormat, points } from './docx-write.js';
+
+// Word's underline values as RTF control words.
+const RTF_UNDERLINE = {
+  single: '\\ul', double: '\\uldb', dotted: '\\uld', dash: '\\uldash', wave: '\\ulwave',
+  thick: '\\ulth', dottedHeavy: '\\ulthd', dashedHeavy: '\\ulthdash', wavyHeavy: '\\ulhwave',
+};
 import { WORD_STYLE_NAMES, isBuiltIn } from '../styles.js';
 import { pageSizeMm } from '../pages.js';
 import { sanitizeFragment } from '../sanitize.js';
@@ -326,9 +332,11 @@ class RtfWriter {
     if (f.size) p += `\\fs${Math.round(f.size * 2)}`;
     if (f.bold !== undefined) p += f.bold ? '\\b' : '\\b0';
     if (f.italic !== undefined) p += f.italic ? '\\i' : '\\i0';
-    if (f.underline) p += f.underline === 'double' ? '\\uldb' : f.underline === 'dotted' ? '\\uld' : f.underline === 'wave' ? '\\ulwave' : '\\ul';
-    else if (f.underline === null) p += '\\ulnone';
-    if (f.strike) p += '\\strike';
+    if (f.underline) {
+      p += RTF_UNDERLINE[f.underline] || '\\ul';
+      if (f.underlineColor) p += `\\ulc${this.color(f.underlineColor)}`;
+    } else if (f.underline === null) p += '\\ulnone';
+    if (f.strike) p += f.dstrike ? '\\striked1' : '\\strike';
     if (f.color) p += `\\cf${this.color(f.color)}`;
     else if (f.link) p += `\\cf${this.color('#0563c1')}\\ul`;
     if (f.background) p += `\\chcbpat${this.color(f.background)}\\highlight${this.color(f.background)}`;

@@ -30,7 +30,7 @@ const INLINE_RENAME = { FONT: 'SPAN', MARK: 'SPAN', SMALL: 'SPAN', BIG: 'SPAN', 
 const CSS_KEEP = new Set([
   'font-family', 'font-size', 'font-weight', 'font-style', 'font-variant', 'font-variant-caps', 'font-variant-numeric',
   'font-variant-ligatures', 'font-feature-settings', 'font-kerning', 'font-stretch', 'text-decoration',
-  'text-decoration-line', 'text-decoration-style', 'text-decoration-color', 'text-transform', 'color',
+  'text-decoration-line', 'text-decoration-style', 'text-decoration-color', 'text-decoration-thickness', 'text-transform', 'color',
   'background-color', 'text-align', 'text-align-last', 'line-height', 'margin-left', 'margin-right', 'margin-top',
   'margin-bottom', 'text-indent', 'letter-spacing', 'word-spacing', 'vertical-align', 'width', 'height',
   'min-height', 'padding', 'padding-left', 'padding-right', 'padding-top', 'padding-bottom', 'border',

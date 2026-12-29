@@ -1,4 +1,4 @@
-# AUTEVICO Bureau Words 0.4.0
+# AUTEVICO Bureau Words 0.4.1
 
 **AUTEVICO Bureau Words** (kurz **Words**) ist die Textverarbeitung von **AUTEVICO Bureau**. Die
 Oberfläche ist in HTML und JavaScript geschrieben, das Programm darum herum in Rust mit
@@ -6,7 +6,7 @@ Oberfläche ist in HTML und JavaScript geschrieben, das Programm darum herum in 
 werden vorbereitet. Words ist der Nachfolger von WordSpace (Electron) und TextPAD (C++/Qt) und
 liest deren Dateien. Lizenz: GNU General Public License v3 oder neuer.
 
-> **Status:** Version 0.4.0 (frühe Entwicklungsversion). Funktionen und Oberfläche entsprechen
+> **Status:** Version 0.4.1 (frühe Entwicklungsversion). Funktionen und Oberfläche entsprechen
 > WordSpace 0.3.2; was noch fehlt, steht unter „Noch offen“.
 
 ## Starten und bauen
@@ -71,14 +71,16 @@ xvfb-run npm run test:ui   # Oberfläche in WebKitGTK (Linux; tauri-driver und W
 ## Symbol und Farben
 
 Das Programmsymbol (weißes „W“ mit Textzeilen auf grünem Verlauf von `#009933` nach `#00CC66`) wird
-mit `npm run icons` (`tools/app_icons.py`) für jedes System passend erzeugt: Windows mit
-vereinfachten kleinen Größen (drei kräftige Zeilen bis 32 px), macOS in der Form ab macOS 11 (mit
+mit `npm run icons` (`tools/app_icons.py`) für jedes System passend erzeugt: in den kleinen
+Größen (Windows, macOS 16–64 px, Linux 32/64 px, iOS, ältere Android-Geräte) liegen die sechs
+Textzeilen genau auf ganzen Bildpunkten, damit sie einzeln erkennbar bleiben und nicht zu Blöcken
+verschwimmen; macOS in der Form ab macOS 11 (mit
 Rand und Schatten), Linux mit kleinem Rand, Android als adaptives Symbol mit Hintergrund-,
 Vordergrund- und Monochrom-Ebene sowie rundem Symbol, iOS randlos ohne Transparenz. Die
 Akzentfarbe der Oberfläche ist das dunklere Grün `#00853a` (ausreichender Kontrast für weiße
 Schrift), im dunklen Design `#00cc66`.
 
-## Funktionen (Stand 0.4.0)
+## Funktionen (Stand 0.4.1)
 
 | Bereich | Stand |
 |---|---|
@@ -96,6 +98,7 @@ Schrift), im dunklen Design `#00cc66`.
 | Listen wie in Word: Bibliotheken für Aufzählungszeichen, Nummerierung und mehrstufige Listen (Teilschaltflächen im Menüband), „Neues Aufzählungszeichen definieren“ (Symbol, Schrift, Farbe), „Neues Zahlenformat definieren“ (Zahlenformat, Text um die Nummer, Ausrichtung), „Neue mehrstufige Liste definieren“ (9 Ebenen: Format, Startwert, Nummern übergeordneter Ebenen, rechtliche Nummerierung, Ausrichtung, Einzug, Zeichen nach der Nummer, Schrift, fett, Farbe, Größe), Listeneinzüge anpassen, Listenebene ändern, Nummerierungswert festlegen, neu beginnen mit 1 / Nummerierung fortsetzen (auch über Absätze hinweg), Tab/Umschalt+Tab, Eingabe in leerem Element beendet die Liste, Rücktaste entfernt die Nummer, automatische Listen beim Tippen; Einfügen von Text und Listen in Listen ohne überlagerte Nummern; Definitionen bleiben in `.wsd`/`.txtp`, DOCX, ODT, RTF und HTML erhalten | umgesetzt |
 | Formatvorlagen wie in Word: *Standard*, *Kein Leerraum*, *Überschrift 1–6*, *Titel*, *Untertitel*, *Zitat*, *Intensives Zitat*, *Listenabsatz*, *Beschriftung*, *Fußnotentext*, *Endnotentext*, *Kopfzeile*, *Fußzeile*; Zeichenformatvorlagen *Schwache Hervorhebung*, *Hervorhebung*, *Intensive Hervorhebung*, *Fett*, *Schwacher/Intensiver Verweis*, *Buchtitel*, *Fußnoten-/Endnotenzeichen*, *Link*; eigene Absatz- und Zeichenvorlagen; Formatvorlagenkatalog mit Vorschau, Dialog „Formatvorlage ändern“ (Schrift, Kapitälchen/Großbuchstaben, Zeichenabstand, Ausrichtung, Abstände, Einzüge, Rahmen, Schattierung, „Keinen Abstand zwischen Absätzen gleicher Formatierung“, Vorschau); Vorlagen bleiben in `.wsd`/`.txtp`, DOCX, ODT und RTF erhalten (Word- und LibreOffice-Namen werden erkannt) | umgesetzt (0.3.2) |
 | Farbauswahl wie in Word: Designfarben mit Abstufungen (heller/dunkler), Standardfarben, zuletzt verwendete Farben, „Automatisch“/„Keine Farbe“, Dialog „Weitere Farben“ mit Wabenpalette und benutzerdefinierten Farben (RGB/HSL, Hex); für Schrift-, Unterstreichungs-, Zellen-, Rahmen-, Form- und Listenfarben | umgesetzt (0.3.2) |
+| Menüband wie in Word (0.4.1): Schriftart- und Schriftgrößenfeld mit aufklappbarer Liste (alle Größen von 8 bis 72 und alle Schriften, jede in ihrer eigenen Schrift; die lange Schriftliste öffnet sofort, weil nur die sichtbaren Zeilen erzeugt werden; Eingabe springt zum ersten passenden Eintrag); Pfeil an *Unterstreichen* (einfach, doppelt, dick, gepunktet, gestrichelt, gewellt, auch dick; „Weitere Unterstreichungen…“, Farbe der Unterstreichung) und an *Durchstreichen* (einfach, doppelt, dick, Farbe); Unterstreichung und Durchstreichung behalten am selben Text ihre eigene Art; *Hervorheben* mit derselben Farbauswahl wie die Schriftfarbe. Unterstreichungsart, doppeltes Durchstreichen und Linienfarbe bleiben in DOCX, ODT und RTF erhalten | umgesetzt (0.4.1; dickes Durchstreichen und die Durchstreichungsfarbe kennt Word nicht) |
 | Weitere Listenformate wie in Word: 01/001/0001, 1st, Eins, Erste (in allen sieben Sprachen), ①, Chicago-Symbole; Bildaufzählungszeichen, kursive Nummern, „Liste neu beginnen nach“ | umgesetzt (0.3.2; RTF kennt kein Format 001 und speichert es als 01) |
 | Tabellen: einfügen (Raster), Zeilen/Spalten einfügen und löschen, Zellen verbinden und teilen, Spaltenbreite, Zeilenhöhe, Zellfarbe, Rahmen, vertikale Ausrichtung, Kopfzeile wiederholen, Export als XLSX, ODS, XLS (Excel 97–2003) und CSV mit Zahlen, verbundenen Zellen, Zellfarben und fetter Kopfzeile | umgesetzt |
 | Bilder: einfügen, Größe, drehen, spiegeln, zuschneiden, Textumfluss; Formen (Rechteck, Ellipse, Dreieck, Raute, Stern, Pfeil) als Bild | umgesetzt |
@@ -147,7 +150,8 @@ Schrift), im dunklen Design `#00cc66`.
 
 ## Aufbau
 
-- `app/renderer/` – Oberfläche (HTML, CSS, JavaScript-Module): Menüband (`ribbon.js`), Editor
+- `app/renderer/` – Oberfläche (HTML, CSS, JavaScript-Module): Menüband (`ribbon.js`, Auswahlfelder
+  für Schriftart und -größe mit virtueller Liste in `combobox.js`), Editor
   (`editor.js`, `history.js`, Textmarken in `bookmarks.js`), Seiten und Seitenumbruch (`pages.js`),
   Textspalten (`columns.js`), Änderungsverfolgung (`revisions.js`), Textfelder (`textboxes.js`),
   Formeln (`math.js`: Schreibweise, MathML, Office Math, RTF), Formatvorlagen (`styles.js`),

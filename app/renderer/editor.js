@@ -312,6 +312,55 @@ export class Editor extends EventTarget {
     });
   }
 
+  // Underline or strikethrough (command 'underline' or 'strikeThrough') with a line style,
+  // thickness and colour: props {style, thickness, color} as CSS values ('' = the default);
+  // null removes the line. The lines are <u> and <s> elements, so that an underline and a
+  // strikethrough on the same text keep their own styles.
+  setLine(command, props) {
+    this.edit(() => {
+      const r = this.range();
+      if (!r) return;
+      if (r.collapsed) this.selectWordAtCursor();
+      document.execCommand('styleWithCSS', false, false);
+      if (this.queryState(command)) document.execCommand(command, false, null);
+      if (!props) return;
+      if (!this.queryState(command)) document.execCommand(command, false, null);
+      const range = this.range();
+      if (!range || range.collapsed) return;
+      const selector = command === 'underline' ? 'u' : 's, strike';
+      for (const line of (this.currentArea() || this.root).querySelectorAll(selector)) {
+        if (!range.intersectsNode(line)) continue;
+        for (const [name, value] of [['text-decoration-style', props.style], ['text-decoration-thickness', props.thickness], ['text-decoration-color', props.color]]) {
+          if (value) line.style.setProperty(name, value);
+          else line.style.removeProperty(name);
+        }
+        if (!line.getAttribute('style')) line.removeAttribute('style');
+      }
+    });
+  }
+
+  // The style of the underline or strikethrough at the selection ({style, thickness, color}, '' =
+  // default), or null if the text has no such line.
+  lineAtCursor(command) {
+    if (!this.queryState(command)) return null;
+    const r = this.range() || this.lastRange;
+    let node = r?.startContainer;
+    if (node && node.nodeType !== Node.ELEMENT_NODE) node = node.parentElement;
+    else if (node && r && !r.collapsed && node.childNodes[r.startOffset]) {
+      const child = node.childNodes[r.startOffset];
+      node = child.nodeType === Node.ELEMENT_NODE ? (child.querySelector(command === 'underline' ? 'u' : 's, strike') || child) : node;
+    }
+    const want = command === 'underline' ? 'underline' : 'line-through';
+    for (let n = node; n && n !== this.root; n = n.parentElement) {
+      const line = n.style?.textDecorationLine || n.style?.textDecoration || '';
+      const tagged = command === 'underline' ? n.nodeName === 'U' : n.nodeName === 'S' || n.nodeName === 'STRIKE';
+      if (tagged || line.includes(want)) {
+        return { style: n.style.textDecorationStyle || '', thickness: n.style.textDecorationThickness || '', color: n.style.textDecorationColor || '' };
+      }
+    }
+    return { style: '', thickness: '', color: '' };
+  }
+
   // Applies a character style (span data-style); an empty id removes the character styles.
   applyCharacterStyle(id) {
     this.formatInline((span) => {
@@ -416,8 +465,12 @@ export class Editor extends EventTarget {
     if (!r) return null;
     let node = r.startContainer;
     if (node.nodeType !== Node.ELEMENT_NODE) node = node.parentElement;
-    else if (node.childNodes[r.startOffset]?.nodeType === Node.ELEMENT_NODE && r.collapsed) {
-      // inside an element, before a child: use the element itself
+    else if (!r.collapsed && node.childNodes[r.startOffset]) {
+      // a selection that starts before a child (e.g. a whole paragraph): the format of its first text
+      const child = node.childNodes[r.startOffset];
+      const walker = document.createTreeWalker(child, NodeFilter.SHOW_TEXT);
+      const text = child.nodeType === Node.TEXT_NODE ? child : walker.nextNode();
+      if (text?.parentElement && r.intersectsNode(text)) node = text.parentElement;
     }
     if (!node || !this.areaOf(node)) return null;
     return { element: node, style: getComputedStyle(node), block: this.blockOf(node) };
