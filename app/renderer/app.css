@@ -464,7 +464,7 @@ body[data-view="print"] #editor .ws-columns, body[data-view="outline"] #editor .
 /* Lists: split buttons, libraries, dialogs */
 .rb-split { display: inline-flex; align-items: center; }
 .rb-split > .rb-button:first-child { border-top-right-radius: 0; border-bottom-right-radius: 0; }
-.rb-split-arrow { min-width: 12px !important; width: 12px; padding: 0; font-size: 9px; border-top-left-radius: 0; border-bottom-left-radius: 0; }
+.rb-split-arrow { min-width: 15px !important; width: 15px; padding: 0; font-size: 12px; border-top-left-radius: 0; border-bottom-left-radius: 0; }
 .list-library { display: grid; grid-template-columns: repeat(4, 52px); gap: 4px; padding: 4px 8px; }
 .list-library.numbers { grid-template-columns: repeat(4, 64px); }
 .list-library-item { height: 44px; border: 1px solid var(--border, #c8c8c8); background: var(--bg, #fff); color: inherit; border-radius: 3px;

@@ -6,7 +6,7 @@
 # and six lines of text on a green gradient (#009933 to #00CC66), drawn on a 10000 x 10000 grid.
 #
 #   Windows   icon.ico: the full square
-# Below 128 px the six lines are put on whole pixels (at least one pixel high, with at least one
+# Up to 256 px the six lines are put on whole pixels (at least one pixel high, with at least one
 # pixel between them), so that they stay six separate lines even at 16 px.
 #   macOS     icon.icns: the shape of macOS 11 and later (824 of 1024 px, rounded, with a shadow)
 #   Linux     32x32.png, 128x128.png, 128x128@2x.png, icon.png: the square with a small margin
@@ -32,7 +32,7 @@ W_POINTS = ('5496.2,7503.8 6296.2,7503.8 6771.2,6553.8 7246.2,5603.8 7721.2,6553
             '6371.2,5753.8 6296.2,5903.8 6296.2,2503.8 5496.2,2503.8')
 LINES = [2503.8, 3423.8, 4343.8, 5263.8, 6183.8, 7103.8]   # height 400 each
 LINE_LEFT, LINE_RIGHT, LINE_HEIGHT = 996.2, 4496.2, 400
-SNAP_BELOW = 128   # pixel sizes that get lines on whole pixels
+SNAP_BELOW = 257   # pixel sizes that get lines on whole pixels
 
 
 def gradient(gid, x1=1460, y1=1468, x2=8531, y2=8539):
@@ -47,8 +47,11 @@ def snapped_lines(px, off, k):
     to_px = lambda u: (off + u * k) * unit
     to_grid = lambda p: (p / unit - off) / k
     scale = k * unit
-    height = max(1, round(LINE_HEIGHT * scale))
-    gap = max(1, round(((LINES[-1] + LINE_HEIGHT - LINES[0]) * scale - 6 * height) / 5))
+    # whole pixels from one line to the next; a line takes at least half of it (at 32 px: 2 px
+    # line, 1 px gap), so that the lines stay bright when they are this small
+    pitch = max(2, round((LINES[1] - LINES[0]) * scale))
+    height = max(1, round(pitch * 0.5 + 0.01))
+    gap = pitch - height
     total = 6 * height + 5 * gap
     centre = to_px((LINES[0] + LINES[-1] + LINE_HEIGHT) / 2)
     top = int(centre - total / 2 + 0.5)
@@ -196,8 +199,9 @@ def icns(entries):
 
 
 def main():
-    # Windows
-    write('icon.ico', ico([(s, render(full(px=s), s)) for s in (16, 20, 24, 32, 40, 48, 64, 96, 128, 256)]))
+    # Windows: every size that Windows uses at 100-200 % scaling (title bar, taskbar, Alt+Tab,
+    # Explorer), so that it never scales an image (scaling blurs the thin lines)
+    write('icon.ico', ico([(s, render(full(px=s), s)) for s in (16, 20, 24, 28, 30, 32, 36, 40, 42, 48, 56, 60, 64, 72, 80, 96, 128, 256)]))
     for name, size in [('Square30x30Logo.png', 30), ('Square44x44Logo.png', 44), ('Square71x71Logo.png', 71),
                        ('Square89x89Logo.png', 89), ('Square107x107Logo.png', 107), ('Square142x142Logo.png', 142),
                        ('Square150x150Logo.png', 150), ('Square284x284Logo.png', 284), ('Square310x310Logo.png', 310),

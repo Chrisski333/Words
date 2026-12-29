@@ -43,10 +43,11 @@ import * as tables from './tables.js';
 import * as images from './images.js';
 import { findAll, findNext, replaceRange, selectRange } from './find.js';
 import {
-  cropDialog, fontDialog, headerFooterOptionsDialog, insertTableDialog, noteOptionsDialog, pageSetupDialog, settingsDialog,
+  cropDialog, fontDialog, sortDialog, headerFooterOptionsDialog, insertTableDialog, noteOptionsDialog, pageSetupDialog, settingsDialog,
   equationDialog, shapeDialog, styleDialog, styleLabel, textBoxDialog,
 } from './dialogs.js';
 import { ComboBox } from './combobox.js';
+import { sortTarget } from './sort.js';
 import { createMath, mathOf } from './math.js';
 import { applyTextBoxProps, createTextBox, dragTextBox, isTextBox, textBoxOf, textBoxProps } from './textboxes.js';
 import { createMark, defaultNoteFormats, noteCss } from './notes.js';
@@ -302,6 +303,7 @@ function buildCommands() {
       { checked: () => currentStyle()?.fontKerning !== 'none' }),
     spacing: cmd(t('Character spacing...'), 'spacing', () => characterSpacing()),
     fontDialog: cmd(t('Font...'), 'fontdialog', () => openFontDialog(), { shortcut: 'Mod+D' }),
+    sort: cmd(t('Sort...'), 'sort', () => sortCommand()),
     textColor: cmd(t('Font color'), 'textcolor', () => editor.setInlineStyle('color', lastTextColor)),
     highlight: cmd(t('Highlight'), 'highlight', () => editor.setInlineStyle('background-color', lastHighlight)),
 
@@ -499,8 +501,8 @@ function buildRibbon() {
     },
   });
   sizeBox = new ComboBox({
-    className: 'rb-size', title: t('Size'), inputmode: 'decimal',
-    items: () => [8, 9, 10, 10.5, 11, 12, 14, 16, 18, 20, 22, 24, 26, 28, 36, 48, 72],
+    className: 'rb-size', title: t('Size'), inputmode: 'decimal', listWidth: 72,
+    items: () => [8, 9, 10, 10.5, 11, 12, 14, 16, 18, 20, 22, 24, 26, 28, 36, 48, 72].map(sizeText),
     commit: (text) => {
       const n = parseFloat(String(text).replace(',', '.'));
       if (Number.isFinite(n) && n >= 1 && n <= 1638) editor.setInlineStyle('font-size', `${Math.round(n * 2) / 2}pt`);
@@ -535,7 +537,7 @@ function buildRibbon() {
     { label: t('Font'), items: [{ rows: [[fontBox.element, sizeBox.element, 'spacing', 'fontDialog'],
       ['bold', 'italic', ribbon.splitButton('underline', () => lineMenu('underline')), ribbon.splitButton('strike', () => lineMenu('strikeThrough')), 'subscript', 'superscript', 'smallCaps', 'kerning', textColorButton.node, highlightButton.node]] }] },
     { label: t('Paragraph'), items: [{ rows: [[ribbon.splitButton('bullets', () => bulletMenu()), ribbon.splitButton('numbers', () => numberMenu()), ribbon.item(multiLevel), 'indentLess', 'indentMore', lineSpacingIcon, lineSpacingBox],
-      ['alignLeft', 'alignCenter', 'alignRight', 'alignJustify']] }] },
+      ['alignLeft', 'alignCenter', 'alignRight', 'alignJustify', 'sort']] }] },
     { label: t('Styles'), items: [styleGallery, moreStyles] },
     { label: t('Edit'), items: [{ small: ['find', 'replace'] }] },
   ]);
@@ -622,7 +624,7 @@ function buildRibbon() {
     { label: t('Cell size'), items: [{ small: ['columnWidth', 'rowHeight'] }] },
     { label: t('Borders and shading'), items: [{ small: ['cellColor', 'borderColor', 'borderWidth'] }] },
     { label: t('Alignment'), items: [{ small: ['alignTop', 'alignMiddle', 'alignBottom'] }, 'repeatHeader'] },
-    { label: t('Data'), items: ['exportTable'] },
+    { label: t('Data'), items: ['sort', 'exportTable'] },
   ], { contextual: true });
 
   ribbon.addTab('picture', t('Picture'), [
@@ -1084,7 +1086,7 @@ function syncRibbon() {
   if (!info2) return;
   const cs = info2.style;
   if (document.activeElement !== fontBox.input) fontBox.value = cs.fontFamily.split(',')[0].replace(/["']/g, '').trim();
-  if (document.activeElement !== sizeBox.input) sizeBox.value = String(Math.round(parseFloat(cs.fontSize) * 0.75 * 2) / 2);
+  if (document.activeElement !== sizeBox.input) sizeBox.value = sizeText(Math.round(parseFloat(cs.fontSize) * 0.75 * 2) / 2);
   const block = info2.block;
   if (block) {
     const bs = getComputedStyle(block);
@@ -1448,6 +1450,30 @@ function chooseTextColor(anchor) {
       editor.setInlineStyle('color', color);
     },
   });
+}
+
+// A font size as text, with the decimal comma of the language (10,5).
+function sizeText(n) {
+  return language() === 'en' ? String(n) : String(n).replace('.', ',');
+}
+
+// Sorting as in Word ("Sort Text"): the items of the list at the cursor, the selected paragraphs
+// or the rows of the table at the cursor (sort.js).
+async function sortCommand() {
+  const r = editor.range() || editor.lastRange;
+  const target = r ? sortTarget(r, editor.areaOf(r.startContainer) || editor.root) : null;
+  if (!target) {
+    await message(t('Sort Text'), t('Put the cursor in a list or a table, or select the paragraphs to sort.'));
+    return;
+  }
+  if (target.merged) {
+    await message(t('Sort Text'), t('Tables with vertically merged cells cannot be sorted.'));
+    return;
+  }
+  const options = await sortDialog(target);
+  if (!options) return;
+  editor.edit(() => target.apply({ ...options, lang: language() }));
+  editor.focus();
 }
 
 // The highlight: the same palette as the font colour (theme, standard, recent and more colours),

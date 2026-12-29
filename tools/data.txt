@@ -968,3 +968,18 @@ Thick underline|Dick unterstrichen|Soulignement épais|Sottolineatura spessa|Dik
 Thick wavy underline|Dick gewellt unterstrichen|Soulignement ondulé épais|Sottolineatura ondulata spessa|Dikke golvende onderstreping|Sublinhado ondulado espesso|Subrayado ondulado grueso
 Underline Color|Farbe der Unterstreichung|Couleur de soulignement|Colore sottolineatura|Kleur van onderstreping|Cor do sublinhado|Color de subrayado
 Wavy underline|Gewellt unterstrichen|Soulignement ondulé|Sottolineatura ondulata|Golvende onderstreping|Sublinhado ondulado|Subrayado ondulado
+Ascending (A to Z)|Aufsteigend (A bis Z)|Croissant (A à Z)|Crescente (dalla A alla Z)|Oplopend (A tot Z)|Crescente (A a Z)|Ascendente (A a Z)
+Case sensitive|Groß-/Kleinschreibung beachten|Respecter la casse|Maiuscole/minuscole|Hoofdlettergevoelig|Diferenciar maiúsculas/minúsculas|Distinguir mayúsculas y minúsculas
+Column|Spalte|Colonne|Colonna|Kolom|Coluna|Columna
+Date|Datum|Date|Data|Datum|Data|Fecha
+Descending (Z to A)|Absteigend (Z bis A)|Décroissant (Z à A)|Decrescente (dalla Z alla A)|Aflopend (Z tot A)|Decrescente (Z a A)|Descendente (Z a A)
+Header row|Überschrift|Ligne d'en-tête|Riga di intestazione|Koprij|Linha de cabeçalho|Fila de encabezado
+List items|Listeneinträge|Éléments de liste|Voci dell'elenco|Lijstitems|Itens da lista|Elementos de la lista
+Number|Zahl|Nombre|Numero|Getal|Número|Número
+Order:|Reihenfolge:|Ordre :|Ordine:|Volgorde:|Ordem:|Orden:
+Paragraphs|Absätze|Paragraphes|Paragrafi|Alinea's|Parágrafos|Párrafos
+Put the cursor in a list or a table, or select the paragraphs to sort.|Setzen Sie den Cursor in eine Liste oder Tabelle oder markieren Sie die Absätze, die sortiert werden sollen.|Placez le curseur dans une liste ou un tableau, ou sélectionnez les paragraphes à trier.|Posizionare il cursore in un elenco o in una tabella oppure selezionare i paragrafi da ordinare.|Plaats de cursor in een lijst of tabel, of selecteer de alinea's die u wilt sorteren.|Coloque o cursor numa lista ou tabela, ou selecione os parágrafos a ordenar.|Coloque el cursor en una lista o tabla, o seleccione los párrafos que desea ordenar.
+Sort Text|Text sortieren|Trier le texte|Ordina testo|Tekst sorteren|Ordenar texto|Ordenar texto
+Sort by:|Sortieren nach:|Trier par :|Ordina per:|Sorteren op:|Ordenar por:|Ordenar por:
+Sort...|Sortieren...|Trier...|Ordina...|Sorteren...|Ordenar...|Ordenar...
+Tables with vertically merged cells cannot be sorted.|Tabellen mit vertikal verbundenen Zellen können nicht sortiert werden.|Les tableaux contenant des cellules fusionnées verticalement ne peuvent pas être triés.|Le tabelle con celle unite verticalmente non possono essere ordinate.|Tabellen met verticaal samengevoegde cellen kunnen niet worden gesorteerd.|Não é possível ordenar tabelas com células unidas verticalmente.|No se pueden ordenar tablas con celdas combinadas verticalmente.

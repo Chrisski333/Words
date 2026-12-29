@@ -358,6 +358,26 @@ try {
     await wait(300);
     assert.ok(await s.exec("return [...document.querySelectorAll('#editor span')].some((x) => x.style.backgroundColor)"));
   });
+  await test('sort list items and table rows', async () => {
+    await s.exec("const e = document.getElementById('editor'); e.innerHTML = '<ul><li>Kirsche</li><li>apfel<ul><li>unten</li></ul></li><li>Banane</li></ul><table><tbody><tr><th>Name</th><th>Zahl</th></tr><tr><td>a</td><td>10</td></tr><tr><td>b</td><td>9</td></tr><tr><td>c</td><td>-1</td></tr></tbody></table>'; e.focus(); const r = document.createRange(); r.setStart(e.querySelector('li').firstChild, 2); r.collapse(true); getSelection().removeAllRanges(); getSelection().addRange(r);");
+    await s.exec("document.querySelector('button.rb-button[aria-label=\"Sort...\"]').click()");
+    await wait(300);
+    await s.exec("[...document.querySelectorAll('.dialog-backdrop')].pop().querySelector('button.primary').click()");
+    await wait(300);
+    assert.deepEqual(await s.exec("return [...document.querySelectorAll('#editor > ul > li')].map((li) => li.firstChild.textContent)"), ['apfel', 'Banane', 'Kirsche']);
+    assert.equal(await s.exec("return document.querySelector('#editor > ul > li ul li')?.textContent"), 'unten');
+    // undo restores the order
+    await s.keys('#editor', '\uE009z\uE009');
+    await wait(300);
+    assert.equal(await s.exec("return document.querySelector('#editor > ul > li').firstChild.textContent"), 'Kirsche');
+    // table: by the second column as numbers, descending, with the header row
+    await s.exec("const c = document.querySelectorAll('#editor td')[1]; const r = document.createRange(); r.setStart(c.firstChild, 1); r.collapse(true); getSelection().removeAllRanges(); getSelection().addRange(r);");
+    await s.exec("document.querySelector('button.rb-button[aria-label=\"Sort...\"]').click()");
+    await wait(300);
+    await s.exec("const d = [...document.querySelectorAll('.dialog-backdrop')].pop(); const [by, type, order] = d.querySelectorAll('select'); by.value = '1'; type.value = 'number'; order.value = 'desc'; d.querySelector('button.primary').click();");
+    await wait(300);
+    assert.deepEqual(await s.exec("return [...document.querySelectorAll('#editor tr')].map((r) => r.cells[0].textContent)"), ['Name', 'a', 'b', 'c']);
+  });
   await test('read aloud and dictation with the programs of the system', async () => {
     const log = () => (fs.existsSync(path.join(work, 'speech.log')) ? fs.readFileSync(path.join(work, 'speech.log'), 'utf8') : '');
     const info = await s.run('return await ws.speechInfo()');

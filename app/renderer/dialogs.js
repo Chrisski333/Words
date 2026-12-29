@@ -475,3 +475,24 @@ export async function noteOptionsDialog(formats) {
   if (!await dialog(t('Note numbering'), content, okCancel())) return null;
   return { foot: foot.value, end: end.value };
 }
+
+// Word's "Sort Text": sort by (paragraphs or a column of a table), type, order, options.
+export async function sortDialog(target) {
+  const by = target.kind === 'table'
+    ? select([...Array(target.columns).keys()].map((i) => [String(i), target.header && target.headers[i] ? target.headers[i] : `${t('Column')} ${i + 1}`]), '0')
+    : select([['0', target.kind === 'list' ? t('List items') : t('Paragraphs')]], '0');
+  const type = select([['text', t('Text')], ['number', t('Number')], ['date', t('Date')]], 'text');
+  const order = select([['asc', t('Ascending (A to Z)')], ['desc', t('Descending (Z to A)')]], 'asc');
+  const header = checkbox(t('Header row'), target.header);
+  const cases = checkbox(t('Case sensitive'), false);
+  if (target.kind === 'table') {
+    header.input.addEventListener('change', () => {
+      for (const [i, option] of [...by.options].entries()) option.textContent = header.input.checked && target.headers[i] ? target.headers[i] : `${t('Column')} ${i + 1}`;
+    });
+  }
+  const content = el('div', null,
+    el('div', { class: 'form-grid' }, field(t('Sort by:'), by), field(t('Type:'), type), field(t('Order:'), order)),
+    target.kind === 'table' ? header.node : null, cases.node);
+  if (!await dialog(t('Sort Text'), content, okCancel())) return null;
+  return { column: Number(by.value), type: type.value, descending: order.value === 'desc', header: header.input.checked, caseSensitive: cases.input.checked };
+}
