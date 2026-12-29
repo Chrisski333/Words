@@ -44,8 +44,9 @@ import * as images from './images.js';
 import { findAll, findNext, replaceRange, selectRange } from './find.js';
 import {
   cropDialog, fontDialog, headerFooterOptionsDialog, insertTableDialog, noteOptionsDialog, pageSetupDialog, settingsDialog,
-  shapeDialog, styleDialog, styleLabel,
+  shapeDialog, styleDialog, styleLabel, textBoxDialog,
 } from './dialogs.js';
+import { applyTextBoxProps, createTextBox, dragTextBox, isTextBox, textBoxOf, textBoxProps } from './textboxes.js';
 import { createMark, defaultNoteFormats, noteCss } from './notes.js';
 
 const ws = window.ws;
@@ -354,6 +355,8 @@ function buildCommands() {
     table: cmd(t('Insert table...'), 'table', () => insertTable()),
     image: cmd(t('Insert image...'), 'image', () => insertImage()),
     shape: cmd(t('Shape...'), 'shape', () => insertShape()),
+    textBox: cmd(t('Text box'), 'textbox', () => insertTextBox()),
+    textBoxProperties: cmd(t('Text box properties...'), 'textbox', () => editTextBox(), { enabled: () => !!currentTextBox() }),
     media: cmd(t('Audio or video...'), 'media', () => insertMedia(), { tip: t('Insert audio or video') }),
     playMedia: cmd(t('Play'), 'play', () => playMedia(editor.currentImage()), {
       enabled: () => !!doc.media.get(editor.currentImage()?.dataset.media),
@@ -529,6 +532,7 @@ function buildRibbon() {
     { label: t('Pages'), items: ['pageBreak'] },
     { label: t('Tables'), items: ['table'] },
     { label: t('Illustrations'), items: ['image', 'shape', 'media'] },
+    { label: t('Text'), items: ['textBox'] },
     { label: t('Links'), items: ['link'] },
     { label: t('Header and footer'), items: ['header', 'footer', 'pageNumber', { small: ['hfOptions'] }] },
   ]);
@@ -1301,8 +1305,13 @@ function connectEvents() {
     grammar.schedule(100);
     spelling.schedule(100);
   });
-  editor.root.addEventListener('contextmenu', (event) => grammarMenu(event) || spellingMenu(event) || listMenu(event));
-  editor.root.addEventListener('mousedown', (event) => dragFreeImage(event));
+  editor.root.addEventListener('contextmenu', (event) => grammarMenu(event) || spellingMenu(event) || listMenu(event) || textBoxMenu(event));
+  editor.root.addEventListener('mousedown', (event) => {
+    if (view.mode === 'read') return;
+    if (dragTextBox(event, { zoom: view.printLayout ? view.zoom : 1, root: editor.root, done: (fn) => editor.edit(fn) })) return;
+    watchTextBoxResize(event);
+    dragFreeImage(event);
+  });
   // A double click on the picture of an audio or video file plays it.
   editor.root.addEventListener('dblclick', (event) => {
     const img = event.target.closest?.('img[data-media]');
@@ -1599,6 +1608,69 @@ async function insertShape() {
   const shape = await shapeDialog();
   if (!shape) return;
   editor.insertImage(images.drawShape(shape), shape.width, shape.height);
+}
+
+// ---------------------------------------------------------------------------
+// Text boxes
+// ---------------------------------------------------------------------------
+
+function currentTextBox() {
+  return textBoxOf(cursorNode());
+}
+
+function insertTextBox() {
+  const box = createTextBox({ wrap: 'right' });
+  editor.insertBlock(box, { after: false });
+  const r = document.createRange();
+  r.setStart(box.firstElementChild, 0);
+  r.collapse(true);
+  const sel = window.getSelection();
+  sel.removeAllRanges();
+  sel.addRange(r);
+  editor.root.focus();
+}
+
+async function editTextBox(box = currentTextBox()) {
+  if (!box) return;
+  const props = await textBoxDialog(textBoxProps(box), t('Text box properties...').replace(/\.\.\.$/, ''));
+  if (props) editor.edit(() => applyTextBoxProps(box, props));
+}
+
+function removeTextBox(box) {
+  editor.edit(() => box.remove());
+}
+
+function textBoxMenu(event) {
+  const box = textBoxOf(event.target);
+  if (!box || !editor.root.contains(box)) return false;
+  event.preventDefault();
+  const anchor = { getBoundingClientRect: () => new DOMRect(event.clientX, event.clientY, 0, 0) };
+  popupMenu(anchor, [
+    { label: t('Text box properties...'), run: () => editTextBox(box) },
+    { label: t('Delete text box'), run: () => removeTextBox(box) },
+  ]);
+  return true;
+}
+
+// Resizing a box with its handle (CSS resize) changes its style outside of an edit: the new size
+// is applied again as one step that can be undone.
+function watchTextBoxResize(event) {
+  const box = event.target;
+  if (event.button !== 0 || !isTextBox(box)) return;
+  const before = { width: box.style.width, height: box.style.height };
+  const up = () => {
+    document.removeEventListener('mouseup', up, true);
+    const after = { width: box.style.width, height: box.style.height };
+    if (after.width === before.width && after.height === before.height) return;
+    box.style.width = before.width;
+    box.style.height = before.height;
+    editor.edit(() => {
+      box.style.width = after.width;
+      if (after.height) box.style.height = after.height;
+      else box.style.removeProperty('height');
+    });
+  };
+  document.addEventListener('mouseup', up, true);
 }
 
 async function insertLink() {

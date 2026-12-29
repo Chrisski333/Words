@@ -167,14 +167,19 @@ try {
         .map((f) => import(new URL(f, location.href).href)));
       const doc = {
         html: '<p data-bookmark="ziel">Ziel</p><p lang="en-US">English text</p><ul><li data-bookmark="punkt">Punkt</li></ul><p><a href="#ziel">Sprung</a></p>' +
-          '<p>Rev <ins class="ws-rev" data-author="Anna" data-date="2026-01-02T03:04:00Z">neu</ins><del class="ws-rev" data-author="Ben" data-date="2026-01-02T03:04:00Z">alt</del></p>',
+          '<p>Rev <ins class="ws-rev" data-author="Anna" data-date="2026-01-02T03:04:00Z">neu</ins><del class="ws-rev" data-author="Ben" data-date="2026-01-02T03:04:00Z">alt</del></p>' +
+          '<div class="ws-textbox" data-wrap="right" style="width: 200px; border: 1px solid #ff0000; background-color: #ffff00"><p>Im Kasten</p><p>Zweiter</p></div><p>Daneben</p>' +
+          '<div class="ws-textbox" data-wrap="front" style="width: 150px; height: 80px; margin-left: 30px; margin-top: 40px; border: none"><p>Frei</p></div><p>Ende</p>',
         trackChanges: true,
         page: pg.defaultPage(), hf: pg.defaultHeaderFooter(), styles: new st.StyleSet(), noteFormats: nt.defaultNoteFormats(),
         extras: [], comments: [], lang: 'de-DE',
         properties: { title: 'Titel', author: 'Autorin', subject: 'Thema', keywords: 'eins, zwei' },
       };
       const out = { files: {} };
-      for (const [name, write, read] of [['docx', dw.writeDocx, dr.parseDocx], ['odt', ow.writeOdt, or.parseOdt], ['rtf', rw.writeRtf, rr.parseRtf]]) {
+      const tb = await import(new URL('textboxes.js', location.href).href);
+      const tx = await import(new URL('formats/txtp.js', location.href).href);
+      const wsd = [(d) => tx.writeTxtp(d, 'wordspace', '0'), (b) => tx.parseTxtp(typeof b === 'string' ? b : new TextDecoder().decode(b))];
+      for (const [name, write, read] of [['docx', dw.writeDocx, dr.parseDocx], ['odt', ow.writeOdt, or.parseOdt], ['rtf', rw.writeRtf, rr.parseRtf], ['wsd', ...wsd]]) {
         let bytes = await write(doc);
         if (typeof bytes === 'string') bytes = new TextEncoder().encode(bytes);
         out.files[name] = btoa(Array.from(bytes, (b) => String.fromCharCode(b)).join(''));
@@ -188,6 +193,10 @@ try {
           props: Object.values(back.properties || {}).join('|'),
           revisions: [...holder.querySelectorAll('ins, del')].map((e) => [e.nodeName, e.dataset.author, e.textContent, (e.dataset.date || '').slice(0, 10)].join(':')).join(','),
           track: back.trackChanges,
+          boxes: [...holder.querySelectorAll('div.ws-textbox')].map((b) => {
+            const p = tb.textBoxProps(b);
+            return [p.wrap, Math.round(p.width), Math.round(p.height), Math.round(p.x), Math.round(p.y), p.border || '-', p.fill || '-', b.textContent, b.nextElementSibling?.textContent].join(':');
+          }).join(','),
         };
       }
       return out;
@@ -195,9 +204,10 @@ try {
     assert.ok(!r.error, r.error);
     // WORDS_FORMATS_OUT=<dir>: keep the written files (to check them with other programs)
     if (process.env.WORDS_FORMATS_OUT) for (const [f, b64] of Object.entries(r.files)) fs.writeFileSync(path.join(process.env.WORDS_FORMATS_OUT, `test.${f}`), Buffer.from(b64, 'base64'));
-    for (const f of ['docx', 'odt', 'rtf']) {
+    for (const f of ['docx', 'odt', 'rtf', 'wsd']) {
       assert.deepEqual(r[f], { bookmarks: 'ziel,punkt', lang: 'en-US', link: '#ziel', props: 'Titel|Autorin|Thema|eins, zwei',
-        revisions: 'INS:Anna:neu:2026-01-02,DEL:Ben:alt:2026-01-02', track: true }, f);
+        revisions: 'INS:Anna:neu:2026-01-02,DEL:Ben:alt:2026-01-02', track: true,
+        boxes: 'right:200:0:0:0:#ff0000:#ffff00:Im KastenZweiter:Daneben,front:150:80:30:40:-:-:Frei:Ende' }, f);
     }
   });
   await test('tracked changes and text boxes are read', async () => {
@@ -223,7 +233,7 @@ try {
       return { docx, odt, rtf };
     `);
     assert.ok(!r.error, r.error);
-    for (const f of ['docx', 'odt', 'rtf']) assert.equal(r[f], 'Alt wegNeu Box text', f);
+    for (const f of ['docx', 'odt', 'rtf']) assert.equal(r[f], 'Box text Alt wegNeu', f);
   });
   await test('track changes: typing, deleting, accept, reject', async () => {
     const click = (label) => s.exec(`document.querySelector('[aria-label="${label}"]').click()`);
@@ -245,6 +255,19 @@ try {
     await click('Accept all changes');
     assert.equal(await text(), 'beta gamma');
     await click('Track changes');
+  });
+  await test('text box: insert, type, properties', async () => {
+    await s.exec("const e = document.getElementById('editor'); e.focus(); getSelection().selectAllChildren(e);");
+    await s.keys('#editor', 'Text next to the box');
+    await s.exec(`document.querySelector('[aria-label="Text box"]').click()`);
+    await s.keys('#editor', 'Inside');
+    const r = await s.exec(`const b = document.querySelector('#editor div.ws-textbox');
+      return b && [b.dataset.wrap, b.textContent, b.nextElementSibling?.textContent.trim(), getComputedStyle(b).float].join('|')`);
+    assert.equal(r, 'right|Inside|Text next to the box|right');
+    await s.run(`const tb = await import(new URL('textboxes.js', location.href).href);
+      const b = document.querySelector('#editor div.ws-textbox');
+      tb.applyTextBoxProps(b, { ...tb.textBoxProps(b), wrap: 'front', x: 20, y: 30 });`);
+    assert.equal(await s.exec("return getComputedStyle(document.querySelector('#editor div.ws-textbox')).position"), 'absolute');
   });
   await test('no script errors', async () => {
     assert.deepEqual(await s.exec('return window.__errs || []'), []);

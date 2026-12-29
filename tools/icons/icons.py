@@ -229,6 +229,8 @@ I['accept'] = REVPAGE + '<path d="M9 13.5l2.5 2.5 5-5.5" stroke="#2e9a44" stroke
 I['reject'] = REVPAGE + '<path d="M10 10.5l5.5 5.5M15.5 10.5L10 16" stroke="{rd}" stroke-width="1.8" fill="none" stroke-linecap="round"/>'
 I['changeprev'] = REVPAGE + '<path d="M13.5 10.5l-3 3 3 3" ' + A + '/>'
 I['changenext'] = REVPAGE + '<path d="M9.5 10.5l3 3-3 3" ' + A + '/>'
+I['textbox'] = ('<rect x="2.5" y="4" width="15" height="12" rx=".8" fill="{bg}" stroke="{fg}" stroke-width="1.3"/>'
+              + txt(7.3, 13.2, 'A', 7.5, 'bold', col='{ac}') + lines([8, 10.5, 13], 10.5, 15))
 I['markup'] = REVPAGE + '<path d="M7 11h6" stroke="{rd}" stroke-width="1.3"/><path d="M6.5 10.5l7 1" stroke="{rd}" stroke-width=".9"/><path d="M7 14.5h6" ' + A + '/><path d="M7 15.8h6" stroke="{ac}" stroke-width=".8"/>'
 I['commentreply'] = BUBBLE + '<path d="M12.5 11.5v-1a2 2 0 0 0-2-2H7.5M9.5 6.5l-2 2 2 2" ' + A + '/>'
 I['commentdone'] = BUBBLE + '<path d="M7 9.5l2 2 4-4" ' + A + '/>'

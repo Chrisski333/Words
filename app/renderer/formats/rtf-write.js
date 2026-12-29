@@ -15,6 +15,7 @@ import { WORD_STYLE_NAMES, isBuiltIn } from '../styles.js';
 import { pageSizeMm } from '../pages.js';
 import { sanitizeFragment } from '../sanitize.js';
 import { definitionOf } from '../lists.js';
+import { isTextBox, textBoxProps } from '../textboxes.js';
 import { defaultNoteFormats, kindOf } from '../notes.js';
 
 const MAX_DEPTH = 20;
@@ -137,6 +138,8 @@ class RtfWriter {
       } else if (tag === 'TABLE') {
         if (pendingBreak) out += '\\pard\\plain\\s0\\pagebb\\par\n';
         out += await this.table(node, depth, context);
+      } else if (isTextBox(node)) {
+        out += await this.textBox(node, depth, context, pendingBreak);
       } else if (/^(P|H[1-6]|PRE|BLOCKQUOTE|DIV)$/.test(tag)) {
         out += await this.paragraph(node, context, { pageBreak: pendingBreak });
       } else {
@@ -542,6 +545,31 @@ class RtfWriter {
     this.listPictures.push(`{\\*\\shppict{\\pict\\${m[1] === 'png' ? 'pngblip' : 'jpegblip'}\\picwgoal180\\pichgoal180\n${hex}}}`);
     this.listPictureUrls.push(dataUrl);
     return this.listPictures.length - 1;
+  }
+
+  // A text box (textboxes.js): a shape with text (\\shp, \\shptxt) in an empty paragraph of its own;
+  // in a note, a table cell or a list its paragraphs are written instead.
+  async textBox(box, depth, context, pageBreak) {
+    if (context.inNote || context.inTextBox || depth > 0) return this.blocks(box, depth + 1, context);
+    const p = textBoxProps(box);
+    const tw = (px) => Math.round(px * PX_TWIPS);
+    const height = p.height || box.getBoundingClientRect().height || 60;
+    const free = p.wrap === 'front' || p.wrap === 'behind';
+    const left = free ? tw(p.x) : 0;
+    const top = free ? tw(p.y) : 0;
+    const wr = free ? 3 : p.wrap === 'block' ? 1 : 2;
+    const bgr = (hex) => String(parseInt(hex.slice(5, 7) + hex.slice(3, 5) + hex.slice(1, 3), 16));
+    const sp = (name, value) => `{\\sp{\\sn ${name}}{\\sv ${value}}}`;
+    const n = (this.shapeCount = (this.shapeCount || 0) + 1);
+    let props = sp('shapeType', 202) + sp('fFitShapeToText', p.height ? 0 : 1);
+    if (!free) props += sp('posh', p.wrap === 'right' ? 3 : 1) + sp('posrelh', 2) + sp('posv', 1) + sp('posrelv', 2);
+    props += p.fill ? sp('fillColor', bgr(p.fill)) + sp('fFilled', 1) : sp('fFilled', 0);
+    props += p.border ? sp('lineColor', bgr(p.border)) + sp('fLine', 1) : sp('fLine', 0);
+    props += sp('dxTextLeft', 66675) + sp('dxTextRight', 66675) + sp('dyTextTop', 38100) + sp('dyTextBottom', 38100);
+    const content = await this.blocks(box, depth + 1, { ...context, inTextBox: true });
+    return `\\pard\\plain\\s0${pageBreak ? '\\pagebb' : ''}\\sl20\\slmult0\\sa0 {\\shp{\\*\\shpinst\\shpleft${left}\\shptop${top}\\shpright${left + tw(p.width)}\\shpbottom${top + tw(height)}` +
+      `\\shpfhdr0\\shpbxcolumn\\shpbxignore\\shpbypara\\shpbyignore\\shpwr${wr}\\shpwrk0\\shpfblwtxt${p.wrap === 'behind' ? 1 : 0}\\shpz${n}\\shplid${1024 + n}` +
+      `${props}{\\shptxt ${content}}}}\\par\n`;
   }
 
   async picture(img) {

@@ -923,3 +923,9 @@ There are no changes here.|Hier gibt es keine Änderungen.|Il n'y a aucune modif
 Track changes|Änderungen nachverfolgen|Suivi des modifications|Revisioni|Wijzigingen bijhouden|Controlar alterações|Control de cambios
 Track changes: on|Änderungen nachverfolgen: ein|Suivi des modifications : activé|Revisioni: attive|Wijzigingen bijhouden: aan|Controlar alterações: ativado|Control de cambios: activado
 Tracking|Nachverfolgung|Suivi|Rilevamento|Bijhouden|Controlo|Seguimiento
+Text box|Textfeld|Zone de texte|Casella di testo|Tekstvak|Caixa de texto|Cuadro de texto
+Text box properties...|Textfeldeigenschaften...|Propriétés de la zone de texte...|Proprietà casella di testo...|Eigenschappen van tekstvak...|Propriedades da caixa de texto...|Propiedades del cuadro de texto...
+Delete text box|Textfeld löschen|Supprimer la zone de texte|Elimina casella di testo|Tekstvak verwijderen|Excluir caixa de texto|Eliminar cuadro de texto
+Top and bottom|Oben und unten|Haut et bas|Sopra e sotto|Boven en onder|Superior e inferior|Arriba y abajo
+Height fits the text|Höhe an Text anpassen|Hauteur adaptée au texte|Altezza adattata al testo|Hoogte past zich aan tekst aan|Altura ajustada ao texto|Alto ajustado al texto
+Fill color:|Füllfarbe:|Couleur de remplissage :|Colore riempimento:|Opvulkleur:|Cor de preenchimento:|Color de relleno:

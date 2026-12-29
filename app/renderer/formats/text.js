@@ -62,8 +62,8 @@ export function htmlToText(html, lineEnding = '\n', noteFormats = defaultNoteFor
         for (const row of child.rows) lines.push(prefix + [...row.cells].map((c) => inlineText(c).replace(/\n/g, ' ')).join('\t'));
       } else if (tag === 'HR') {
         lines.push('\f');
-      } else if (tag === 'DIV' && child.classList.contains('ws-columns')) {
-        visit(child, prefix);  // a section with text columns
+      } else if (tag === 'DIV' && (child.classList.contains('ws-columns') || child.classList.contains('ws-textbox'))) {
+        visit(child, prefix);  // a section with text columns or a text box
       } else {
         lines.push(prefix + inlineText(child));
       }

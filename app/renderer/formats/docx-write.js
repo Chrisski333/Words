@@ -16,6 +16,7 @@ import { sanitizeFragment } from '../sanitize.js';
 import { DOCX_FORMATS, definitionOf } from '../lists.js';
 import { defaultNoteFormats, kindOf } from '../notes.js';
 import { WORD_STYLE_IDS, WORD_STYLE_NAMES, isBuiltIn } from '../styles.js';
+import { isTextBox, textBoxProps } from '../textboxes.js';
 
 const NS = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" ' +
   'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" ' +
@@ -23,6 +24,7 @@ const NS = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/mai
   'xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" ' +
   'xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture" ' +
   'xmlns:w14="http://schemas.microsoft.com/office/word/2010/wordml" ' +
+  'xmlns:wps="http://schemas.microsoft.com/office/word/2010/wordprocessingShape" ' +
   'xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" mc:Ignorable="w14"';
 const REL = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
 // numbering.xml also holds picture bullets (VML)
@@ -109,6 +111,10 @@ class DocxWriter {
         if (!next || next.nodeName === 'TABLE' || (next.nodeName === 'HR' && !next.nextElementSibling)) {
           out += '<w:p><w:pPr><w:spacing w:before="0" w:after="0" w:line="120" w:lineRule="exact"/></w:pPr></w:p>';
         }
+      } else if (isTextBox(node)) {
+        if (pendingBreak) out += '<w:p><w:r><w:br w:type="page"/></w:r></w:p>';
+        pendingBreak = false;
+        out += await this.textBox(node, depth, context);
       } else if (/^(P|H[1-6]|PRE|BLOCKQUOTE|DIV)$/.test(tag)) {
         out += await this.paragraph(node, context, { pageBreakBefore: pendingBreak });
         pendingBreak = false;
@@ -526,6 +532,37 @@ class DocxWriter {
     const [w] = pageSizeMm(this.doc.page);
     const m = this.doc.page.margins;
     return (w - m.left - m.right) * 96 / 25.4;
+  }
+
+  // A text box (textboxes.js): a shape with text (wps:txbx) anchored in an empty paragraph of its own;
+  // in a note or a table cell (where Word anchors no shapes here) its paragraphs are written instead.
+  async textBox(box, depth, context) {
+    if (context.inNote || context.inCell || context.inTextBox || depth > 0) return this.blocks(box, depth + 1, context);
+    const p = textBoxProps(box);
+    const n = ++this.pictureCount;
+    const cx = Math.round(p.width * PX_EMU);
+    const height = p.height || box.getBoundingClientRect().height || 60;
+    const cy = Math.round(height * PX_EMU);
+    const side = p.wrap === 'left' || p.wrap === 'right';
+    const free = p.wrap === 'front' || p.wrap === 'behind';
+    const horizontal = side ? `<wp:align>${p.wrap}</wp:align>` : free ? `<wp:posOffset>${Math.round(p.x * PX_EMU)}</wp:posOffset>` : '<wp:align>left</wp:align>';
+    const vertical = `<wp:posOffset>${free ? Math.round(p.y * PX_EMU) : 0}</wp:posOffset>`;
+    const wrap = side ? '<wp:wrapSquare wrapText="bothSides"/>' : free ? '<wp:wrapNone/>' : '<wp:wrapTopAndBottom/>';
+    const fill = p.fill ? `<a:solidFill><a:srgbClr val="${p.fill.slice(1)}"/></a:solidFill>` : '<a:noFill/>';
+    const line = p.border ? `<a:ln w="9525"><a:solidFill><a:srgbClr val="${p.border.slice(1)}"/></a:solidFill></a:ln>` : '<a:ln><a:noFill/></a:ln>';
+    const content = await this.blocks(box, depth + 1, { ...context, inTextBox: true }) || '<w:p/>';
+    const autofit = p.height ? '<a:noAutofit/>' : '<a:spAutoFit/>';
+    return '<w:p><w:pPr><w:spacing w:before="0" w:after="0" w:line="120" w:lineRule="exact"/></w:pPr><w:r><w:drawing>' +
+      `<wp:anchor distT="0" distB="${side || !free ? 57150 : 0}" distL="${p.wrap === 'right' ? 114300 : 0}" distR="${p.wrap === 'left' ? 114300 : 0}" ` +
+      `simplePos="0" relativeHeight="${251658240 + n}" behindDoc="${p.wrap === 'behind' ? 1 : 0}" locked="0" layoutInCell="1" allowOverlap="1">` +
+      `<wp:simplePos x="0" y="0"/><wp:positionH relativeFrom="column">${horizontal}</wp:positionH>` +
+      `<wp:positionV relativeFrom="paragraph">${vertical}</wp:positionV><wp:extent cx="${cx}" cy="${cy}"/>` +
+      `<wp:effectExtent l="0" t="0" r="0" b="0"/>${wrap}<wp:docPr id="${n}" name="Text Box ${n}"/><wp:cNvGraphicFramePr/>` +
+      '<a:graphic><a:graphicData uri="http://schemas.microsoft.com/office/word/2010/wordprocessingShape"><wps:wsp><wps:cNvSpPr txBox="1"/>' +
+      `<wps:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom>${fill}${line}</wps:spPr>` +
+      `<wps:txbx><w:txbxContent>${content}</w:txbxContent></wps:txbx>` +
+      `<wps:bodyPr rot="0" vert="horz" wrap="square" lIns="66675" tIns="38100" rIns="66675" bIns="38100" anchor="t" anchorCtr="0">${autofit}</wps:bodyPr>` +
+      '</wps:wsp></a:graphicData></a:graphic></wp:anchor></w:drawing></w:r></w:p>';
   }
 
   // ---- pictures -----------------------------------------------------------

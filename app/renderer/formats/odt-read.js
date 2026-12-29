@@ -19,6 +19,7 @@ import { MAX_LEVELS, cleanLevel, defaultLevel, definitionToString } from '../lis
 import { createMark, defaultNoteFormats } from '../notes.js';
 import { addBookmark } from '../bookmarks.js';
 import { makeRevision } from '../revisions.js';
+import { applyTextBoxProps, createTextBox, DEFAULT_WIDTH } from '../textboxes.js';
 import { FormatError, cleanProperties } from './txtp.js';
 import { t } from '../i18n.js';
 
@@ -590,7 +591,8 @@ class OdtReader {
       target = span;
     }
     const after = [];
-    await this.inline(node, target, element, depth, { ...context, after });
+    const boxes = [];
+    await this.inline(node, target, element, depth, { ...context, after, boxes: depth === 0 && context.main && !inList ? boxes : null });
     this.wrapInsertions(element);
     if (!element.textContent && !element.querySelector('img, sup')) element.replaceChildren(el('br'));
     else if (element.lastChild?.nodeName === 'BR') element.append(el('br'));
@@ -607,7 +609,12 @@ class OdtReader {
       hr.className = 'ws-page-break';
       out.push(hr);
     }
-    // the text of text boxes in the paragraph follows it
+    // text boxes anchored in the paragraph stand before it; a paragraph that only anchors them goes
+    if (boxes.length) {
+      if (!element.textContent && !element.querySelector('img, sup')) out.splice(out.indexOf(element), 1, ...boxes);
+      else out.splice(out.indexOf(element), 0, ...boxes);
+    }
+    // the text of other text boxes in the paragraph follows it
     out.push(...after);
     return out;
   }
@@ -806,14 +813,44 @@ class OdtReader {
     for (const m of element.querySelectorAll('[data-rev-start], [data-rev-end]')) m.remove();
   }
 
-  // A text box (draw:frame with draw:text-box): Words has no text boxes, so its paragraphs follow the
-  // paragraph that anchors it.
+  // A text box (draw:frame with draw:text-box) becomes a frame (textboxes.js) before the paragraph
+  // that anchors it; in a list, a table, a note or another box its paragraphs follow the paragraph.
   async textBox(node, context) {
     const box = child(node, 'text-box');
     if (!box || !context.after || context.inTextBox) return;
     const holder = el('div');
-    await this.blocks(box, holder, 1, { ...context, inTextBox: true, after: null });
-    context.after.push(...holder.childNodes);
+    await this.blocks(box, holder, 1, { ...context, inTextBox: true, after: null, boxes: null });
+    if (!context.boxes) {
+      context.after.push(...holder.childNodes);
+      return;
+    }
+    const gs = this.style('graphic', attr(node, 'style-name'));
+    const gp = child(gs?.raw, 'graphic-properties');
+    const parent = gs?.raw && attr(gs.raw, 'parent-style-name') ? child(this.style('graphic', attr(gs.raw, 'parent-style-name'))?.raw, 'graphic-properties') : null;
+    const get = (name) => attr(gp, name) ?? attr(parent, name);
+    const px = (v) => {
+      const p = lengthPt(v);
+      return p && p > 0 && p < 4000 ? Math.round(p / PX_PT) : 0;
+    };
+    const props = { wrap: 'block', width: px(attr(node, 'width')) || DEFAULT_WIDTH, height: px(attr(node, 'height')), x: 0, y: 0, border: '#000000', fill: '' };
+    const wrap = get('wrap');
+    if (wrap === 'run-through') {
+      props.wrap = get('run-through') === 'background' ? 'behind' : 'front';
+      props.x = px(attr(node, 'x'));
+      props.y = px(attr(node, 'y'));
+    } else if (wrap && wrap !== 'none') {
+      props.wrap = get('horizontal-pos') === 'right' || wrap === 'left' ? 'right' : 'left';
+    }
+    const border = get('border');
+    if (border === 'none') props.border = '';
+    else if (/#[0-9a-f]{6}/i.test(border || '')) props.border = /#[0-9a-f]{6}/i.exec(border)[0].toLowerCase();
+    const fill = get('background-color') || (get('fill') === 'solid' ? get('fill-color') : '');
+    if (/^#[0-9a-f]{6}$/i.test(fill || '')) props.fill = fill.toLowerCase();
+    const frame = createTextBox({ wrap: props.wrap, width: props.width });
+    frame.replaceChildren(...holder.childNodes);
+    if (!frame.firstChild) frame.append(el('p'));
+    applyTextBoxProps(frame, props);
+    context.boxes.push(frame);
   }
 
   async frame(node) {

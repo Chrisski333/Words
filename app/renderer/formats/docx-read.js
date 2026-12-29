@@ -20,6 +20,7 @@ import { MAX_LEVELS, cleanLevel, defaultLevel, definitionToString, formatFromDoc
 import { createMark, defaultNoteFormats } from '../notes.js';
 import { addBookmark } from '../bookmarks.js';
 import { makeRevision } from '../revisions.js';
+import { applyTextBoxProps, createTextBox, DEFAULT_WIDTH } from '../textboxes.js';
 import { FormatError, cleanProperties } from './txtp.js';
 import { t } from '../i18n.js';
 
@@ -799,7 +800,7 @@ class DocxReader {
     if (direct.pageBreakBefore) s.breakBefore = 'page';
     if (direct.background) s.backgroundColor = direct.background;
     const paragraphRun = this.resolveParagraphStyle(style.wordId || direct.style || this.normalId).runProps;
-    const state = { field: null, base: paragraphRun, context, inMain: !!context.main, block: element, after: [] };
+    const state = { field: null, base: paragraphRun, context, inMain: !!context.main, block: element, after: [], boxes: [] };
     for (const name of this.pendingBookmarks || []) addBookmark(element, name);
     this.pendingBookmarks = [];
     await this.inline(node, element, depth, state);
@@ -841,7 +842,16 @@ class DocxReader {
       hr.className = 'ws-page-break';
       elements.unshift(hr);
     }
-    // the text of text boxes anchored in the paragraph follows it
+    // text boxes anchored in the paragraph stand before it (so that the text flows around them)
+    // (after a list item, which must stay the first element to join its list)
+    if (direct.numId && direct.numId !== '0') elements.push(...state.boxes);
+    else if (state.boxes.length) {
+      // a paragraph that only anchors the boxes goes
+      const empty = !element.textContent && !element.querySelector('img, sup, br + br');
+      const i = elements.indexOf(element);
+      if (i < 0) elements.unshift(...state.boxes);
+      else elements.splice(i, empty ? 1 : 0, ...state.boxes);
+    }
     elements.push(...state.after);
     return { elements, props: direct };
   }
@@ -1010,15 +1020,73 @@ class DocxReader {
     }
   }
 
-  // The paragraphs of text boxes (DrawingML wps:txbx or VML v:textbox): Words has no text boxes, so
-  // their text becomes paragraphs after the paragraph that anchors them.
+  // Text boxes (DrawingML wps:txbx or VML v:textbox) become frames (textboxes.js) before the
+  // paragraph that anchors them; in a note, a table cell or another box their text follows the paragraph.
   async textBoxes(node, state) {
     if (state.context.inTextBox) return;
-    for (const box of node.getElementsByTagNameNS('*', 'txbxContent')) {
-      const holder = document_createElement('div');
-      await this.blocks(box, holder, 1, { ...state.context, inTextBox: true });
+    const content = node.getElementsByTagNameNS('*', 'txbxContent')[0];
+    if (!content) return;
+    const holder = document_createElement('div');
+    await this.blocks(content, holder, 1, { ...state.context, inTextBox: true });
+    if (!state.inMain || state.context.inNote || state.context.inCell) {
       state.after.push(...holder.childNodes);
+      return;
     }
+    const props = { wrap: 'block', width: 0, height: 0, x: 0, y: 0, border: '#000000', fill: '' };
+    const anchor = node.getElementsByTagNameNS('*', 'anchor')[0];
+    const extent = node.getElementsByTagNameNS('*', 'extent')[0];
+    if (extent) {
+      props.width = Math.round(num(attr(extent, 'cx'), 0) * EMU_PX);
+      props.height = Math.round(num(attr(extent, 'cy'), 0) * EMU_PX);
+    }
+    if (anchor) {
+      const align = child(anchor.getElementsByTagNameNS('*', 'positionH')[0], 'align')?.textContent;
+      const offset = (name) => Math.round(num(child(anchor.getElementsByTagNameNS('*', name)[0], 'posOffset')?.textContent, 0) * EMU_PX);
+      if (anchor.getElementsByTagNameNS('*', 'wrapNone')[0]) {
+        props.wrap = attr(anchor, 'behindDoc') === '1' ? 'behind' : 'front';
+        props.x = offset('positionH');
+        props.y = offset('positionV');
+      } else if (anchor.getElementsByTagNameNS('*', 'wrapTopAndBottom')[0]) {
+        props.wrap = 'block';
+      } else {
+        props.wrap = align === 'right' || align === 'outside' ? 'right' : 'left';
+      }
+    } else {
+      // VML: <v:shape style="width:..pt;height:..pt;position:absolute;mso-position-horizontal:right">
+      const shape = node.getElementsByTagNameNS('*', 'shape')[0] || node.getElementsByTagNameNS('*', 'rect')[0];
+      const style = attr(shape, 'style') || '';
+      const pt = (key) => {
+        const m = new RegExp(`(?:^|;)\\s*${key}:\\s*([\\d.]+)pt`).exec(style);
+        return m ? Math.round(parseFloat(m[1]) * 4 / 3) : 0;
+      };
+      props.width = pt('width');
+      props.height = pt('height');
+      if (/mso-position-horizontal:\s*right/.test(style)) props.wrap = 'right';
+      else if (/position:\s*absolute/.test(style)) props.wrap = 'left';
+      if (attr(shape, 'filled') !== 'f' && /^#[0-9a-f]{6}$/i.test(attr(shape, 'fillcolor') || '')) props.fill = attr(shape, 'fillcolor').toLowerCase();
+      if (attr(shape, 'stroked') === 'f') props.border = '';
+      else if (/^#[0-9a-f]{6}$/i.test(attr(shape, 'strokecolor') || '')) props.border = attr(shape, 'strokecolor').toLowerCase();
+    }
+    const spPr = node.getElementsByTagNameNS('*', 'spPr')[0];
+    if (spPr) {
+      const fill = child(spPr, 'solidFill');
+      const fillColor = fill && child(fill, 'srgbClr');
+      if (fillColor) props.fill = `#${attr(fillColor, 'val').toLowerCase()}`;
+      const ln = child(spPr, 'ln');
+      if (ln) {
+        if (child(ln, 'noFill')) props.border = '';
+        const lineColor = child(ln, 'solidFill') && child(child(ln, 'solidFill'), 'srgbClr');
+        if (lineColor) props.border = `#${attr(lineColor, 'val').toLowerCase()}`;
+      }
+    }
+    if (node.getElementsByTagNameNS('*', 'spAutoFit')[0] || /mso-fit-shape-to-text:\s*t/.test(attr(node.getElementsByTagNameNS('*', 'textbox')[0], 'style') || '')) props.height = 0;
+    if (props.width <= 0 || props.width > 5000) props.width = DEFAULT_WIDTH;
+    if (props.height < 0 || props.height > 5000) props.height = 0;
+    const box = createTextBox({ wrap: props.wrap, width: props.width });
+    box.replaceChildren(...holder.childNodes);
+    if (!box.firstChild) box.append(document_createElement('p'));
+    applyTextBoxProps(box, props);
+    state.boxes.push(box);
   }
 
   // ---- pictures -----------------------------------------------------------
@@ -1143,7 +1211,7 @@ class DocxReader {
         else if (v === 'bottom') cs.verticalAlign = 'bottom';
         const width = grid.slice(column, column + span).reduce((a, b) => a + b, 0);
         if (width > 0) cs.width = `${Math.round(width)}px`;
-        await this.blocks(cellNode, cell, depth + 1, context);
+        await this.blocks(cellNode, cell, depth + 1, { ...context, inCell: true });
         if (!cell.firstChild) cell.append(document_createElement('p'));
         row.append(cell);
         for (let c = column; c < column + span; c++) starts[c] = mergeType === 'restart' ? cell : null;

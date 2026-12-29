@@ -21,6 +21,7 @@
 import { libraryFromElement, libraryToXml } from '../bibliography.js';
 import { MediaStore } from '../media.js';
 import { flattenSections, groupSections } from '../columns.js';
+import { applyTextBoxProps, createTextBox, isTextBox, textBoxProps } from '../textboxes.js';
 import { definitionOf, definitionToString } from '../lists.js';
 import { defaultHeaderFooter, defaultPage } from '../pages.js';
 import { SINGLE_LINE, StyleSet, blankStyle, builtInStyles, isBuiltIn, isElementStyle } from '../styles.js';
@@ -271,6 +272,18 @@ function containerHtml(container, depth) {
       closeLists();
       const table = parseTable(node, depth);
       if (table) out.append(table);
+    } else if (node.nodeName === 'textbox' && depth === 0) {
+      closeLists();
+      const box = createTextBox();
+      box.innerHTML = containerHtml(node, depth + 1);
+      if (!box.firstChild) box.append(document.createElement('p'));
+      const color = (name) => (/^#[0-9a-f]{6}$/i.test(node.getAttribute(name) || '') ? node.getAttribute(name).toLowerCase() : '');
+      applyTextBoxProps(box, {
+        wrap: node.getAttribute('wrap'), width: num(node, 'width', 0, 0, 5000), height: num(node, 'height', 0, 0, 5000),
+        x: num(node, 'x', 0, -5000, 5000), y: num(node, 'y', 0, -5000, 5000),
+        border: node.getAttribute('border') === 'none' ? '' : color('border') || '#000000', fill: color('fill'),
+      });
+      out.append(box);
     }
   }
   return out.innerHTML;
@@ -568,6 +581,7 @@ class XmlWriter {
 // doc: {html, page, hf, styles, extras}; root: 'wordspace' or 'textpad'.
 export async function writeTxtp(doc, rootName, appVersion) {
   const w = new XmlWriter();
+  w.textBoxes = rootName === 'wordspace';
   w.open(rootName, { formatVersion: FORMAT_VERSION, appVersion, trackChanges: doc.trackChanges ? 1 : undefined });
   const p = doc.page;
   w.open('page', {
@@ -693,6 +707,17 @@ async function writeContainer(w, container, depth, listInfo = null) {
       }
     } else if (tag === 'TABLE') {
       await writeTable(w, node, depth);
+    } else if (isTextBox(node)) {
+      // A text box (textboxes.js): its own element in .wsd; TextPAD knows none, so .txtp gets its paragraphs.
+      if (w.textBoxes && depth < MAX_DEPTH) {
+        const p = textBoxProps(node);
+        w.open('textbox', { wrap: p.wrap, width: Math.round(p.width), height: p.height ? Math.round(p.height) : undefined,
+          x: p.x ? Math.round(p.x) : undefined, y: p.y ? Math.round(p.y) : undefined, border: p.border || 'none', fill: p.fill || undefined });
+        await writeContainer(w, node, depth + 1);
+        w.close('textbox');
+      } else {
+        await writeContainer(w, node, depth + 1);
+      }
     } else if (tag === 'HR') {
       if (node.classList.contains('ws-page-break')) {
         // TextPAD stores a page break as a paragraph that starts a new page; the next paragraph

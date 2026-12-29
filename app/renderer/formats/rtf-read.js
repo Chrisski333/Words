@@ -16,6 +16,7 @@ import { sanitizeFragment } from '../sanitize.js';
 import { createMark, defaultNoteFormats } from '../notes.js';
 import { addBookmark } from '../bookmarks.js';
 import { makeRevision } from '../revisions.js';
+import { applyTextBoxProps, createTextBox } from '../textboxes.js';
 import { FormatError, cleanProperties } from './txtp.js';
 import { t } from '../i18n.js';
 import { equalColumns, wrapSections } from '../columns.js';
@@ -37,6 +38,28 @@ const NFC = { 0: 'decimal', 1: 'upper-roman', 2: 'lower-roman', 3: 'upper-alpha'
 const PAGE_FORMATS = { pgndec: 'arabic', pgnucrm: 'roman', pgnlcrm: 'lowerRoman', pgnucltr: 'upper', pgnlcltr: 'lower' };
 const NOTE_FORMATS = { ftnnar: 'arabic', ftnnrlc: 'roman', ftnnruc: 'roman', ftnnalc: 'lower', ftnnauc: 'upper', ftnnchi: 'symbols' };
 const ENDNOTE_FORMATS = { aftnnar: 'arabic', aftnnrlc: 'roman', aftnnruc: 'roman', aftnnalc: 'lower', aftnnauc: 'upper', aftnnchi: 'symbols' };
+// The settings of a text box from the shape's control words and properties (textboxes.js).
+function shapeProps(shape) {
+  const px = (twips) => Math.round((twips || 0) / 15);
+  const width = px((shape.shpright ?? 0) - (shape.shpleft ?? 0));
+  const height = px((shape.shpbottom ?? 0) - (shape.shptop ?? 0));
+  const p = shape.props;
+  const bgr = (v) => {
+    const n = Number(v);
+    if (!Number.isFinite(n) || n < 0 || n > 0xffffff) return '';
+    return `#${[n & 255, (n >> 8) & 255, (n >> 16) & 255].map((c) => c.toString(16).padStart(2, '0')).join('')}`;
+  };
+  let wrap = 'block';
+  if (shape.shpwr === 3) wrap = shape.shpfblwtxt ? 'behind' : 'front';
+  else if (shape.shpwr === 2 || shape.shpwr === 4) wrap = p.posh === '3' ? 'right' : 'left';
+  return {
+    wrap, width: width > 0 && width < 5000 ? width : 0, height: p.fFitShapeToText === '1' || height <= 0 || height > 5000 ? 0 : height,
+    x: wrap === 'front' || wrap === 'behind' ? px(shape.shpleft) : 0, y: wrap === 'front' || wrap === 'behind' ? px(shape.shptop) : 0,
+    border: p.fLine === '0' ? '' : bgr(p.lineColor ?? 0) || '#000000',
+    fill: p.fFilled === '0' ? '' : bgr(p.fillColor ?? 0xffffff),
+  };
+}
+
 // destinations whose text is not part of the document
 const SKIP = new Set(['buptim', 'comment', 'company', 'creatim', 'doccomm', 'falt', 'filetbl', 'fldtype',
   'generator', 'manager', 'nonshppict', 'operator', 'printim', 'private', 'revtim', 'rsidtbl',
@@ -306,6 +329,10 @@ class RtfReader {
     }
     if (s.dest === 'skip') return;
     if (s.dest === 'listlevel' && this.listLevelWord(s.level, name, param, on)) return;
+    if (s.shape && /^shp(left|right|top|bottom|wr|fblwtxt)$/.test(name)) {
+      s.shape[name] = param ?? 0;
+      return;
+    }
     switch (name) {
       // document
       case 'ansicpg': if (param > 0) this.codepage = param === 65001 ? 'utf-8' : `windows-${param}`; break;
@@ -524,7 +551,17 @@ class RtfReader {
         s.owner = true;
         s.textBuf = '';
         return true;
-      case 'shp': s.shape = { text: false }; return false;
+      case 'shp': s.shape = { text: false, props: {}, name: '' }; return false;
+      case 'sp': s.dest = s.shape && parentDest !== 'skip' ? 'sp' : 'skip'; return true;
+      case 'sn': case 'sv':
+        if (s.shape && parentDest === 'sp') {
+          s.dest = name;
+          s.owner = true;
+          s.textBuf = '';
+        } else {
+          s.dest = 'skip';
+        }
+        return true;
       case 'revtbl': s.dest = 'revtbl'; s.owner = true; this.revBuf = ''; return true;
       case 'shpinst': if (parentDest === 'skip') return false; s.dest = 'shpinst'; return true;
       case 'shprslt':
@@ -645,9 +682,25 @@ class RtfReader {
         else this.target.pendingBookmarks = [...(this.target.pendingBookmarks || []), name];
         break;
       }
+      case 'sn':
+        if (closing.shape) closing.shape.name = closing.textBuf.trim();
+        break;
+      case 'sv':
+        if (closing.shape?.name && Object.keys(closing.shape.props).length < 200) closing.shape.props[closing.shape.name] = closing.textBuf.trim();
+        break;
       case 'shptxt': {
         const holder = this.endTarget(closing);
-        if (holder.textContent.trim() || holder.querySelector('img')) this.target.after = [...(this.target.after || []), ...holder.childNodes];
+        if (!holder.textContent.trim() && !holder.querySelector('img')) break;
+        // a shape in the text of the document becomes a text box (textboxes.js) before the paragraph
+        // that anchors it; elsewhere its paragraphs follow that paragraph
+        if (closing.shape && this.target === this.body && !this.stack.some((g) => g.inNote && g !== closing)) {
+          const box = createTextBox({ wrap: 'block' });
+          box.replaceChildren(...holder.childNodes);
+          applyTextBoxProps(box, shapeProps(closing.shape));
+          this.target.boxes = [...(this.target.boxes || []), box];
+        } else {
+          this.target.after = [...(this.target.after || []), ...holder.childNodes];
+        }
         break;
       }
       case 'atrfstart': {
@@ -833,6 +886,9 @@ class RtfReader {
       case 'revtbl':
         if (this.revBuf.length < 100000) this.revBuf += str;
         return;
+      case 'sn': case 'sv':
+        if (s.textBuf.length < 200) s.textBuf += str;
+        return;
       case 'title': case 'author': case 'subject': case 'keywords': case 'bkmkstart': case 'atrfstart': case 'atrfend': case 'atnauthor': case 'atnid': case 'atnref': case 'atndate': case 'atnparent':
         if (s.textBuf.length < 1000) s.textBuf += str;
         return;
@@ -993,12 +1049,23 @@ class RtfReader {
       target.lists = [];
     }
     const list = this.listInfo(pa);
+    // text boxes anchored in the paragraph stand before it
+    if (target.boxes?.length && !list) {
+      target.lists = [];
+      target.holder.append(...target.boxes);
+      target.boxes = [];
+      if (!element.textContent.trim() && !element.querySelector('img, sup')) return;
+    }
     if (list && element.nodeName === 'P') this.addListItem(target, element, pa, list);
     else {
       target.lists = [];
       target.holder.append(element);
     }
-    // text boxes anchored in the paragraph
+    // text boxes anchored in a list item follow it, like the text of other boxes
+    if (target.boxes?.length) {
+      target.after = [...(target.after || []), ...target.boxes];
+      target.boxes = [];
+    }
     if (target.after?.length) {
       target.lists = [];
       target.holder.append(...target.after);

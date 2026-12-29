@@ -41,7 +41,8 @@ const DATA_KEEP = new Set(['data-style', 'data-wrap', 'data-kind', 'data-id', 'd
   'data-media', 'data-level', 'data-toc', 'data-bibliography', 'data-columns', 'data-offset-x', 'data-offset-y',
   'data-marker', 'data-bullet', 'data-bookmark', 'data-author', 'data-date']);
 
-let noteDepth = 0;  // > 0 while the text of a note is sanitized
+let noteDepth = 0;
+let textBoxDepth = 0;  // > 0 inside a text box  // > 0 while the text of a note is sanitized
 
 // The text of a note as clean HTML (at most 4 MB, no notes inside).
 export function sanitizeNoteHtml(html) {
@@ -102,6 +103,24 @@ function copyNode(node, parent, depth) {
     wrapLooseInline(inner);
     element.append(inner);
     if (element.firstChild) parent.append(element);
+    return;
+  }
+  // A text box (textboxes.js) stays a container with its paragraphs; not inside another one.
+  if (tag === 'DIV' && /\bws-textbox\b/.test(classes) && noteDepth === 0 && !parent.closest?.('div.ws-textbox') && !textBoxDepth) {
+    const element = document.createElement('div');
+    copyAttributes(node, element, tag, noteDepth);
+    element.className = 'ws-textbox';
+    const inner = document.createDocumentFragment();
+    textBoxDepth++;
+    try {
+      for (const child of [...node.childNodes]) copyNode(child, inner, depth + 1);
+    } finally {
+      textBoxDepth--;
+    }
+    wrapLooseInline(inner);
+    element.append(inner);
+    if (!element.firstChild) element.append(Object.assign(document.createElement('p'), { innerHTML: '<br>' }));
+    parent.append(element);
     return;
   }
   if (AS_PARAGRAPH.has(tag)) tag = hasBlockContent(node) ? null : 'P';

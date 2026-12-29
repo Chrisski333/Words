@@ -35,6 +35,15 @@ export const CONTENT_CSS = `
 }
 .ws-doc img[data-wrap="behind"] { z-index: -1; }
 .ws-doc img[data-wrap="front"] { z-index: 1; }
+.ws-doc .ws-textbox { box-sizing: border-box; width: 240px; border: 1px solid #000; padding: 4px 7px; background: #fff;
+  overflow: hidden; margin: 0 0 6px; resize: both; }
+.ws-doc .ws-textbox > :first-child { margin-top: 0; }
+.ws-doc .ws-textbox > :last-child { margin-bottom: 0; }
+.ws-doc .ws-textbox[data-wrap="left"] { float: left; margin: 0 12px 6px 0; }
+.ws-doc .ws-textbox[data-wrap="right"] { float: right; margin: 0 0 6px 12px; }
+.ws-doc .ws-textbox[data-wrap="front"], .ws-doc .ws-textbox[data-wrap="behind"] { position: absolute; margin: 0; }
+.ws-doc .ws-textbox[data-wrap="front"] { z-index: 2; }
+.ws-doc .ws-textbox[data-wrap="behind"] { z-index: -1; }
 .ws-doc pre { font-family: Consolas, "DejaVu Sans Mono", Menlo, monospace; white-space: pre-wrap; }
 .ws-doc blockquote { margin-left: 24pt; }
 .ws-doc sup.ws-note[data-kind="foot"] { counter-increment: ws-foot; }

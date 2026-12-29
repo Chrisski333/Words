@@ -16,6 +16,7 @@ import { sanitizeFragment } from '../sanitize.js';
 import { definitionOf } from '../lists.js';
 import { defaultNoteFormats, kindOf } from '../notes.js';
 import { WORD_STYLE_NAMES, isBuiltIn } from '../styles.js';
+import { isTextBox, textBoxProps } from '../textboxes.js';
 
 const NS = 'xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" ' +
   'xmlns:style="urn:oasis:names:tc:opendocument:xmlns:style:1.0" ' +
@@ -269,6 +270,8 @@ class OdtWriter {
         out += await this.list(node, depth, context, pendingBreak);
       } else if (tag === 'TABLE') {
         out += await this.table(node, depth, context, pendingBreak);
+      } else if (isTextBox(node)) {
+        out += await this.textBox(node, depth, context, pendingBreak);
       } else if (/^(P|H[1-6]|PRE|BLOCKQUOTE|DIV)$/.test(tag)) {
         out += await this.paragraph(node, context, { pageBreak: pendingBreak, inCell: context.inCell });
       } else {
@@ -566,6 +569,36 @@ class OdtWriter {
     return (w - m.left - m.right) * 96 / 25.4;
   }
 
+  // A text box (textboxes.js): a frame with a text box anchored in an empty paragraph of its own; in
+  // a note, a table cell or a list its paragraphs are written instead.
+  async textBox(box, depth, context, pageBreak) {
+    if (context.inNote || context.inTextBox || depth > 0) return this.blocks(box, depth + 1, context);
+    const p = textBoxProps(box);
+    const side = p.wrap === 'left' || p.wrap === 'right';
+    const free = p.wrap === 'front' || p.wrap === 'behind';
+    let gp;
+    if (side) {
+      gp = `style:wrap="${p.wrap === 'left' ? 'right' : 'left'}" style:number-wrapped-paragraphs="no-limit" style:horizontal-pos="${p.wrap}" ` +
+        'style:horizontal-rel="paragraph" style:vertical-pos="top" style:vertical-rel="paragraph" fo:margin-left="6pt" fo:margin-right="6pt" fo:margin-bottom="4pt"';
+    } else if (free) {
+      gp = `style:wrap="run-through" style:run-through="${p.wrap === 'behind' ? 'background' : 'foreground'}" style:horizontal-pos="from-left" ` +
+        'style:horizontal-rel="paragraph" style:vertical-pos="from-top" style:vertical-rel="paragraph"';
+    } else {
+      gp = 'style:wrap="none" style:horizontal-pos="left" style:horizontal-rel="paragraph" style:vertical-pos="top" style:vertical-rel="paragraph" fo:margin-bottom="4pt"';
+    }
+    gp += ` fo:padding-left="5.25pt" fo:padding-right="5.25pt" fo:padding-top="3pt" fo:padding-bottom="3pt"` +
+      ` fo:border="${p.border ? `0.75pt solid ${p.border}` : 'none'}"` +
+      (p.fill ? ` fo:background-color="${p.fill}" draw:fill="solid" draw:fill-color="${p.fill}"` : ' fo:background-color="transparent" draw:fill="none"');
+    const style = this.auto('graphic', 'fr', `<style:graphic-properties ${gp}/>`, ' style:parent-style-name="Frame"');
+    const n = (this.textBoxCount = (this.textBoxCount || 0) + 1);
+    const position = free ? ` svg:x="${pt(p.x * PX_PT)}" svg:y="${pt(p.y * PX_PT)}"` : '';
+    const height = p.height ? ` svg:height="${pt(p.height * PX_PT)}"` : ` fo:min-height="${pt(12)}"`;
+    const content = await this.blocks(box, depth + 1, { ...context, inTextBox: true }) || '<text:p/>';
+    const pStyle = this.auto('paragraph', 'P', `<style:paragraph-properties fo:margin-top="0pt" fo:margin-bottom="0pt" fo:line-height="${pt(1)}"${pageBreak ? ' fo:break-before="page"' : ''}/>`);
+    return `<text:p text:style-name="${pStyle}"><draw:frame draw:style-name="${style}" draw:name="Text Box ${n}" text:anchor-type="paragraph"${position} ` +
+      `svg:width="${pt(p.width * PX_PT)}"${height} draw:z-index="${100 + n}"><draw:text-box${p.height ? '' : ` fo:min-height="${pt(12)}"`}>${content}</draw:text-box></draw:frame></text:p>`;
+  }
+
   // ---- pictures and notes -------------------------------------------------
 
   async picture(img) {
@@ -679,6 +712,7 @@ class OdtWriter {
       const cls = ['footnoteText', 'endnoteText', 'header', 'footer'].includes(s.id) ? 'extra' : 'text';
       xml += `<style:style style:name="${esc(name)}" style:display-name="${esc(display)}" style:family="paragraph"${parent}${next}${outline} style:class="${cls}">${para}${text}</style:style>`;
     }
+    xml += '<style:style style:name="Frame" style:family="graphic"><style:graphic-properties text:anchor-type="paragraph" svg:x="0cm" svg:y="0cm" style:wrap="parallel" style:number-wrapped-paragraphs="no-limit"/></style:style>';
     xml += '<style:style style:name="Graphics" style:family="graphic"><style:graphic-properties text:anchor-type="as-char" svg:y="0cm" style:vertical-pos="top" style:vertical-rel="baseline"/></style:style>';
     const formats = this.doc.noteFormats || defaultNoteFormats();
     xml += `<text:notes-configuration text:note-class="footnote" text:default-style-name="Footnote" style:num-format="${NOTE_FORMATS[formats.foot] || '1'}" text:start-value="0" text:footnotes-position="page" text:start-numbering-at="document"/>` +

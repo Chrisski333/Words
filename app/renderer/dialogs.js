@@ -375,6 +375,30 @@ export async function shapeDialog() {
   };
 }
 
+// The settings of a text box (textboxes.js): {wrap, width, height (px, 0 = automatic), border, fill}.
+export async function textBoxDialog(props, title) {
+  const wraps = [['left', t('Left, text on the right')], ['right', t('Right, text on the left')], ['block', t('Top and bottom')],
+    ['front', t('In front of text')], ['behind', t('Behind text')]];
+  const wrap = select(wraps, props.wrap || 'right');
+  const cm = 96 / 2.54;
+  const width = numberInput(Math.round(props.width / cm * 10) / 10, 0.5, 40, 0.1);
+  const autoHeight = checkbox(t('Height fits the text'), !props.height);
+  const height = numberInput(Math.round((props.height || 3 * cm) / cm * 10) / 10, 0.3, 60, 0.1);
+  height.disabled = !props.height;
+  autoHeight.input.addEventListener('change', () => { height.disabled = autoHeight.input.checked; });
+  const border = colorButton(props.border ?? '#000000', { empty: 'none' });
+  const fill = colorButton(props.fill || '', { empty: 'none' });
+  const content = el('div', { class: 'form-grid' }, field(t('Wrap text') + ':', wrap),
+    field(t('Width:') + ' (cm)', width), autoHeight.node, field(t('Height:') + ' (cm)', height),
+    field(t('Border:'), border.node), field(t('Fill color:'), fill.node));
+  if (!await dialog(title, content, okCancel())) return null;
+  return {
+    ...props, wrap: wrap.value, width: readNumber(width, 0.5, 40, 6) * cm,
+    height: autoHeight.input.checked ? 0 : readNumber(height, 0.3, 60, 3) * cm,
+    border: border.value || '', fill: fill.value || '',
+  };
+}
+
 export async function settingsDialog(settings, spellLanguages) {
   const language = select([['system', t('System default')], ...LANGUAGES], settings.language || 'system');
   const theme = select([['system', t('Follow system')], ['light', t('Light')], ['dark', t('Dark')]], settings.theme || 'system');
