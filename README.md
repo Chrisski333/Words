@@ -33,21 +33,38 @@ Windows: Installer (NSIS, MSI); macOS: App und DMG; Linux: DEB, RPM und AppImage
 Mobil (Android Studio mit SDK und NDK bzw. Xcode nötig):
 
 ```bash
-npx tauri android init && npx tauri android build --apk
+npx tauri android init && node tools/android-project.mjs && npx tauri android build --apk
 npx tauri ios init && npx tauri ios build
 ```
 
+`tools/android-project.mjs` ergänzt das erzeugte Android-Projekt um die Symbole, das Druck-Plugin
+(`src-tauri/android/PrintPlugin.kt`) und – wenn `ANDROID_KEYSTORE_FILE` gesetzt ist – die Signatur
+des Release-Builds.
+
 Bei jedem Push baut GitHub Actions die Pakete für Windows, macOS und Linux sowie ein Android-APK
 (Debug) und prüft, dass Words für iOS kompiliert (Reiter „Actions“ → Lauf → „Artifacts“). Ein Tag
-`v*` hängt die Desktop-Pakete zusätzlich an das Release dieses Tags. Die Programme sind nicht
-signiert: Unter Windows erscheint beim ersten Start die SmartScreen-Warnung („Weitere Informationen“ →
-„Trotzdem ausführen“); unter macOS beim ersten Start mit Rechtsklick → „Öffnen“ starten.
+`v*` hängt die Desktop-Pakete zusätzlich an das Release dieses Tags.
+
+### Signieren
+
+Die Pakete werden signiert, sobald die passenden Geheimnisse im Repository hinterlegt sind
+(Settings → Secrets and variables → Actions); ohne sie bleiben sie unsigniert:
+
+| System | Geheimnisse | Ergebnis |
+|---|---|---|
+| Windows | `WINDOWS_CERTIFICATE` (Code-Signing-Zertifikat als PFX, Base64), `WINDOWS_CERTIFICATE_PASSWORD` | Installer und Programm signiert, mit Zeitstempel |
+| macOS | `APPLE_CERTIFICATE` (Developer-ID-Zertifikat als P12, Base64), `APPLE_CERTIFICATE_PASSWORD`, `APPLE_SIGNING_IDENTITY`; zum Beglaubigen zusätzlich `APPLE_ID`, `APPLE_PASSWORD` (app-spezifisches Kennwort), `APPLE_TEAM_ID` | App und DMG signiert und beglaubigt (Notarisierung) |
+| Android | `ANDROID_KEYSTORE` (Keystore als JKS, Base64), `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD` | zusätzlich signiertes Release-APK und AAB (für Google Play) |
+
+Base64 erzeugen z. B. mit `base64 -w0 zertifikat.pfx` (Linux) oder `base64 -i zertifikat.p12` (macOS).
+Unsignierte Programme: Unter Windows erscheint beim ersten Start die SmartScreen-Warnung („Weitere
+Informationen“ → „Trotzdem ausführen“); unter macOS beim ersten Start mit Rechtsklick → „Öffnen“ starten.
 
 Tests:
 
 ```bash
 npm test               # JavaScript (Dateiformate, Listen, Übersetzungen, …)
-npm run test:rust      # Rust (Rechtschreibung, Druckgeometrie, PDF-Seiten)
+npm run test:rust      # Rust (Rechtschreibung, Druckgeometrie, PDF-Seiten, ICC-Profile, Seitenanalyse)
 xvfb-run npm run test:ui   # Oberfläche in WebKitGTK (Linux; tauri-driver und WebKitWebDriver nötig)
 ```
 
@@ -89,20 +106,24 @@ Schrift), im dunklen Design `#00cc66`.
 | Rechtschreibprüfung beim Tippen (rot markiert) mit Vorschlägen und „Zum Wörterbuch hinzufügen“ im Kontextmenü; Hunspell-Wörterbücher (in Rust geprüft) für Deutsch (DE, AT, CH), Englisch (US, GB), Französisch, Italienisch, Niederländisch, Portugiesisch (PT, BR) und Spanisch, dazu die Wörterbücher des Systems unter Linux; Sprache je Absatz oder in den Einstellungen | umgesetzt (0.4.0: auf allen Systemen gleich) |
 | Literaturverwaltung: Quellen verwalten (Buch, Artikel, Kapitel, Webseite, …), Import/Export BibTeX und RIS, Zitate (Autor–Jahr oder Nummern, mit Seitenangabe; Doppelklick bearbeitet), Literaturverzeichnis; gespeichert in .wsd/.txtp (kompatibel mit TextPAD) | umgesetzt |
 | Audio und Video im Dokument (MP3, WAV, OGG, FLAC, M4A, MP4, WebM, …, bis 40 MB): als Bild im Text (Player-Leiste bzw. erstes Videobild), Abspielen per Doppelklick oder „Abspielen“; gespeichert in .wsd/.txtp (kompatibel mit TextPAD) | umgesetzt |
-| Textspalten (Layout → Spalten): bis zu vier Spalten je Abschnitt, Abstand, Trennlinie, ausgeglichene Spalten am Abschnittsende; für das ganze Dokument, den Abschnitt oder ab einem Absatz (neue Seite); in der Seitenansicht, beim Drucken und im PDF; gespeichert in .wsd/.txtp (wie TextPAD), DOCX, ODT und RTF (lesen und schreiben) | umgesetzt (in WebKit teilt Words einen Abschnitt seitenweise auf; ein Absatz am Spaltenende rückt dort ganz auf die nächste Seite) |
+| Textspalten (Layout → Spalten): bis zu vier Spalten je Abschnitt, Abstand, Trennlinie, ausgeglichene Spalten am Abschnittsende; für das ganze Dokument, den Abschnitt oder ab einem Absatz (neue Seite); Spalten mit unterschiedlichen Breiten (z. B. „Links“/„Rechts“) werden auch so angezeigt; in der Seitenansicht, beim Drucken und im PDF; gespeichert in .wsd/.txtp (wie TextPAD), DOCX, ODT und RTF (lesen und schreiben) | umgesetzt (in WebKit teilt Words einen Abschnitt seitenweise auf; ein Absatz am Spaltenende rückt dort ganz auf die nächste Seite; 0.4.0: unterschiedliche Breiten) |
 | Bilder links/rechts mit Textumfluss sowie hinter oder vor dem Text (mit der Maus verschiebbar); in DOCX, ODT und .wsd/.txtp gespeichert | umgesetzt |
 | Grammatikprüfung beim Tippen (blau markiert): doppelte Wörter, mehrere Leerzeichen, Leerzeichen vor bzw. fehlend nach Satzzeichen, Kleinbuchstabe am Satzanfang, Klammern ohne Gegenstück; Korrektur und „Ignorieren“ im Kontextmenü | umgesetzt |
-| Vorlesen (Sprachausgabe des Systems), Wörter zählen | umgesetzt (Vorlesen unter Linux nur, wenn WebKitGTK mit Sprachausgabe gebaut ist) |
+| Vorlesen (Sprachausgabe der Web-Ansicht; unter Linux ohne Stimmen in WebKitGTK über speech-dispatcher, espeak-ng oder espeak), Wörter zählen | umgesetzt (0.4.0: Linux) |
+| Diktieren (Überprüfen → Diktieren, Strg+Alt+V) mit der Diktierfunktion des Systems: Windows-Spracheingabe (Windows-Taste+H), Diktieren von macOS, unter Linux nerd-dictation (offline, mit VOSK-Sprachmodell), unter Android und iOS die Mikrofontaste der Bildschirmtastatur | umgesetzt (0.4.0; unter Linux muss nerd-dictation installiert sein) |
+| Änderungen nachverfolgen (Überprüfen → Änderungen nachverfolgen): Einfügungen unterstrichen, Löschungen durchgestrichen, mit Autor und Datum; Markup ein-/ausblenden; vorherige/nächste Änderung, annehmen und ablehnen (einzeln oder alle); gespeichert in `.wsd`, DOCX, ODT und RTF (lesen und schreiben) | umgesetzt (0.4.0) |
+| Textfelder (Einfügen → Textfeld): eigene Rahmen mit Text, mit der Maus verschieb- und an der Ecke vergrößerbar; links/rechts mit Textumfluss, zwischen den Absätzen, vor oder hinter dem Text; Rahmen- und Füllfarbe; gespeichert in `.wsd`, DOCX (DrawingML, VML beim Lesen), ODT (`draw:frame`, LibreOffice-Formen beim Lesen) und RTF (`\shp`) | umgesetzt (0.4.0) |
+| Formeln (Einfügen → Formel, Alt+Plus): Eingabe in einer LaTeX-ähnlichen Schreibweise mit Schaltflächen für Brüche, Wurzeln, Hoch-/Tiefstellung, Summen, Integrale, Klammern, Matrizen, Fallunterscheidungen und griechische Buchstaben; Vorschau; Darstellung als MathML im Text oder auf eigener Zeile; Doppelklick bearbeitet; gespeichert in `.wsd`, DOCX (Office Math), ODT (MathML-Formelobjekte) und RTF (`\mmath`) – lesbar in Word und LibreOffice | umgesetzt (0.4.0) |
 | Dateiformate: Words-Dokument `.wsd` (XML, wie WordSpace), TextPAD-Dokument `.txtp` (lesen und schreiben; Teile, die Words noch nicht kennt, bleiben beim Speichern erhalten), HTML, Text (UTF-8/UTF-16, Windows-1252) | umgesetzt |
-| Word-Dokumente `.docx` lesen und schreiben: Formatvorlagen (Standard, Überschriften, eigene), Zeichen- und Absatzformat, Listen (auch mehrstufig, mit Startnummer), Tabellen (verbundene Zellen, Breiten, Farben, Rahmen), Bilder, Links, Seitenumbrüche, Fuß- und Endnoten (mit Zahlenformat), Kopf- und Fußzeilen mit Seitenzahlen, Seitenformat und Ränder, Textspalten je Abschnitt, Bilder mit Textumfluss, Kommentare; Textmarken und interne Links, Sprache von Absätzen und Textstellen, Dokumenteigenschaften (Titel, Autor, Thema, Stichwörter); Änderungsverfolgung: übernommen wird der aktuelle Stand (Einfügungen angenommen, Löschungen ausgeblendet); Textfelder: ihr Text folgt als Absätze auf den verankernden Absatz; Formeln (Office Math) als Text | umgesetzt (0.4.0: Textmarken, Sprache, Eigenschaften, Änderungsverfolgung, Textfelder, Formeln als Text) |
-| OpenDocument-Texte `.odt` lesen und schreiben (LibreOffice, OpenOffice): Formatvorlagen, Zeichen- und Absatzformat, Listen, Tabellen mit verbundenen Zellen, Bilder (auch mit Textumfluss), Links, Seitenumbrüche, Fuß- und Endnoten, Kopf- und Fußzeilen mit Seitenzahlfeldern, Seitenformat, Bereiche mit Textspalten, Kommentare; Textmarken und interne Links, Sprache von Absätzen und Textstellen, Dokumenteigenschaften (Titel, Autor, Thema, Stichwörter); Änderungsverfolgung: übernommen wird der aktuelle Stand (Einfügungen angenommen, Löschungen ausgeblendet); Textfelder: ihr Text folgt als Absätze auf den verankernden Absatz | umgesetzt (0.4.0: Textmarken, Sprache, Eigenschaften, Änderungsverfolgung, Textfelder) |
-| Rich Text Format `.rtf` lesen und schreiben: Formatvorlagen, Zeichen- und Absatzformat, Listen (Listentabellen von Word und ältere `\pn`-Nummerierung), Tabellen mit verbundenen Zellen, Farben und Rahmen, Bilder (PNG/JPEG), Links, Seitenzahlfelder, Fuß- und Endnoten, Kopf- und Fußzeilen, Seitenformat, Textspalten, Kommentare; Zeichensätze und Unicode; Textmarken und interne Links, Sprache von Absätzen und Textstellen, Dokumenteigenschaften (Titel, Autor, Thema, Stichwörter); Änderungsverfolgung: übernommen wird der aktuelle Stand (Einfügungen angenommen, Löschungen ausgeblendet); Textfelder: ihr Text folgt als Absätze auf den verankernden Absatz (`\shptxt`) | umgesetzt (0.4.0: Textmarken, Sprache, Eigenschaften, Änderungsverfolgung, Textfelder; interne Links werden wieder richtig geschrieben) |
+| Word-Dokumente `.docx` lesen und schreiben: Formatvorlagen (Standard, Überschriften, eigene), Zeichen- und Absatzformat, Listen (auch mehrstufig, mit Startnummer), Tabellen (verbundene Zellen, Breiten, Farben, Rahmen), Bilder, Links, Seitenumbrüche, Fuß- und Endnoten (mit Zahlenformat), Kopf- und Fußzeilen mit Seitenzahlen, Seitenformat und Ränder, Textspalten je Abschnitt, Bilder mit Textumfluss, Kommentare; Textmarken und interne Links, Sprache von Absätzen und Textstellen, Dokumenteigenschaften (Titel, Autor, Thema, Stichwörter); Änderungsverfolgung (Einfügungen und Löschungen mit Autor und Datum), Textfelder als Rahmen, Formeln (Office Math) | umgesetzt (0.4.0: Textmarken, Sprache, Eigenschaften, Änderungsverfolgung, Textfelder, Formeln) |
+| OpenDocument-Texte `.odt` lesen und schreiben (LibreOffice, OpenOffice): Formatvorlagen, Zeichen- und Absatzformat, Listen, Tabellen mit verbundenen Zellen, Bilder (auch mit Textumfluss), Links, Seitenumbrüche, Fuß- und Endnoten, Kopf- und Fußzeilen mit Seitenzahlfeldern, Seitenformat, Bereiche mit Textspalten, Kommentare; Textmarken und interne Links, Sprache von Absätzen und Textstellen, Dokumenteigenschaften (Titel, Autor, Thema, Stichwörter); Änderungsverfolgung (Einfügungen und Löschungen mit Autor und Datum), Textfelder als Rahmen, Formeln (MathML-Objekte) | umgesetzt (0.4.0: Textmarken, Sprache, Eigenschaften, Änderungsverfolgung, Textfelder, Formeln) |
+| Rich Text Format `.rtf` lesen und schreiben: Formatvorlagen, Zeichen- und Absatzformat, Listen (Listentabellen von Word und ältere `\pn`-Nummerierung), Tabellen mit verbundenen Zellen, Farben und Rahmen, Bilder (PNG/JPEG), Links, Seitenzahlfelder, Fuß- und Endnoten, Kopf- und Fußzeilen, Seitenformat, Textspalten, Kommentare; Zeichensätze und Unicode; Textmarken und interne Links, Sprache von Absätzen und Textstellen, Dokumenteigenschaften (Titel, Autor, Thema, Stichwörter); Änderungsverfolgung (Einfügungen und Löschungen mit Autor und Datum), Textfelder als Rahmen (`\shp`), Formeln (`\mmath`) | umgesetzt (0.4.0: Textmarken, Sprache, Eigenschaften, Änderungsverfolgung, Textfelder; interne Links werden wieder richtig geschrieben) |
 | E-Books `.epub` (EPUB 3) lesen und schreiben: beim Schreiben ein Kapitel mit Formatvorlagen als CSS, Bildern, Noten und Inhaltsverzeichnis aus den Überschriften; beim Lesen alle Kapitel in Lesereihenfolge mit Bildern (kopiergeschützte Bücher werden abgelehnt) | umgesetzt |
 | Word 97–2003 `.doc` lesen: Text, Überschriften, Zeichenformat (fett, kursiv, unterstrichen, Größe, Schrift, Farbe, Hervorhebung, hoch/tief), Absatzformat, Listen, Tabellen mit verbundenen Zellen, Links, Fuß- und Endnoten, Seiteneinrichtung, Textspalten, Kopf- und Fußzeilen mit Seitenzahlen, eingebettete und umflossene Bilder (PNG, JPEG, BMP); als `.doc` benannte RTF- und DOCX-Dateien werden erkannt | umgesetzt (WMF-/EMF-Grafiken werden übersprungen; gespeichert wird in einem anderen Format) |
-| PDF-Export und Drucken: die Seiten erscheinen genau wie in der Seitenansicht, mit Kopf- und Fußzeilen und Noten; Windows über WebView2, macOS und iOS über WebKit (Seiten zusammengefügt), Linux über WebKitGTK; Drucken mit dem Druckdialog des Systems | umgesetzt (Android noch nicht) |
+| PDF-Export und Drucken: die Seiten erscheinen genau wie in der Seitenansicht, mit Kopf- und Fußzeilen und Noten; Windows über WebView2, macOS und iOS über WebKit (Seiten zusammengefügt), Linux über WebKitGTK; Drucken mit dem Druckdialog des Systems; Android über den Druckdienst des Systems (PDF-Export dort über „Als PDF speichern“ im Druckdialog) | umgesetzt (0.4.0: Android; dort ohne PDF-Versionen und PDF/A) |
 | PDF-Export mit Optionen: PDF 1.4, 1.5, 1.6, 1.7 oder 2.0; PDF/A-1a, 1b, 2a, 2b, 2u, 3a, 3b, 3u, 4, 4e, 4f mit XMP-Metadaten, sRGB-Ausgabebedingung (ICC-Profil), Dateikennung und Dokumentinformation; Lesezeichen aus den Überschriften, Links (Webadressen und Sprungziele im Dokument); bei Stufe a Tags (Strukturbaum mit Absätzen, Überschriften, Bildern mit Alternativtext; Kopf- und Fußzeilen als Artefakte) und Sprache; bei PDF/A-3 und 4f das Words-Dokument als eingebettete Quelldatei | umgesetzt (0.4.0; die Schriften bettet die Web-Ansicht des Systems ein) |
-| PDF-Dateien öffnen und anzeigen mit eigenem PDF-Leser in Rust (ohne PDFium): PDF 1.0–2.0, Querverweis-Tabellen und -Ströme, Objektströme, Reparatur beschädigter Dateien, Verschlüsselung RC4 und AES (40–256 Bit, Kennwortabfrage), alle Standardfilter (Flate, LZW, ASCII85/Hex, RunLength, CCITT G3/G4, JBIG2, DCT/JPEG, JPEG 2000), Schriften (TrueType, CFF, Type 1, Type 3, CID, eingebettet oder Ersatz vom System), Farbräume, Muster und Verläufe, Transparenz und Masken, optionale Inhalte, Anmerkungen; Zoom, Seitenbreite, Lesezeichen-Bereich, Links, Text auswählen und kopieren, Suchen | umgesetzt (0.4.0) |
-| PDF bearbeiten: Text löschen, Textzeilen ändern, Text hinzufügen (Schrift wird als Teilmenge eingebettet); Hervorheben, Unterstreichen, Durchstreichen, Notizen, Anmerkungen entfernen; Bilder einfügen (PNG/JPEG), verschieben, skalieren und entfernen; Seiten drehen, einfügen, löschen und verschieben; Formulare ausfüllen; Dokumenteigenschaften; Rückgängig/Wiederholen; Speichern als inkrementelle Aktualisierung (Signaturen bleiben gültig) oder neu geschrieben in einer anderen PDF-Version bzw. als PDF/A; PDF/A-Prüfung; Drucken; „Als Text bearbeiten“ wandelt die PDF-Datei in ein Textdokument um (Absätze, Schriften, Einzüge, Bilder) | umgesetzt (0.4.0; Text in Type-3-Schriften und gedrehter Text sind nicht änderbar) |
+| PDF-Dateien öffnen und anzeigen mit eigenem PDF-Leser in Rust (ohne PDFium): PDF 1.0–2.0, Querverweis-Tabellen und -Ströme, Objektströme, Reparatur beschädigter Dateien, Verschlüsselung RC4 und AES (40–256 Bit, Kennwortabfrage), alle Standardfilter (Flate, LZW, ASCII85/Hex, RunLength, CCITT G3/G4, JBIG2, DCT/JPEG, JPEG 2000), Schriften (TrueType, CFF, Type 1, Type 3, CID, eingebettet oder Ersatz vom System), Farbräume (CMYK mit ICC-Profilen der Datei oder der Ausgabebedingung: Matrix/TRC, lut8, lut16, lutAtoB), Muster und Verläufe, Transparenz und Masken, optionale Inhalte, Anmerkungen; Zoom, Seitenbreite, Lesezeichen-Bereich, Links, Text auswählen und kopieren, Suchen | umgesetzt (0.4.0) |
+| PDF bearbeiten: Text löschen, Textzeilen ändern, Text hinzufügen (Schrift wird als Teilmenge eingebettet); Hervorheben, Unterstreichen, Durchstreichen, Notizen, Anmerkungen entfernen; Bilder einfügen (PNG/JPEG), verschieben, skalieren und entfernen; Seiten drehen, einfügen, löschen und verschieben; Formulare ausfüllen; Dokumenteigenschaften; Rückgängig/Wiederholen; Speichern als inkrementelle Aktualisierung (Signaturen bleiben gültig) oder neu geschrieben in einer anderen PDF-Version bzw. als PDF/A; PDF/A-Prüfung; Drucken; „Als Text bearbeiten“ wandelt die PDF-Datei in ein Textdokument um (Absätze, Schriften, Einzüge, Bilder; Textspalten werden zu Spaltenabschnitten, Tabellen zu Tabellen) | umgesetzt (0.4.0; Text in Type-3-Schriften und gedrehter Text sind nicht änderbar) |
 | Codeansicht für Quelltexte (CSS, JavaScript, PHP, C, C++, C#, Rust, Python, Swift, XML, TeX): feste Schriftbreite, Zeilennummern, Syntaxhervorhebung (hell und dunkel), Einrückung bei Enter, Tab/Umschalt+Tab, Suchen und Ersetzen, Zeile/Spalte, Zeilen und Zeichen in der Statusleiste; Zeilenenden bleiben erhalten | umgesetzt (einfacher Scanner wie in TextPAD, kein vollständiger Parser; HTML-Dateien öffnen als Dokument) |
 | Kommentare: zu markiertem Text hinzufügen, im Bereich neben den Seiten bearbeiten, beantworten, als erledigt markieren, löschen, vorheriger/nächster; Name aus den Einstellungen; gespeichert in `.wsd`/`.txtp`, DOCX (mit Antworten und Status), ODT (mit Antworten und Status) und RTF | umgesetzt |
 | Dokumenteigenschaften (Datei → Eigenschaften): Titel, Autor, Thema, Stichwörter; gespeichert in `.wsd`, DOCX, ODT und RTF und übernommen in den PDF-Export | umgesetzt (0.4.0) |
@@ -112,33 +133,38 @@ Schrift), im dunklen Design `#00cc66`.
 
 ## Noch offen
 
-- Android: PDF-Export und Drucken (über den Druckdienst von Android), Speichern zurück in Dateien
-  anderer Apps prüfen; Android und iOS/iPadOS auf Geräten erproben und für die Stores signieren
-- PDF: Farbumrechnung CMYK → RGB ohne ICC-Profile (einfache Formel); Layout beim Umwandeln in
-  Text (Tabellen und Spalten werden zu Absätzen); Schriften im PDF-Export bettet die Web-Ansicht des
-  Systems ein (für PDF/A müssen sie eingebettet sein – unter Windows, macOS und Linux der Fall)
-- DOCX/ODT/RTF: Änderungen nachverfolgen und anzeigen im Editor selbst (beim Öffnen gilt der aktuelle
-  Stand), Textfelder als eigene verschiebbare Rahmen (ihr Text wird zu Absätzen), Formeln bearbeiten
-  (Office-Math- und ODF-Formeln erscheinen nur als Text bzw. werden ausgelassen)
-- Textspalten mit unterschiedlichen Breiten werden gespeichert, aber gleich breit angezeigt
-- Vorlesen unter Linux ohne Sprachausgabe von WebKitGTK; Diktieren
-- Signierte Installationspakete
+- Android und iOS/iPadOS auf Geräten erproben (Drucken, Speichern zurück in Dateien anderer Apps,
+  Diktieren über die Bildschirmtastatur) und für die Stores einreichen – die CI baut die Pakete und
+  signiert sie, sobald die Schlüssel hinterlegt sind (siehe „Signieren“)
+- PDF-Export unter Android nur über „Als PDF speichern“ im Druckdialog (ohne Auswahl der PDF-Version
+  und ohne PDF/A)
+- PDF: die Schriften im PDF-Export bettet die Web-Ansicht des Systems ein (unter Windows, macOS und
+  Linux vollständig, wie für PDF/A nötig); beim Umwandeln in Text sind Absätze ohne Abstand und
+  mit voller letzter Zeile nicht zu trennen, Tabellen ohne sichtbare Lücken zwischen den Spalten
+  bleiben Absätze
+- Diktieren unter Linux nur mit installiertem nerd-dictation (es gibt keine Diktierfunktion des Systems)
+- Linux-Pakete (DEB, RPM, AppImage) werden nicht signiert
 
 ## Aufbau
 
 - `app/renderer/` – Oberfläche (HTML, CSS, JavaScript-Module): Menüband (`ribbon.js`), Editor
-  (`editor.js`, `history.js`, Textmarken in `bookmarks.js`), Seiten und Seitenumbruch (`pages.js`), Formatvorlagen (`styles.js`),
+  (`editor.js`, `history.js`, Textmarken in `bookmarks.js`), Seiten und Seitenumbruch (`pages.js`),
+  Textspalten (`columns.js`), Änderungsverfolgung (`revisions.js`), Textfelder (`textboxes.js`),
+  Formeln (`math.js`: Schreibweise, MathML, Office Math, RTF), Formatvorlagen (`styles.js`),
   Rechtschreibung (`spelling.js`) und Grammatik (`grammar.js`), Tabellen, Bilder, Suchen, Dialoge,
   Dateiformate (`formats/`), Übersetzungen (`locales/`, erzeugt). `bridge.js` verbindet die
   Oberfläche mit dem Programm (`window.ws`).
 - `src-tauri/` – Programm in Rust: Fenster, Dateizugriff (nur auf ausgewählte Dateien),
   Einstellungen, Rechtschreibung (`spell.rs`, Hunspell-Wörterbücher mit `spellbook`), Schriften,
-  Zwischenablage, PDF-Export und Drucken je System (`printing/`), Symbole (`icons/`, erzeugt),
-  eigener PDF-Leser und -Editor (`pdf/`, Anbindung an die Oberfläche in `pdfview.rs` und
+  Zwischenablage, Vorlesen und Diktieren (`speech.rs`), PDF-Export und Drucken je System
+  (`printing/`; Android mit dem Kotlin-Plugin in `android/`), Symbole (`icons/`, erzeugt),
+  eigener PDF-Leser und -Editor (`pdf/`, u. a. ICC-Profile in `icc.rs`, Umwandeln in Text in
+  `convert.rs` mit Seitenanalyse in `layout.rs`; Anbindung an die Oberfläche in `pdfview.rs` und
   `app/renderer/pdf-view.js`).
 - `tools/` – Übersetzungstabelle `data.txt` mit `make-locales.js`, Symbol-Vorlagen `icons/icons.py`
   mit `gen_icons.py`, Programmsymbol `app_icons.py`, Wörterbücher `fetch-dictionaries.mjs`,
-  PDF-Tabellen `gen_pdf_data.py` (schreibt `src-tauri/src/pdf/data.rs`).
+  PDF-Tabellen `gen_pdf_data.py` (schreibt `src-tauri/src/pdf/data.rs`), Android-Projekt
+  ergänzen `android-project.mjs`.
 - `test/` – Tests der Oberfläche (`*.test.mjs`) und UI-Test in WebKitGTK (`ui/run.mjs`).
 
 ## Lizenz

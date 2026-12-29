@@ -44,11 +44,16 @@ Vorgänger: WordSpace (Electron) und TextPAD (C++/Qt). Stand und offene Punkte i
   Ressourcen `dictionaries/` (von `npm run dictionaries`, nicht im Repository), Datenordner, Linux-System;
   eigene Wörter in `<Datenordner>/words.dic`. Die Oberfläche markiert über `::highlight(ws-spell)`.
 - `fonts.rs` (Schriften mit `fontdb`), `clipboard.rs` (HTML/Text mit `arboard`, nur Desktop).
+- `speech.rs` – Vorlesen über `spd-say`/`espeak-ng`/`espeak`, wenn WebKitGTK keine Stimmen hat;
+  Diktieren: Windows Win+H (`SendInput`), macOS `startDictation:`, Linux `nerd-dictation`. Der UI-Test
+  legt Ersatzprogramme in den `PATH`.
 - `printing/` – Druckdokument aus `print.js` in einem versteckten Fenster (eigenes Protokoll
   `wsprint`); `linux.rs` (WebKitGTK-PrintOperation, „Print to File“), `windows.rs` (WebView2
   `PrintToPdf`, `ShowPrintUI`), `apple.rs` (WKWebView `createPDF` je Seite, `pdfmerge.rs` fügt mit
   `lopdf` zusammen und skaliert px → pt; Drucken über PDFKit bzw. `UIPrintInteractionController`),
-  `android.rs` (noch nicht verfügbar). `print.js` macht jede Seite 1 px kürzer als das Papier, sonst
+  `android.rs` (kein verstecktes Fenster: Kotlin-Plugin `src-tauri/android/PrintPlugin.kt` mit
+  `PrintManager`, registriert über `printing::android_plugin()`; `tools/android-project.mjs` kopiert es nach
+  `tauri android init` ins erzeugte Projekt, samt ProGuard-Regeln und optionaler Release-Signatur). `print.js` macht jede Seite 1 px kürzer als das Papier, sonst
   fügt WebKit leere Seiten ein (`Geometry::step_px`).
 - `pdf/` – eigener PDF-Leser und -Editor (Portierung aus TextPAD, ohne PDFium): `object.rs` (Objekte `Obj`,
   Lexer, Serialisierung), `document.rs` (xref, Objektströme, Reparatur, Seiten, Gliederung, Änderungen
@@ -58,7 +63,9 @@ Vorgänger: WordSpace (Electron) und TextPAD (C++/Qt). Stand und offene Punkte i
   (Bearbeiten, Rückgängig), `embed.rs` (TrueType-Teilmengen, Type0/Identity-H), `saver.rs` (inkrementell oder
   neu, Version, ohne Verschlüsselung), `convert.rs` (PDF → HTML für „Als Text bearbeiten“), `export.rs`
   (Nachbearbeitung des Exports: Version, PDF/A, Lesezeichen, Links, Tags per BDC/MCID je Block aus
-  `printStructure()` in `app.js`), `pdfa.rs` (XMP, sRGB-ICC v2, Prüfung), `data.rs` (erzeugt von
+  `printStructure()` in `app.js`), `pdfa.rs` (XMP, sRGB-ICC v2, Prüfung), `icc.rs` (ICC-Profile für CMYK:
+  ICCBased und Ausgabebedingung, Zwischenspeicher `Document::profiles`), `layout.rs` (Spalten und Tabellen
+  beim Umwandeln in Text), `data.rs` (erzeugt von
   `tools/gen_pdf_data.py`, nicht von Hand ändern). Koordinaten zur Oberfläche: Punkte ab der linken oberen
   Ecke der angezeigten (gedrehten) Seite.
 - `pdfview.rs` – Befehle `pdf_*`: Dokumente bleiben über eine Nummer geöffnet (`SESSIONS`); `pdf_render`
@@ -66,6 +73,11 @@ Vorgänger: WordSpace (Electron) und TextPAD (C++/Qt). Stand und offene Punkte i
   Schreiben als neues Dokument. Neue Befehle: `build.rs`, `capabilities/default.json`, `lib.rs`, `bridge.js`.
 - WebKit (macOS, iOS, Linux) kennt `column-height`/`column-wrap` nicht: `columns.js` teilt dort
   Abschnitte mit Spalten seitenweise in Container (`data-ws-cont`), `cleanForSave` fügt sie wieder zusammen.
+  Spalten mit unterschiedlichen Breiten (alle Browser) sind ein Raster (`ws-unequal`) aus `div.ws-col` je
+  Spalte, gefüllt von `flowColumns()`; auch diese Hilfscontainer entfernt `cleanForSave`.
+- Dokumentmodell neuer Elemente: Änderungen `ins`/`del.ws-rev` mit `data-author`/`data-date`
+  (`revisions.js`), Textfelder `div.ws-textbox[data-wrap]` (`textboxes.js`), Formeln
+  `span.ws-math[data-math]` mit erzeugtem MathML (`math.js`); `sanitize.js` kennt alle drei.
 
 ## Übersetzungen
 
