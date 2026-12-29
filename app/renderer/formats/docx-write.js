@@ -221,6 +221,15 @@ class DocxWriter {
         else out += `<w:hyperlink r:id="${this.rel(`${REL}/hyperlink`, href, true)}">${inner}</w:hyperlink>`;
         continue;
       }
+      if (tag === 'INS' || tag === 'DEL') {
+        // tracked changes (revisions.js)
+        const kind = tag === 'INS' ? 'ins' : 'del';
+        this.revisionId = (this.revisionId || 1000) + 1;
+        const inner = await this.inline(child, { ...format, deleted: kind === 'del' }, context, depth + 1);
+        const date = /^\d{4}-\d\d-\d\dT[\d:]+(\.\d+)?Z?$/.test(child.dataset.date || '') ? ` w:date="${esc(child.dataset.date)}"` : '';
+        if (inner) out += `<w:${kind} w:id="${this.revisionId}" w:author="${esc(child.dataset.author || '')}"${date}>${inner}</w:${kind}>`;
+        continue;
+      }
       if (/^(P|H[1-6]|DIV|LI)$/.test(tag)) {
         // a nested block inside a paragraph (pasted content): its text continues the paragraph
         if (out) out += `<w:r>${runProps(format)}<w:br/></w:r>`;
@@ -696,7 +705,7 @@ class DocxWriter {
     zip.add('word/document.xml', documentXml);
     zip.add('word/_rels/document.xml.rels', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${rels}</Relationships>`);
     zip.add('word/styles.xml', stylesXml(doc.styles, this.lang));
-    zip.add('word/settings.xml', settingsXml(hf, formats));
+    zip.add('word/settings.xml', settingsXml(hf, formats, doc.trackChanges));
     zip.add('word/numbering.xml', this.numberingXml());
     if (this.picBullets?.length) {
       zip.add('word/_rels/numbering.xml.rels', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
@@ -820,6 +829,7 @@ function textRuns(text, format) {
     if (part === '\t') inner += '<w:tab/>';
     else if (part === '\u00ad') inner += '<w:softHyphen/>';
     else if (part === '\u2011') inner += '<w:noBreakHyphen/>';
+    else if (format.deleted) inner += `<w:delText xml:space="preserve">${esc(part.replace(/\n/g, ' '))}</w:delText>`;
     else inner += `<w:t xml:space="preserve">${esc(part.replace(/\n/g, ' '))}</w:t>`;
   }
   return `<w:r>${props}${inner}</w:r>`;
@@ -897,8 +907,8 @@ function stylesXml(styles, lang) {
   return xml + '</w:styles>';
 }
 
-function settingsXml(hf, formats) {
-  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<w:settings ${NS}>` +
+function settingsXml(hf, formats, track) {
+  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<w:settings ${NS}>${track ? '<w:trackRevisions/>' : ''}` +
     `${hf.differentOddEven ? '<w:evenAndOddHeaders/>' : ''}<w:defaultTabStop w:val="708"/>` +
     `<w:footnotePr><w:numFmt w:val="${NOTE_FORMATS[formats.foot] || 'decimal'}"/><w:footnote w:id="-1"/><w:footnote w:id="0"/></w:footnotePr>` +
     `<w:endnotePr><w:numFmt w:val="${NOTE_FORMATS[formats.end] || 'upperRoman'}"/><w:endnote w:id="-1"/><w:endnote w:id="0"/></w:endnotePr>` +

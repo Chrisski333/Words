@@ -15,6 +15,7 @@ import { DEFAULT_FONT, StyleSet, isBuiltIn, quoteFamily, SINGLE_LINE } from './s
 import { CONTENT_CSS } from './content-css.js';
 import { FormatError, PROPERTY_KEYS, cleanProperties, parseTxtp, writeTxtp } from './formats/txtp.js';
 import { Comments, CommentsPane, markSelection } from './comments.js';
+import { accept, describe, reject, revisions, revisionsIn } from './revisions.js';
 import { GrammarChecker } from './grammar.js';
 import { SpellChecker } from './spelling.js';
 import { applyColumns, columnsDialog, equalColumns, isSection, narrowColumns, parseColumns, sectionOf } from './columns.js';
@@ -90,6 +91,7 @@ async function main() {
   const editorRoot = el('div', { id: 'editor', class: 'ws-doc', role: 'textbox', 'aria-multiline': 'true' });
   editor = new Editor(editorRoot);
   editor.autoList = settings.autoList !== false;
+  editor.revisionAuthor = () => commentAuthor();
   // the own spelling (spelling.js) replaces the one of the web view
   editorRoot.spellcheck = false;
   view = new PageView(document.getElementById('scroller'), editor);
@@ -435,6 +437,16 @@ function buildCommands() {
     showComments: cmd(t('Show comments'), 'comments', () => showComments(!commentsPane.visible), {
       checked: () => commentsPane.visible,
     }),
+    trackChanges: cmd(t('Track changes'), 'trackchanges', () => setTrackChanges(!editor.trackChanges), {
+      checked: () => editor.trackChanges, shortcut: 'Mod+Shift+E', tip: t('Marks insertions and deletions so that they can be accepted or rejected'),
+    }),
+    showMarkup: cmd(t('Show markup'), 'markup', () => showMarkup(!markupVisible()), { checked: () => markupVisible() }),
+    acceptChange: cmd(t('Accept'), 'accept', () => reviewChanges(revisionsAt(), accept)),
+    rejectChange: cmd(t('Reject'), 'reject', () => reviewChanges(revisionsAt(), reject)),
+    acceptAll: cmd(t('Accept all changes'), 'accept', () => reviewChanges(revisions(editor.root), accept)),
+    rejectAll: cmd(t('Reject all changes'), 'reject', () => reviewChanges(revisions(editor.root), reject)),
+    prevChange: cmd(t('Previous change'), 'changeprev', () => stepChange(-1)),
+    nextChange: cmd(t('Next change'), 'changenext', () => stepChange(1)),
   };
 }
 
@@ -569,6 +581,8 @@ function buildRibbon() {
   ribbon.addTab('review', t('Review'), [
     { label: t('Proofing'), items: ['spelling', 'wordCount'] },
     { label: t('Comments'), items: ['newComment', { small: ['deleteComment', 'prevComment', 'nextComment'] }, 'showComments'] },
+    { label: t('Tracking'), items: ['trackChanges', 'showMarkup'] },
+    { label: t('Changes'), items: ['acceptChange', 'rejectChange', { small: ['prevChange', 'nextChange', 'acceptAll'] }, { small: ['rejectAll'] }] },
     { label: t('Speech'), items: ['readAloud'] },
   ]);
 
@@ -1141,7 +1155,7 @@ function updateStatus() {
       return;
     }
     const words = countWords(editor.plainText());
-    wordsLabel.textContent = t('Words: %1', words.toLocaleString(language()));
+    wordsLabel.textContent = t('Words: %1', words.toLocaleString(language())) + (editor.trackChanges ? `   ${t('Track changes: on')}` : '');
     updatePageLabel();
   }, 200);
 }
@@ -2131,6 +2145,66 @@ function grammarMenu(event) {
   return true;
 }
 
+// ---- track changes ----
+
+function setTrackChanges(on) {
+  editor.trackChanges = on;
+  doc.trackChanges = on;
+  markModified(true);
+  ribbon.update();
+  updateStatus();
+}
+
+function markupVisible() {
+  return !editor.root.classList.contains('ws-no-markup');
+}
+
+function showMarkup(on) {
+  editor.root.classList.toggle('ws-no-markup', !on);
+  editor.changed('markup');
+  ribbon.update();
+}
+
+// The changes at the cursor or in the selection.
+function revisionsAt() {
+  const r = editor.range() || editor.lastRange;
+  return r && editor.root.contains(r.commonAncestorContainer) ? revisionsIn(editor.root, r) : [];
+}
+
+function reviewChanges(list, fn) {
+  if (!list.length) {
+    toast(t('There are no changes here.'));
+    return;
+  }
+  editor.edit(() => list.forEach(fn));
+  if (fn === accept || fn === reject) stepChange(1, true);
+}
+
+function stepChange(dir, quiet = false) {
+  const all = revisions(editor.root).filter((e) => e.isConnected);
+  if (!all.length) {
+    if (!quiet) toast(t('The document has no tracked changes.'));
+    return;
+  }
+  const r = editor.range() || editor.lastRange;
+  let target;
+  if (r) {
+    const point = document.createRange();
+    point.setStart(dir > 0 ? r.endContainer : r.startContainer, dir > 0 ? r.endOffset : r.startOffset);
+    const after = (e) => point.comparePoint(e, 0) >= 0 && !e.contains(point.startContainer);
+    target = dir > 0 ? all.find((e) => after(e) && !(e.contains(r.startContainer))) : [...all].reverse().find((e) => !after(e) && !e.contains(point.startContainer));
+  }
+  target ||= dir > 0 ? all[0] : all[all.length - 1];
+  const sel = window.getSelection();
+  const nr = document.createRange();
+  nr.selectNodeContents(target);
+  sel.removeAllRanges();
+  sel.addRange(nr);
+  target.scrollIntoView({ block: 'center' });
+  const d = describe(target);
+  toast(`${d.kind === 'insert' ? t('Inserted') : t('Deleted')}: ${d.author}${d.date ? `, ${new Date(d.date).toLocaleString(language())}` : ''}`);
+}
+
 function commentAuthor() {
   return settings.author || info.userName || t('Unknown author');
 }
@@ -2469,6 +2543,7 @@ function newDocument() {
   doc.styles = new StyleSet();
   doc.extras = [];
   doc.properties = cleanProperties({});
+  editor.trackChanges = false;
   doc.library = new Library();
   doc.media = new MediaStore();
   mediaPlayer.close();
@@ -2531,6 +2606,7 @@ function documentState() {
   return {
     html: editor.html(), page: view.page, hf: view.hf, noteFormats: view.noteFormats, styles: doc.styles, extras: doc.extras,
     comments: comments.used(editor.root), library: doc.library, media: doc.media, properties: doc.properties,
+    trackChanges: editor.trackChanges, markup: markupVisible(),
     lang: (settings.spellLanguages || [])[0] || language(),
   };
 }
@@ -2634,6 +2710,7 @@ async function loadFile(file) {
     doc.styles = parsed.styles || new StyleSet();
     doc.extras = parsed.extras || [];
     doc.properties = cleanProperties(parsed.properties);
+    editor.trackChanges = !!parsed.trackChanges;
     doc.library = parsed.library || new Library();
     doc.media = parsed.media || new MediaStore();
     doc.settingsModified = false;

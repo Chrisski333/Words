@@ -19,6 +19,7 @@ import { sanitizeFragment } from '../sanitize.js';
 import { MAX_LEVELS, cleanLevel, defaultLevel, definitionToString, formatFromDocx, shiftDefinition } from '../lists.js';
 import { createMark, defaultNoteFormats } from '../notes.js';
 import { addBookmark } from '../bookmarks.js';
+import { makeRevision } from '../revisions.js';
 import { FormatError, cleanProperties } from './txtp.js';
 import { t } from '../i18n.js';
 
@@ -366,6 +367,7 @@ class DocxReader {
     const numberingPath = target('/numbering') || 'word/numbering.xml';
     await this.readNumbering(parseXml(await this.zip.text(numberingPath)), numberingPath);
     const settings = parseXml(await this.zip.text(target('/settings') || 'word/settings.xml'));
+    this.trackChanges = !!child(settings, 'trackRevisions');
     this.noteFormats = defaultNoteFormats();
     const footPr = child(settings, 'footnotePr');
     const endPr = child(settings, 'endnotePr');
@@ -423,7 +425,7 @@ class DocxReader {
     }
     return {
       html: clean.innerHTML || '<p><br></p>', page, hf, styles: this.styleSet, noteFormats: this.noteFormats, extras: [],
-      comments: [...this.comments.values()], properties: cleanProperties(properties),
+      comments: [...this.comments.values()], properties: cleanProperties(properties), trackChanges: this.trackChanges,
     };
   }
 
@@ -894,7 +896,15 @@ class DocxReader {
           else await this.inline(node, out, depth + 1, state);
           break;
         }
-        case 'smartTag': case 'customXml': case 'ins': case 'moveTo': case 'sdtContent': case 'bdo': case 'dir':
+        case 'ins': case 'moveTo': case 'del': case 'moveFrom': {
+          // tracked changes: <ins>/<del> with author and date (revisions.js)
+          const kind = name_(node) === 'ins' || name_(node) === 'moveTo' ? 'ins' : 'del';
+          const mark = makeRevision(kind, attr(node, 'author') || '', attr(node, 'date') || '');
+          await this.inline(node, mark, depth + 1, { ...state, deleted: kind === 'del' });
+          if (mark.firstChild) out.append(mark);
+          break;
+        }
+        case 'smartTag': case 'customXml': case 'sdtContent': case 'bdo': case 'dir':
           await this.inline(node, out, depth + 1, state);
           break;
         case 'sdt':
@@ -946,8 +956,9 @@ class DocxReader {
         continue;
       }
       if (state.field?.skip) continue;
-      if (target === out && ['t', 'tab', 'sym', 'noBreakHyphen', 'softHyphen', 'br', 'cr'].includes(name)) target = spanFor();
+      if (target === out && ['t', 'delText', 'tab', 'sym', 'noBreakHyphen', 'softHyphen', 'br', 'cr'].includes(name)) target = spanFor();
       switch (name) {
+        case 'delText':
         case 't': target.append(node.textContent.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, '')); break;
         case 'tab': {
           const tab = document_createElement('span');
@@ -1308,6 +1319,10 @@ function styledSpan(p, base, reader) {
 }
 
 // An equation (Office Math): its text in a line, in italics as in Word.
+function name_(node) {
+  return node.localName;
+}
+
 function mathSpan(node) {
   const span = document_createElement('span');
   span.style.fontFamily = "'Cambria Math', 'STIX Two Math', serif";

@@ -64,6 +64,7 @@ function signed(code) {
 class RtfWriter {
   constructor(doc) {
     this.doc = doc;
+    this.revAuthors = [];  // authors of tracked changes (\\revtbl, 1-based; 0 is "Unknown")
     this.lang = /^[a-zA-Z]{2,3}(-[a-zA-Z0-9]{2,8})*$/.test(doc.lang || '') ? doc.lang : 'de-DE';
     this.fonts = ['Calibri'];
     this.colors = [];
@@ -285,6 +286,13 @@ class RtfWriter {
         out += `{\\field{\\*\\fldinst {${rtfText(instr)}}}{\\fldrslt {${inner}}}}`;
         continue;
       }
+      if (tag === 'INS' || tag === 'DEL') {
+        // tracked changes (revisions.js)
+        const author = child.dataset.author || '';
+        if (!this.revAuthors.includes(author)) this.revAuthors.push(author);
+        out += await this.inline(child, { ...format, rev: tag === 'INS' ? 'ins' : 'del', revAuthor: this.revAuthors.indexOf(author) + 1, revDate: dttm(child.dataset.date) }, context, depth + 1);
+        continue;
+      }
       if (/^(P|H[1-6]|DIV|LI)$/.test(tag) && out) out += '\\line ';
       const commentId = this.body?.contains(child) ? Number(child.dataset.comment) : 0;
       const comment = commentId ? this.comments.get(commentId) : null;
@@ -320,6 +328,8 @@ class RtfWriter {
     if (f.caps) p += '\\caps';
     if (f.smallCaps) p += '\\scaps';
     if (f.spacing) p += `\\expndtw${Math.round(f.spacing * 20)}`;
+    if (f.rev === 'ins') p += `\\revised\\revauth${f.revAuthor}${f.revDate ? `\\revdttm${f.revDate}` : ''}`;
+    else if (f.rev === 'del') p += `\\deleted\\revauthdel${f.revAuthor}${f.revDate ? `\\revdttmdel${f.revDate}` : ''}`;
     if (typeof f.lang === 'number') p += `\\lang${f.lang}`;
     else if (f.lang && LANG_IDS[f.lang] && f.lang !== this.lang) p += `\\lang${LANG_IDS[f.lang]}`;
     let body = rtfText(text);
@@ -641,7 +651,7 @@ class RtfWriter {
     const cols = (def) => (def && def.count > 1
       ? `\\cols${def.count}\\colsx${Math.round(def.gap * MM_TWIPS)}${def.separator ? '\\linebetcol' : ''}` : '');
     body = body.replace(/\u0000SECT(\d+)\u0000/g, (_, i) => section + cols(groups[Number(i)].def));
-    const rtf = `{\\rtf1\\ansi\\ansicpg1252\\deff0${LANG_IDS[this.lang] ? `\\deflang${LANG_IDS[this.lang]}` : ''}\\uc1\n${fonts}\n${colors}\n${sheet}\n${lists}\n${info}\n${page}\n${section}${cols(groups[0].def)}\n${headers}${body}}\n`;
+    const rtf = `{\\rtf1\\ansi\\ansicpg1252\\deff0${LANG_IDS[this.lang] ? `\\deflang${LANG_IDS[this.lang]}` : ''}\\uc1\n${fonts}\n${colors}\n${sheet}\n${lists}\n${this.revAuthors.length ? `{\\*\\revtbl {Unknown;}${this.revAuthors.map((a) => `{${rtfText(a)};}`).join('')}}\n` : ''}${info}\n${doc.trackChanges ? '\\revisions' : ''}${page}\n${section}${cols(groups[0].def)}\n${headers}${body}}\n`;
     return new TextEncoder().encode(rtf);
   }
 }

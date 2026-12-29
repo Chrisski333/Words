@@ -18,6 +18,7 @@ import { sanitizeFragment } from '../sanitize.js';
 import { MAX_LEVELS, cleanLevel, defaultLevel, definitionToString } from '../lists.js';
 import { createMark, defaultNoteFormats } from '../notes.js';
 import { addBookmark } from '../bookmarks.js';
+import { makeRevision } from '../revisions.js';
 import { FormatError, cleanProperties } from './txtp.js';
 import { t } from '../i18n.js';
 
@@ -281,6 +282,7 @@ class OdtReader {
 
     const body = child(child(content, 'body'), 'text');
     if (!body) throw err();
+    this.readChanges(child(body, 'tracked-changes'));
     const holder = el('div');
     await this.blocks(body, holder, 0, { main: true });
 
@@ -299,7 +301,7 @@ class OdtReader {
     const keywords = meta ? [...meta.getElementsByTagNameNS('*', 'keyword')].map((k) => k.textContent.trim()).filter(Boolean).join(', ') : '';
     return {
       html: clean.innerHTML || '<p><br></p>', page, hf, styles: this.styleSet, noteFormats: this.noteFormats, extras: [],
-      comments: this.comments,
+      comments: this.comments, trackChanges: this.trackChanges,
       properties: cleanProperties({ title: text('title'), author: text('initial-creator') || text('creator'), subject: text('subject'), keywords }),
     };
   }
@@ -544,7 +546,7 @@ class OdtReader {
         case 'object-index': case 'user-index': case 'bibliography':
           await this.blocks(child(node, 'index-body') || node, out, depth + 1, context);
           break;
-        case 'tracked-changes':  // the removed text of tracked changes; the document shows the result
+        case 'tracked-changes':  // read before the text (readChanges)
         case 'soft-page-break':
         default:
           break;
@@ -589,6 +591,7 @@ class OdtReader {
     }
     const after = [];
     await this.inline(node, target, element, depth, { ...context, after });
+    this.wrapInsertions(element);
     if (!element.textContent && !element.querySelector('img, sup')) element.replaceChildren(el('br'));
     else if (element.lastChild?.nodeName === 'BR') element.append(el('br'));
     const out = [element];
@@ -713,7 +716,30 @@ class OdtReader {
           this.openComments = this.openComments.filter((c) => c !== comment);
           break;
         }
-        case 'change': case 'change-start': case 'change-end': case 'note-citation':
+        case 'change': {
+          // the place of deleted text (tracked changes)
+          const c = this.changes?.get(attr(node, 'change-id'));
+          if (c?.kind === 'del' && c.content && context.main) {
+            const del = makeRevision('del', c.author, c.date);
+            const paragraphs = children(c.content, 'p').concat(children(c.content, 'h'));
+            for (const [i, p] of paragraphs.entries()) {
+              if (i) del.append(' ');
+              await this.inline(p, del, para, depth + 1, { ...context, main: false });
+            }
+            if (del.firstChild) out.append(del);
+          }
+          break;
+        }
+        case 'change-start': case 'change-end': {
+          const c = this.changes?.get(attr(node, 'change-id'));
+          if (c?.kind === 'ins') {
+            const marker = el('span');
+            marker.dataset[node.localName === 'change-start' ? 'revStart' : 'revEnd'] = attr(node, 'change-id');
+            out.append(marker);
+          }
+          break;
+        }
+        case 'note-citation':
           break;
         case 'ruby':
           await this.inline(child(node, 'ruby-base') || node, out, para, depth + 1, context);
@@ -724,6 +750,60 @@ class OdtReader {
           break;
       }
     }
+  }
+
+  // Tracked changes: id → {kind 'ins'|'del', author, date, content (the deleted paragraphs)}.
+  readChanges(list) {
+    this.changes = new Map();
+    this.openInsertions = [];
+    this.trackChanges = attr(list, 'track-changes') === 'true';
+    for (const region of children(list, 'changed-region')) {
+      const id = attr(region, 'id');
+      const change = child(region, 'insertion') || child(region, 'deletion');
+      if (!id || !change) continue;
+      const info = child(change, 'change-info');
+      const text = (name) => info?.getElementsByTagNameNS('*', name)[0]?.textContent || '';
+      const date = text('date');
+      this.changes.set(id, {
+        kind: change.localName === 'insertion' ? 'ins' : 'del', author: text('creator'),
+        date: date && !/Z$|[+-]\d\d:\d\d$/.test(date) ? `${date.replace(/\.\d+$/, '')}Z` : date, content: change,
+      });
+    }
+  }
+
+  // The text between <text:change-start> and <text:change-end> (markers from inline) becomes <ins>;
+  // an insertion that goes on in the next paragraph continues there.
+  wrapInsertions(element) {
+    const wrap = (range, id) => {
+      const c = this.changes?.get(id);
+      const ins = makeRevision('ins', c?.author || '', c?.date || '');
+      ins.append(range.extractContents());
+      range.insertNode(ins);
+      if (!ins.textContent && !ins.querySelector('img')) ins.remove();
+    };
+    this.openInsertions ||= [];
+    for (const id of this.openInsertions) {
+      const end = element.querySelector(`[data-rev-end="${CSS.escape(id)}"]`);
+      const r = document.createRange();
+      r.setStart(element, 0);
+      if (end) r.setEndBefore(end);
+      else r.setEnd(element, element.childNodes.length);
+      wrap(r, id);
+    }
+    this.openInsertions = this.openInsertions.filter((id) => !element.querySelector(`[data-rev-end="${CSS.escape(id)}"]`));
+    for (const start of [...element.querySelectorAll('[data-rev-start]')]) {
+      const id = start.dataset.revStart;
+      const end = element.querySelector(`[data-rev-end="${CSS.escape(id)}"]`);
+      const r = document.createRange();
+      r.setStartAfter(start);
+      if (end) r.setEndBefore(end);
+      else {
+        r.setEnd(element, element.childNodes.length);
+        this.openInsertions.push(id);
+      }
+      wrap(r, id);
+    }
+    for (const m of element.querySelectorAll('[data-rev-start], [data-rev-end]')) m.remove();
   }
 
   // A text box (draw:frame with draw:text-box): Words has no text boxes, so its paragraphs follow the

@@ -11,11 +11,13 @@
 //   runs         <span style="..."> for character formats, <a href>, <b>/<i>/<u>/<s>/<sub>/<sup>
 //   page breaks  <hr class="ws-page-break">
 //   notes etc.   <sup class="ws-note" data-kind data-id> (kept from TextPAD files)
+//   changes      <ins>/<del> with data-author and data-date (track changes, revisions.js)
 //
 // Undo and redo use snapshots of the document (history.js) so that every command, including
 // those that change the DOM directly, can be undone the same way.
 
 import { bookmarkTarget } from './bookmarks.js';
+import { insertTracked, markDeleted, markInserted, mergeAdjacent, revisionOf } from './revisions.js';
 import { History } from './history.js';
 import { sanitizeFragment, cleanForSave } from './sanitize.js';
 import { definitionOf, definitionToString, demoteItem, fragmentItems, insertItems, isList, levelOf, MAX_LEVELS, promoteItem,
@@ -31,6 +33,9 @@ export class Editor extends EventTarget {
     this.history = new History(this);
     this.readOnly = false;
     this.autoList = true;
+    // Track changes: typed text is marked as inserted, deleted text stays as a deletion.
+    this.trackChanges = false;
+    this.revisionAuthor = () => '';
     // Further editable areas outside the text (notes, headers and footers): the formatting
     // commands work there too. A change in an area is reported as an 'areachange' event.
     this.areas = new Set();
@@ -65,6 +70,7 @@ export class Editor extends EventTarget {
   setHtml(html) {
     this.root.innerHTML = '';
     this.root.append(sanitizeFragment(html));
+    mergeAdjacent(this.root);
     repairLists(this.root);
     this.ensureParagraph();
     this.renumber();
@@ -524,6 +530,17 @@ export class Editor extends EventTarget {
         caret.remove();
         return;
       }
+      if (this.trackChanges) {
+        markInserted(holder, this.revisionAuthor());
+        if (r && !r.collapsed) {
+          markDeleted(r, this.revisionAuthor());
+          r.collapse(false);
+          const sel = window.getSelection();
+          sel.removeAllRanges();
+          sel.addRange(r);
+        }
+        afterDeletion(r);
+      }
       document.execCommand('insertHTML', false, holder.innerHTML);
       if (area) repairLists(area);
     });
@@ -633,7 +650,71 @@ export class Editor extends EventTarget {
       this.redo();
       return;
     }
+    if (this.trackChanges && this.trackInput(e)) return;
     this.history.typing(e.inputType);
+  }
+
+  // Track changes: typing and deleting. True if the input was handled.
+  trackInput(e) {
+    const type = e.inputType;
+    const author = this.revisionAuthor();
+    const sel = window.getSelection();
+    if (type === 'insertText' || type === 'insertReplacementText') {
+      const text = e.data ?? e.dataTransfer?.getData('text/plain') ?? '';
+      if (!text) return false;
+      e.preventDefault();
+      const target = type === 'insertReplacementText' ? e.getTargetRanges?.()[0] : null;
+      this.edit(() => {
+        let r = this.range();
+        if (target) {
+          r = document.createRange();
+          r.setStart(target.startContainer, target.startOffset);
+          r.setEnd(target.endContainer, target.endOffset);
+        }
+        if (!r) return;
+        if (!r.collapsed) {
+          markDeleted(r, author);
+          r.collapse(false);
+        }
+        afterDeletion(r);
+        const at = insertTracked(r, text, author);
+        sel.collapse(at.node, at.offset);
+      });
+      return true;
+    }
+    if (type.startsWith('delete')) {
+      const target = e.getTargetRanges?.()[0];
+      let r;
+      if (target) {
+        r = document.createRange();
+        r.setStart(target.startContainer, target.startOffset);
+        r.setEnd(target.endContainer, target.endOffset);
+      } else {
+        r = this.range();
+      }
+      if (!r || r.collapsed) return false;
+      const fragment = r.cloneContents();
+      // joining paragraphs is not tracked; only text and pictures are
+      if (!fragment.textContent && !fragment.querySelector?.('img')) return false;
+      e.preventDefault();
+      const backward = /Backward/.test(type);
+      this.edit(() => {
+        const { first, last } = markDeleted(r, author);
+        r.collapse(backward);
+        // the cursor goes before (Backspace) or after (Delete) the deleted text
+        const mark = backward ? first : last;
+        const rev = mark || revisionOf(r.startContainer);
+        if (rev?.nodeName === 'DEL') {
+          if (backward) r.setStartBefore(rev);
+          else r.setStartAfter(rev);
+          r.collapse(true);
+        }
+        sel.removeAllRanges();
+        sel.addRange(r);
+      });
+      return true;
+    }
+    return false;
   }
 
   onKeyDown(e) {
@@ -764,7 +845,11 @@ export class Editor extends EventTarget {
       this.insertHtml(html);
     } else {
       const text = data.getData('text/plain');
-      this.edit(() => document.execCommand('insertText', false, text));
+      if (this.trackChanges) {
+        const holder = document.createElement('div');
+        holder.textContent = text;
+        this.insertHtml(holder.innerHTML.replace(/\r?\n/g, '<br>'));
+      } else this.edit(() => document.execCommand('insertText', false, text));
     }
   }
 
@@ -788,7 +873,12 @@ export class Editor extends EventTarget {
     const clean = cleanForSave(holder);
     e.clipboardData.setData('text/html', clean.innerHTML);
     e.clipboardData.setData('text/plain', clean.innerText ?? clean.textContent);
-    if (cut && !this.readOnly) this.edit(() => r.deleteContents());
+    if (cut && !this.readOnly) {
+      this.edit(() => {
+        if (this.trackChanges) markDeleted(r, this.revisionAuthor());
+        else r.deleteContents();
+      });
+    }
   }
 
   onDrop(e) {
@@ -880,6 +970,7 @@ export class Editor extends EventTarget {
   // the detached copy, which is not rendered).
   plainText() {
     const copy = cleanForSave(this.root);
+    for (const d of copy.querySelectorAll('del')) d.remove();  // the text as it is after the changes
     for (const e of copy.querySelectorAll('p, h1, h2, h3, h4, h5, h6, pre, blockquote, li, td, th, tr, br, hr, div')) {
       e.after(e.nodeName === 'TD' || e.nodeName === 'TH' ? '\t' : '\n');
     }
@@ -996,3 +1087,16 @@ function skipPushSpacer(backward) {
   }
 }
 
+
+// After a tracked deletion the cursor must not stay inside the deleted text.
+function afterDeletion(r) {
+  if (!r) return;
+  const rev = revisionOf(r.startContainer);
+  if (rev?.nodeName === 'DEL') {
+    r.setStartAfter(rev);
+    r.collapse(true);
+    const sel = window.getSelection();
+    sel.removeAllRanges();
+    sel.addRange(r);
+  }
+}

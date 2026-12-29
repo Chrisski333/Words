@@ -164,6 +164,12 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .cm-text:focus { border-color: var(--accent); outline: none; background: var(--surface); }
 #editor [data-comment] { background: rgba(255, 196, 0, .28); border-bottom: 1px solid rgba(220, 160, 0, .9); }
 #editor [data-comment].cm-active { background: rgba(255, 196, 0, .55); }
+/* track changes (revisions.js) */
+#editor ins { text-decoration: underline; text-decoration-color: #c0392b; color: #c0392b; }
+#editor del { text-decoration: line-through; text-decoration-color: #c0392b; color: #c0392b; }
+#editor ins img, #editor del img { outline: 2px solid #c0392b; }
+#editor.ws-no-markup ins { text-decoration: none; color: inherit; }
+#editor.ws-no-markup del { display: none; }
 
 #code-view { flex: 1; min-width: 0; display: flex; overflow: hidden; background: var(--code-bg); color: var(--code-fg);
   font-family: Consolas, "Cascadia Mono", "DejaVu Sans Mono", "Liberation Mono", Menlo, monospace;

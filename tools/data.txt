@@ -907,3 +907,19 @@ The structure tree (tags) is missing.|Der Strukturbaum (Tags) fehlt.|L'arbre de 
 The text of the font %1 cannot be mapped to Unicode.|Der Text der Schrift %1 kann nicht Unicode zugeordnet werden.|Le texte de la police %1 ne peut pas être associé à Unicode.|Il testo del carattere %1 non può essere associato a Unicode.|De tekst van lettertype %1 kan niet aan Unicode worden gekoppeld.|O texto do tipo de letra %1 não pode ser associado a Unicode.|El texto de la fuente %1 no se puede asignar a Unicode.
 Tools|Werkzeuge|Outils|Strumenti|Gereedschappen|Ferramentas|Herramientas
 Transparency is not allowed in PDF/A-1 (%1).|Transparenz ist in PDF/A-1 nicht erlaubt (%1).|La transparence n'est pas autorisée en PDF/A-1 (%1).|La trasparenza non è consentita in PDF/A-1 (%1).|Transparantie is niet toegestaan in PDF/A-1 (%1).|A transparência não é permitida em PDF/A-1 (%1).|La transparencia no está permitida en PDF/A-1 (%1).
+Accept|Annehmen|Accepter|Accetta|Accepteren|Aceitar|Aceptar
+Accept all changes|Alle Änderungen annehmen|Accepter toutes les modifications|Accetta tutte le modifiche|Alle wijzigingen accepteren|Aceitar todas as alterações|Aceptar todos los cambios
+Changes|Änderungen|Modifications|Modifiche|Wijzigingen|Alterações|Cambios
+Deleted|Gelöscht|Supprimé|Eliminato|Verwijderd|Eliminado|Eliminado
+Inserted|Eingefügt|Inséré|Inserito|Ingevoegd|Inserido|Insertado
+Marks insertions and deletions so that they can be accepted or rejected|Markiert Einfügungen und Löschungen, damit sie angenommen oder abgelehnt werden können|Marque les insertions et suppressions pour pouvoir les accepter ou les refuser|Contrassegna inserimenti ed eliminazioni per poterli accettare o rifiutare|Markeert invoegingen en verwijderingen zodat ze kunnen worden geaccepteerd of geweigerd|Marca inserções e eliminações para que possam ser aceites ou rejeitadas|Marca las inserciones y eliminaciones para poder aceptarlas o rechazarlas
+Next change|Nächste Änderung|Modification suivante|Modifica successiva|Volgende wijziging|Alteração seguinte|Cambio siguiente
+Previous change|Vorherige Änderung|Modification précédente|Modifica precedente|Vorige wijziging|Alteração anterior|Cambio anterior
+Reject|Ablehnen|Refuser|Rifiuta|Weigeren|Rejeitar|Rechazar
+Reject all changes|Alle Änderungen ablehnen|Refuser toutes les modifications|Rifiuta tutte le modifiche|Alle wijzigingen weigeren|Rejeitar todas as alterações|Rechazar todos los cambios
+Show markup|Markups anzeigen|Afficher les marques|Mostra markup|Markeringen weergeven|Mostrar marcações|Mostrar marcas
+The document has no tracked changes.|Das Dokument enthält keine nachverfolgten Änderungen.|Le document ne contient aucune modification suivie.|Il documento non contiene modifiche rilevate.|Het document bevat geen bijgehouden wijzigingen.|O documento não tem alterações controladas.|El documento no tiene cambios con seguimiento.
+There are no changes here.|Hier gibt es keine Änderungen.|Il n'y a aucune modification ici.|Qui non ci sono modifiche.|Hier zijn geen wijzigingen.|Não há alterações aqui.|Aquí no hay cambios.
+Track changes|Änderungen nachverfolgen|Suivi des modifications|Revisioni|Wijzigingen bijhouden|Controlar alterações|Control de cambios
+Track changes: on|Änderungen nachverfolgen: ein|Suivi des modifications : activé|Revisioni: attive|Wijzigingen bijhouden: aan|Controlar alterações: ativado|Control de cambios: activado
+Tracking|Nachverfolgung|Suivi|Rilevamento|Bijhouden|Controlo|Seguimiento

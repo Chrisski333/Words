@@ -86,7 +86,7 @@ export function parseTxtp(text) {
   }
   const result = {
     html: '', page: defaultPage(), hf: defaultHeaderFooter(), styles: new StyleSet(), extras: [],
-    noteFormats: defaultNoteFormats(),
+    noteFormats: defaultNoteFormats(), trackChanges: root.getAttribute('trackChanges') === '1',
   };
   let notes = null;
   for (const child of root.children) {
@@ -382,9 +382,21 @@ function run(node) {
     a.setAttribute('href', href);
     // Unsafe link targets are removed by the sanitizer later.
     a.append(span);
-    return unwrapPlain(a);
+    return revisionWrap(node, unwrapPlain(a));
   }
-  return unwrapPlain(span);
+  return revisionWrap(node, unwrapPlain(span));
+}
+
+// A run with a tracked change (rev="ins|del", revAuthor, revDate) is wrapped in <ins>/<del>.
+function revisionWrap(node, content) {
+  const rev = node.getAttribute('rev');
+  if (rev !== 'ins' && rev !== 'del') return content;
+  const el = document.createElement(rev);
+  el.className = 'ws-rev';
+  el.dataset.author = (node.getAttribute('revAuthor') || '').slice(0, 200);
+  el.dataset.date = (node.getAttribute('revDate') || '').slice(0, 40);
+  el.append(content);
+  return el;
 }
 
 // Text with line separators (U+2028, Shift+Enter) becomes text and <br>.
@@ -556,7 +568,7 @@ class XmlWriter {
 // doc: {html, page, hf, styles, extras}; root: 'wordspace' or 'textpad'.
 export async function writeTxtp(doc, rootName, appVersion) {
   const w = new XmlWriter();
-  w.open(rootName, { formatVersion: FORMAT_VERSION, appVersion });
+  w.open(rootName, { formatVersion: FORMAT_VERSION, appVersion, trackChanges: doc.trackChanges ? 1 : undefined });
   const p = doc.page;
   w.open('page', {
     size: p.size === 'Legal' ? 'Custom' : p.size, width: p.width, height: p.height, orientation: p.orientation,
@@ -795,6 +807,11 @@ function mergeFormat(format, el) {
   if (el.nodeName === 'SPAN' && el.dataset.style) f.charStyle = el.dataset.style;
   if (el.dataset?.comment) f.comment = el.dataset.comment;
   if (el.dataset?.cite) f.cite = el.dataset.cite;
+  if (tag === 'INS' || tag === 'DEL') {
+    f.rev = tag.toLowerCase();
+    f.revAuthor = el.dataset.author || '';
+    f.revDate = el.dataset.date || undefined;
+  }
   const s = el.style;
   if (!s) return f;
   if (s.fontFamily) f.font = s.fontFamily.split(',')[0].replace(/["']/g, '').trim();
@@ -836,7 +853,7 @@ function runAttributes(f) {
     href: f.href, cite: f.cite, lang: f.lang, charStyle: f.charStyle, smallCaps: f.smallCaps ? 1 : undefined, valign: f.valign,
     kerning: f.kerning, spacing: f.spacing, caps: f.caps, ulStyle: f.ulStyle, ulColor: f.ulColor,
     overline: f.overline ? 1 : undefined, outline: f.outline, stretch: f.stretch, wordSpacing: f.wordSpacing,
-    baseline: f.baseline, features: f.features,
+    baseline: f.baseline, features: f.features, rev: f.rev, revAuthor: f.rev ? f.revAuthor : undefined, revDate: f.rev ? f.revDate : undefined,
   };
 }
 

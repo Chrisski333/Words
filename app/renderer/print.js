@@ -97,6 +97,8 @@ html, body { margin: 0; padding: 0; background: #fff; }
 ${CONTENT_CSS}
 ${doc.styles.css('.ws-body', { notes: '.ws-page > .ws-doc', header: '.ws-page > .ws-hf-header', footer: '.ws-page > .ws-hf-footer' })}
 .ws-body sup.ws-note::after { content: attr(data-label); }
+${doc.markup === false ? '.ws-body del { display: none; } .ws-body ins { text-decoration: none; }' :
+    '.ws-body ins { text-decoration: underline; color: #c0392b; } .ws-body del { text-decoration: line-through; color: #c0392b; }'}
 .ws-body .ws-cont { counter-increment: list-item 0 ws-ml 0; list-style-type: none; }
 .ws-body .ws-cont::before { content: none !important; }
 .ws-doc .ws-note-item { font-family: ${normal.family ? `"${normal.family.replace(/["\\<>;{}]/g, '')}", ` : ''}${HF_FONT}; }

@@ -200,6 +200,7 @@ class OdtWriter {
     this.doc = doc;
     this.lang = /^[a-zA-Z]{2,3}(-[a-zA-Z0-9]{2,8})*$/.test(doc.lang || '') ? doc.lang : 'de-DE';
     this.fonts = new Set();
+    this.changes = [];       // <text:changed-region> of tracked changes
     this.media = [];
     this.pictureCount = 0;
     this.tableCount = 0;
@@ -356,6 +357,22 @@ class OdtWriter {
       if (tag === 'A' && child.getAttribute('href')) {
         const inner = await this.inline(child, mergeFormat(format, child), context, depth + 1);
         out += `<text:a xlink:type="simple" xlink:href="${esc(child.getAttribute('href'))}">${inner}</text:a>`;
+        continue;
+      }
+      if ((tag === 'INS' || tag === 'DEL') && !context.inNote) {
+        // tracked changes (revisions.js): an insertion is marked in the text, a deletion keeps its
+        // text in <text:tracked-changes>
+        const id = `ct${(this.changes.length + 1)}`;
+        const info = `<office:change-info><dc:creator>${esc(child.dataset.author || '')}</dc:creator>` +
+          `<dc:date>${esc((child.dataset.date || new Date().toISOString()).replace(/Z$/, ''))}</dc:date></office:change-info>`;
+        const inner = await this.inline(child, format, context, depth + 1);
+        if (tag === 'INS') {
+          this.changes.push(`<text:changed-region xml:id="${id}" text:id="${id}"><text:insertion>${info}</text:insertion></text:changed-region>`);
+          out += `<text:change-start text:change-id="${id}"/>${inner}<text:change-end text:change-id="${id}"/>`;
+        } else {
+          this.changes.push(`<text:changed-region xml:id="${id}" text:id="${id}"><text:deletion>${info}<text:p>${inner}</text:p></text:deletion></text:changed-region>`);
+          out += `<text:change text:change-id="${id}"/>`;
+        }
         continue;
       }
       if (/^(P|H[1-6]|DIV|LI)$/.test(tag) && out) out += '<text:line-break/>';
@@ -690,7 +707,7 @@ class OdtWriter {
 
     const content = `<?xml version="1.0" encoding="UTF-8"?>\n<office:document-content ${NS}>${fontDecls}` +
       `<office:automatic-styles>${this.scopes.content.xml.join('')}</office:automatic-styles>` +
-      `<office:body><office:text>${body}</office:text></office:body></office:document-content>`;
+      `<office:body><office:text>${this.changes.length || doc.trackChanges ? `<text:tracked-changes text:track-changes="${doc.trackChanges ? 'true' : 'false'}">${this.changes.join('')}</text:tracked-changes>` : ''}${body}</office:text></office:body></office:document-content>`;
     const styles = `<?xml version="1.0" encoding="UTF-8"?>\n<office:document-styles ${NS}>${fontDecls}` +
       `<office:styles>${named}</office:styles>` +
       `<office:automatic-styles>${this.pageLayout(hasHeader, hasFooter)}${this.scopes.styles.xml.join('')}</office:automatic-styles>` +

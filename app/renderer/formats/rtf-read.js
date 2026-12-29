@@ -15,6 +15,7 @@ import { StyleSet, builtInStyles, blankStyle, builtInIdOf, SINGLE_LINE } from '.
 import { sanitizeFragment } from '../sanitize.js';
 import { createMark, defaultNoteFormats } from '../notes.js';
 import { addBookmark } from '../bookmarks.js';
+import { makeRevision } from '../revisions.js';
 import { FormatError, cleanProperties } from './txtp.js';
 import { t } from '../i18n.js';
 import { equalColumns, wrapSections } from '../columns.js';
@@ -38,7 +39,7 @@ const NOTE_FORMATS = { ftnnar: 'arabic', ftnnrlc: 'roman', ftnnruc: 'roman', ftn
 const ENDNOTE_FORMATS = { aftnnar: 'arabic', aftnnrlc: 'roman', aftnnruc: 'roman', aftnnalc: 'lower', aftnnauc: 'upper', aftnnchi: 'symbols' };
 // destinations whose text is not part of the document
 const SKIP = new Set(['buptim', 'comment', 'company', 'creatim', 'doccomm', 'falt', 'filetbl', 'fldtype',
-  'generator', 'manager', 'nonshppict', 'operator', 'printim', 'private', 'revtim', 'revtbl', 'rsidtbl',
+  'generator', 'manager', 'nonshppict', 'operator', 'printim', 'private', 'revtim', 'rsidtbl',
   'template', 'xmlnstbl', 'listtext', 'pntext', 'pntxta', 'pntxtb',
   'bkmkend', 'latentstyles', 'themedata', 'colorschememapping', 'datastore', 'mmathPr', 'pgdsctbl',
   'listpicture', 'panose', 'fname', 'xe', 'tc', 'tcn', 'userprops', 'docvar', 'wgrffmtfilter', 'ftnsep', 'ftnsepc',
@@ -59,6 +60,19 @@ const LCID = {
 };
 export const LANG_IDS = Object.fromEntries(Object.entries(LCID).filter(([k, v]) => v && Number.isInteger(Number(k))).map(([k, v]) => [v, Number(k)]).reverse());
 
+// A date and time packed in RTF's DTTM format (\\revdttm) as ISO text.
+function dttm(v) {
+  if (!v) return '';
+  const min = v & 63;
+  const hour = (v >> 6) & 31;
+  const day = (v >> 11) & 31;
+  const month = (v >> 16) & 15;
+  const year = 1900 + ((v >> 20) & 511);
+  if (!day || !month) return '';
+  // local time, as Word writes it (see rtf-write.js)
+  return new Date(year, month - 1, day, hour, min).toISOString().replace(/\.\d+Z$/, 'Z');
+}
+
 const err = () => new FormatError(t('The RTF file is damaged or uses unsupported features.'));
 
 function el(tag) {
@@ -67,7 +81,7 @@ function el(tag) {
 
 function newChar() {
   return { bold: false, italic: false, underline: false, strike: false, size: 24, font: -1, color: 0, background: 0,
-    vert: '', caps: false, smallCaps: false, hidden: false, deleted: false, lang: '', spacing: 0, charStyle: -1 };
+    vert: '', caps: false, smallCaps: false, hidden: false, rev: '', revAuthor: 0, revDate: 0, lang: '', spacing: 0, charStyle: -1 };
 }
 
 function newPara() {
@@ -346,7 +360,11 @@ class RtfReader {
       case 'caps': ch.caps = on; break;
       case 'scaps': ch.smallCaps = on; break;
       case 'v': ch.hidden = on; break;
-      case 'deleted': ch.deleted = on; break;  // removed text of tracked changes: not shown
+      case 'deleted': ch.rev = on ? 'del' : ''; break;  // tracked changes (revisions.js)
+      case 'revised': ch.rev = on ? 'ins' : ''; break;
+      case 'revauth': case 'revauthdel': ch.revAuthor = param || 0; break;
+      case 'revdttm': case 'revdttmdel': ch.revDate = param || 0; break;
+      case 'revisions': this.trackChanges = true; break;
       case 'lang': case 'langnp': ch.lang = LCID[param] || ''; break;
       case 'deflang': this.defaultLang = LCID[param] || this.defaultLang; break;
       case 'expnd': ch.spacing = (param || 0) / 4; break;
@@ -507,6 +525,7 @@ class RtfReader {
         s.textBuf = '';
         return true;
       case 'shp': s.shape = { text: false }; return false;
+      case 'revtbl': s.dest = 'revtbl'; s.owner = true; this.revBuf = ''; return true;
       case 'shpinst': if (parentDest === 'skip') return false; s.dest = 'shpinst'; return true;
       case 'shprslt':
         // the picture Word puts in place of a shape for older readers: skipped when the text box was read
@@ -614,6 +633,9 @@ class RtfReader {
         break;
       case 'title': case 'author': case 'subject': case 'keywords':
         this.properties[closing.dest] = closing.textBuf;
+        break;
+      case 'revtbl':
+        this.revAuthors = this.revBuf.split(';').map((a) => a.trim());
         break;
       case 'bkmkstart': {
         const name = closing.textBuf.trim();
@@ -750,7 +772,7 @@ class RtfReader {
     switch (s.dest) {
       case 'body': case 'note': case 'header': case 'fldrslt': case 'annotation': case 'shptxt':
         if (s.skipResult) return;
-        if (s.char.hidden || s.char.deleted) return;
+        if (s.char.hidden) return;
         if (s.char.lang && !this.target.paraLang) this.target.paraLang = s.char.lang;
         this.appendText(str.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, ''));
         return;
@@ -808,6 +830,9 @@ class RtfReader {
         if (s.level[key].length < 200) s.level[key] += str;
         return;
       }
+      case 'revtbl':
+        if (this.revBuf.length < 100000) this.revBuf += str;
+        return;
       case 'title': case 'author': case 'subject': case 'keywords': case 'bkmkstart': case 'atrfstart': case 'atrfend': case 'atnauthor': case 'atnid': case 'atnref': case 'atndate': case 'atnparent':
         if (s.textBuf.length < 1000) s.textBuf += str;
         return;
@@ -865,6 +890,12 @@ class RtfReader {
       if (comment) {
         const mark = el('span');
         mark.dataset.rtfComment = comment;
+        parent.append(mark);
+        parent = mark;
+      }
+      const ch = this.state.char;
+      if (ch.rev) {
+        const mark = makeRevision(ch.rev, this.revAuthors?.[ch.revAuthor] || '', dttm(ch.revDate));
         parent.append(mark);
         parent = mark;
       }
@@ -1383,7 +1414,7 @@ class RtfReader {
     clean.append(sanitizeFragment(this.body.holder.innerHTML));
     return {
       html: clean.innerHTML || '<p><br></p>', page: this.page, hf: this.hf, styles: this.styleSet, noteFormats: this.noteFormats,
-      extras: [], comments: this.comments, properties: cleanProperties(this.properties),
+      extras: [], comments: this.comments, properties: cleanProperties(this.properties), trackChanges: !!this.trackChanges,
     };
   }
 }

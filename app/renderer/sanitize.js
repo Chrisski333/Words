@@ -39,7 +39,7 @@ const CSS_KEEP = new Set([
 const CLASS_KEEP = /^(ws-[a-z-]+|ml-[a-z0-9-]+|dash|checked)$/;
 const DATA_KEEP = new Set(['data-style', 'data-wrap', 'data-kind', 'data-id', 'data-comment', 'data-cite',
   'data-media', 'data-level', 'data-toc', 'data-bibliography', 'data-columns', 'data-offset-x', 'data-offset-y',
-  'data-marker', 'data-bullet', 'data-bookmark']);
+  'data-marker', 'data-bullet', 'data-bookmark', 'data-author', 'data-date']);
 
 let noteDepth = 0;  // > 0 while the text of a note is sanitized
 
@@ -105,6 +105,8 @@ function copyNode(node, parent, depth) {
     return;
   }
   if (AS_PARAGRAPH.has(tag)) tag = hasBlockContent(node) ? null : 'P';
+  // <ins>/<del> with an author are tracked changes (revisions.js); others are just formatting
+  else if ((tag === 'INS' || tag === 'DEL') && node.hasAttribute('data-author')) { /* kept */ }
   else if (INLINE_RENAME[tag]) tag = INLINE_RENAME[tag];
   if (tag === null) {
     for (const child of [...node.childNodes]) copyNode(child, parent, depth + 1);

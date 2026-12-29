@@ -114,6 +114,7 @@ export function blockText(block) {
         text += n.data;
       } else if (n.nodeType === Node.ELEMENT_NODE) {
         if (BLOCK_TAGS.has(n.tagName) || n.tagName === 'TABLE' || n.tagName === 'UL' || n.tagName === 'OL') continue;
+        if (n.tagName === 'DEL') continue;  // deleted text (track changes) is not checked
         if (n.matches('.ws-note, .ws-push, [contenteditable="false"]')) {
           text += '￼';
           continue;

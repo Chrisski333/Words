@@ -59,8 +59,10 @@ async function test(name, fn) {
   try {
     await fn();
     results.push(['ok', name]);
+    if (process.env.WORDS_TEST_PROGRESS) console.error('ok', name);
   } catch (err) {
     results.push(['FAIL', name, err.message]);
+    if (process.env.WORDS_TEST_PROGRESS) console.error('FAIL', name, err.message);
   }
 }
 
@@ -164,7 +166,9 @@ try {
         'formats/odt-write.js', 'formats/odt-read.js', 'formats/rtf-write.js', 'formats/rtf-read.js', 'styles.js', 'pages.js', 'notes.js']
         .map((f) => import(new URL(f, location.href).href)));
       const doc = {
-        html: '<p data-bookmark="ziel">Ziel</p><p lang="en-US">English text</p><ul><li data-bookmark="punkt">Punkt</li></ul><p><a href="#ziel">Sprung</a></p>',
+        html: '<p data-bookmark="ziel">Ziel</p><p lang="en-US">English text</p><ul><li data-bookmark="punkt">Punkt</li></ul><p><a href="#ziel">Sprung</a></p>' +
+          '<p>Rev <ins class="ws-rev" data-author="Anna" data-date="2026-01-02T03:04:00Z">neu</ins><del class="ws-rev" data-author="Ben" data-date="2026-01-02T03:04:00Z">alt</del></p>',
+        trackChanges: true,
         page: pg.defaultPage(), hf: pg.defaultHeaderFooter(), styles: new st.StyleSet(), noteFormats: nt.defaultNoteFormats(),
         extras: [], comments: [], lang: 'de-DE',
         properties: { title: 'Titel', author: 'Autorin', subject: 'Thema', keywords: 'eins, zwei' },
@@ -182,6 +186,8 @@ try {
           lang: [...holder.querySelectorAll('[lang]')].map((e) => e.getAttribute('lang')).join(','),
           link: holder.querySelector('a')?.getAttribute('href'),
           props: Object.values(back.properties || {}).join('|'),
+          revisions: [...holder.querySelectorAll('ins, del')].map((e) => [e.nodeName, e.dataset.author, e.textContent, (e.dataset.date || '').slice(0, 10)].join(':')).join(','),
+          track: back.trackChanges,
         };
       }
       return out;
@@ -190,7 +196,8 @@ try {
     // WORDS_FORMATS_OUT=<dir>: keep the written files (to check them with other programs)
     if (process.env.WORDS_FORMATS_OUT) for (const [f, b64] of Object.entries(r.files)) fs.writeFileSync(path.join(process.env.WORDS_FORMATS_OUT, `test.${f}`), Buffer.from(b64, 'base64'));
     for (const f of ['docx', 'odt', 'rtf']) {
-      assert.deepEqual(r[f], { bookmarks: 'ziel,punkt', lang: 'en-US', link: '#ziel', props: 'Titel|Autorin|Thema|eins, zwei' }, f);
+      assert.deepEqual(r[f], { bookmarks: 'ziel,punkt', lang: 'en-US', link: '#ziel', props: 'Titel|Autorin|Thema|eins, zwei',
+        revisions: 'INS:Anna:neu:2026-01-02,DEL:Ben:alt:2026-01-02', track: true }, f);
     }
   });
   await test('tracked changes and text boxes are read', async () => {
@@ -216,7 +223,28 @@ try {
       return { docx, odt, rtf };
     `);
     assert.ok(!r.error, r.error);
-    for (const f of ['docx', 'odt', 'rtf']) assert.equal(r[f], 'Alt Neu Box text', f);
+    for (const f of ['docx', 'odt', 'rtf']) assert.equal(r[f], 'Alt wegNeu Box text', f);
+  });
+  await test('track changes: typing, deleting, accept, reject', async () => {
+    const click = (label) => s.exec(`document.querySelector('[aria-label="${label}"]').click()`);
+    const html = () => s.exec("return [...document.querySelectorAll('#editor ins, #editor del')].map((e) => e.nodeName + ':' + e.textContent).join(',')");
+    const text = () => s.exec("return document.getElementById('editor').innerText.trim()");
+    await s.exec("const e = document.getElementById('editor'); e.focus(); getSelection().selectAllChildren(e);");
+    await s.keys('#editor', 'Alpha beta');
+    await click('Track changes');
+    await s.keys('#editor', '\uE009\uE010\uE000');
+    await s.keys('#editor', ' gamma');
+    await s.keys('#editor', '\uE009\uE011\uE000');
+    for (let i = 0; i < 5; i++) await s.keys('#editor', '\uE017');
+    await wait(300);
+    assert.equal(await html(), 'DEL:Alpha,INS: gamma');
+    await click('Reject all changes');
+    assert.equal(await text(), 'Alpha beta');
+    await s.keys('#editor', '\uE009z\uE000');
+    assert.equal(await html(), 'DEL:Alpha,INS: gamma');
+    await click('Accept all changes');
+    assert.equal(await text(), 'beta gamma');
+    await click('Track changes');
   });
   await test('no script errors', async () => {
     assert.deepEqual(await s.exec('return window.__errs || []'), []);
