@@ -44,8 +44,9 @@ import * as images from './images.js';
 import { findAll, findNext, replaceRange, selectRange } from './find.js';
 import {
   cropDialog, fontDialog, headerFooterOptionsDialog, insertTableDialog, noteOptionsDialog, pageSetupDialog, settingsDialog,
-  shapeDialog, styleDialog, styleLabel, textBoxDialog,
+  equationDialog, shapeDialog, styleDialog, styleLabel, textBoxDialog,
 } from './dialogs.js';
+import { createMath, mathOf } from './math.js';
 import { applyTextBoxProps, createTextBox, dragTextBox, isTextBox, textBoxOf, textBoxProps } from './textboxes.js';
 import { createMark, defaultNoteFormats, noteCss } from './notes.js';
 
@@ -356,6 +357,7 @@ function buildCommands() {
     image: cmd(t('Insert image...'), 'image', () => insertImage()),
     shape: cmd(t('Shape...'), 'shape', () => insertShape()),
     textBox: cmd(t('Text box'), 'textbox', () => insertTextBox()),
+    equation: cmd(t('Equation...'), 'equation', () => editEquation(), { shortcut: 'Alt+Plus' }),
     textBoxProperties: cmd(t('Text box properties...'), 'textbox', () => editTextBox(), { enabled: () => !!currentTextBox() }),
     media: cmd(t('Audio or video...'), 'media', () => insertMedia(), { tip: t('Insert audio or video') }),
     playMedia: cmd(t('Play'), 'play', () => playMedia(editor.currentImage()), {
@@ -533,6 +535,7 @@ function buildRibbon() {
     { label: t('Tables'), items: ['table'] },
     { label: t('Illustrations'), items: ['image', 'shape', 'media'] },
     { label: t('Text'), items: ['textBox'] },
+    { label: t('Symbols'), items: ['equation'] },
     { label: t('Links'), items: ['link'] },
     { label: t('Header and footer'), items: ['header', 'footer', 'pageNumber', { small: ['hfOptions'] }] },
   ]);
@@ -1312,6 +1315,13 @@ function connectEvents() {
     watchTextBoxResize(event);
     dragFreeImage(event);
   });
+  // A double click on a formula edits it.
+  editor.root.addEventListener('dblclick', (event) => {
+    const math = mathOf(event.target);
+    if (!math || view.mode === 'read' || !editor.root.contains(math)) return;
+    event.preventDefault();
+    editEquation(math);
+  });
   // A double click on the picture of an audio or video file plays it.
   editor.root.addEventListener('dblclick', (event) => {
     const img = event.target.closest?.('img[data-media]');
@@ -1608,6 +1618,41 @@ async function insertShape() {
   const shape = await shapeDialog();
   if (!shape) return;
   editor.insertImage(images.drawShape(shape), shape.width, shape.height);
+}
+
+// ---------------------------------------------------------------------------
+// Formulas
+// ---------------------------------------------------------------------------
+
+// Inserts a formula at the cursor, or edits the one given (or the one selected).
+async function editEquation(existing = null) {
+  const r = editor.range() || editor.lastRange;
+  const target = existing || (r && mathOf(r.startContainer)) || null;
+  const result = await equationDialog(target?.dataset.math || '', target?.dataset.display === 'block');
+  if (!result || !result.source) return;
+  const span = createMath(result.source, result.display);
+  editor.edit(() => {
+    if (target && target.isConnected) {
+      target.replaceWith(span);
+    } else {
+      const range = r && editor.root.contains(r.startContainer) ? r : null;
+      if (range) {
+        range.deleteContents();
+        range.insertNode(span);
+      } else {
+        (editor.root.lastElementChild || editor.root).append(span);
+      }
+    }
+    // the cursor after the formula (with a character to stand on at the end of a paragraph)
+    if (!span.nextSibling) span.after(document.createTextNode('\u200b'));
+    const after = document.createRange();
+    after.setStartAfter(span);
+    after.collapse(true);
+    const sel = window.getSelection();
+    sel.removeAllRanges();
+    sel.addRange(after);
+  });
+  editor.root.focus();
 }
 
 // ---------------------------------------------------------------------------

@@ -22,6 +22,7 @@ import { libraryFromElement, libraryToXml } from '../bibliography.js';
 import { MediaStore } from '../media.js';
 import { flattenSections, groupSections } from '../columns.js';
 import { applyTextBoxProps, createTextBox, isTextBox, textBoxProps } from '../textboxes.js';
+import { createMath, isMath } from '../math.js';
 import { definitionOf, definitionToString } from '../lists.js';
 import { defaultHeaderFooter, defaultPage } from '../pages.js';
 import { SINGLE_LINE, StyleSet, blankStyle, builtInStyles, isBuiltIn, isElementStyle } from '../styles.js';
@@ -326,6 +327,8 @@ function paragraph(node, depth) {
       note.dataset.kind = child.getAttribute('kind') === 'end' ? 'end' : 'foot';
       note.dataset.id = String(Math.round(num(child, 'id', 0, 0, 1e9)));
       block.append(note);
+    } else if (child.nodeName === 'math') {
+      block.append(createMath(child.getAttribute('source') || '', child.getAttribute('display') === '1'));
     }
   }
   if (!block.firstChild) block.append(document.createElement('br'));
@@ -581,7 +584,7 @@ class XmlWriter {
 // doc: {html, page, hf, styles, extras}; root: 'wordspace' or 'textpad'.
 export async function writeTxtp(doc, rootName, appVersion) {
   const w = new XmlWriter();
-  w.textBoxes = rootName === 'wordspace';
+  w.wsd = rootName === 'wordspace';  // Words' own elements (text boxes, formulas)
   w.open(rootName, { formatVersion: FORMAT_VERSION, appVersion, trackChanges: doc.trackChanges ? 1 : undefined });
   const p = doc.page;
   w.open('page', {
@@ -709,7 +712,7 @@ async function writeContainer(w, container, depth, listInfo = null) {
       await writeTable(w, node, depth);
     } else if (isTextBox(node)) {
       // A text box (textboxes.js): its own element in .wsd; TextPAD knows none, so .txtp gets its paragraphs.
-      if (w.textBoxes && depth < MAX_DEPTH) {
+      if (w.wsd && depth < MAX_DEPTH) {
         const p = textBoxProps(node);
         w.open('textbox', { wrap: p.wrap, width: Math.round(p.width), height: p.height ? Math.round(p.height) : undefined,
           x: p.x ? Math.round(p.x) : undefined, y: p.y ? Math.round(p.y) : undefined, border: p.border || 'none', fill: p.fill || undefined });
@@ -805,6 +808,12 @@ async function writeRuns(w, node, format, skipLists) {
     }
     if (tag === 'IMG') {
       await writeImage(w, child);
+      continue;
+    }
+    if (isMath(child)) {
+      // a formula (math.js): its linear form; TextPAD gets it as text
+      if (w.wsd) w.open('math', { source: child.dataset.math || '', display: child.dataset.display === 'block' ? 1 : undefined }, true);
+      else w.element('r', runAttributes(format), child.dataset.math || '');
       continue;
     }
     if (tag === 'SUP' && child.classList.contains('ws-note')) {

@@ -17,6 +17,7 @@ import { createMark, defaultNoteFormats } from '../notes.js';
 import { addBookmark } from '../bookmarks.js';
 import { makeRevision } from '../revisions.js';
 import { applyTextBoxProps, createTextBox } from '../textboxes.js';
+import { mathFromTree, rtfMathToTree } from '../math.js';
 import { FormatError, cleanProperties } from './txtp.js';
 import { t } from '../i18n.js';
 import { equalColumns, wrapSections } from '../columns.js';
@@ -540,6 +541,27 @@ class RtfReader {
   destination(name, param) {
     const s = this.state;
     const parentDest = this.stack.length ? this.stack[this.stack.length - 1].dest : 'body';
+    // Office Math (\mmath): its groups \mx build a tree of the elements m:x (math.js)
+    if (name === 'mmath') {
+      if (parentDest === 'skip') return false;
+      s.dest = 'mmath';
+      s.owner = true;
+      s.mathNode = { name: 'root', text: '', children: [] };
+      s.mathRoot = s.mathNode;
+      this.mathNodes = 0;
+      return true;
+    }
+    if ((parentDest === 'mmath' || parentDest === 'math') && /^m[A-Za-z]+$/.test(name) && s.mathNode) {
+      if (++this.mathNodes > 20000) {
+        s.dest = 'skip';
+        return true;
+      }
+      const node = { name: name.slice(1), text: '', children: [] };
+      s.mathNode.children.push(node);
+      s.mathNode = node;
+      s.dest = 'math';
+      return true;
+    }
     switch (name) {
       case 'fonttbl': s.dest = 'fonttbl'; return true;
       case 'colortbl': s.dest = 'colortbl'; s.color = {}; return true;
@@ -680,6 +702,16 @@ class RtfReader {
         // the paragraph the bookmark is in (it is created by its first text)
         if (this.target.para) addBookmark(this.target.para, name);
         else this.target.pendingBookmarks = [...(this.target.pendingBookmarks || []), name];
+        break;
+      }
+      case 'mmath': {
+        if (!closing.mathRoot.children.length) break;
+        try {
+          const { tree, display } = rtfMathToTree(closing.mathRoot);
+          this.inline(mathFromTree(tree, display));
+        } catch {
+          // a formula that cannot be read is left out
+        }
         break;
       }
       case 'sn':
@@ -888,6 +920,9 @@ class RtfReader {
         return;
       case 'sn': case 'sv':
         if (s.textBuf.length < 200) s.textBuf += str;
+        return;
+      case 'math': case 'mmath':
+        if (s.mathNode && s.mathNode.text.length < 10000) s.mathNode.text += str;
         return;
       case 'title': case 'author': case 'subject': case 'keywords': case 'bkmkstart': case 'atrfstart': case 'atrfend': case 'atnauthor': case 'atnid': case 'atnref': case 'atndate': case 'atnparent':
         if (s.textBuf.length < 1000) s.textBuf += str;

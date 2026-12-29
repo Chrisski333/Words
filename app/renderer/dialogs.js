@@ -8,6 +8,7 @@ import { dialog, el, okCancel } from './ui.js';
 import { LANGUAGES, t } from './i18n.js';
 import { PAPER_SIZES } from './pages.js';
 import { colorButton } from './colors.js';
+import { createMath } from './math.js';
 import { isBuiltIn, styleDeclarations } from './styles.js';
 import { cssToFeatures, dialogValues, featuresFromDialog, featuresToCss } from './typography.js';
 
@@ -397,6 +398,47 @@ export async function textBoxDialog(props, title) {
     height: autoHeight.input.checked ? 0 : readNumber(height, 0.3, 60, 3) * cm,
     border: border.value || '', fill: fill.value || '',
   };
+}
+
+// A formula (math.js): its linear form with a preview and buttons for the common structures.
+export async function equationDialog(source = '', display = false) {
+  const input = el('textarea', { class: 'equation-input', rows: 4, spellcheck: 'false', 'aria-label': t('Equation') });
+  input.value = source;
+  const preview = el('div', { class: 'equation-preview ws-doc' });
+  const update = () => preview.replaceChildren(createMath(input.value, true));
+  input.addEventListener('input', update);
+  const insert = (text) => {
+    const start = input.selectionStart;
+    const end = input.selectionEnd;
+    const selected = input.value.slice(start, end);
+    // "□" marks where the selected text (or the cursor) goes
+    const [before, after = ''] = text.split('□');
+    input.setRangeText(before + selected + after, start, end, 'end');
+    const cursor = start + before.length + selected.length;
+    input.setSelectionRange(cursor, cursor);
+    input.focus();
+    update();
+  };
+  const buttons = [
+    ['\\frac{□}{}', 'a/b', t('Fraction')], ['^{□}', 'xⁿ', t('Superscript')], ['_{□}', 'xₙ', t('Subscript')],
+    ['\\sqrt{□}', '√x', t('Square root')], ['\\sqrt[n]{□}', 'ⁿ√x', t('Root')], ['\\sum_{i=1}^{n} □', '∑', t('Sum')],
+    ['\\int_{a}^{b} □', '∫', t('Integral')], ['\\lim_{x \\to \\infty} □', 'lim', t('Limit')],
+    ['\\left( □ \\right)', '( )', t('Brackets')], ['\\begin{pmatrix} □ & \\\\ & \\end{pmatrix}', '[ ]', t('Matrix')],
+    ['\\begin{cases} □ & \\\\ & \\end{cases}', '{', t('Cases')], ['\\vec{□}', 'v⃗', t('Vector')], ['\\text{□}', 'Tt', t('Text')],
+  ].map(([code, label, title]) => el('button', { type: 'button', class: 'equation-button', title, onclick: () => insert(code) }, label));
+  const symbols = ['\\alpha', '\\beta', '\\gamma', '\\delta', '\\pi', '\\sigma', '\\omega', '\\Delta', '\\infty', '\\pm',
+    '\\times', '\\cdot', '\\le', '\\ge', '\\ne', '\\approx', '\\to', '\\in', '\\partial', '\\nabla'].map((code) => {
+    const shown = createMath(code);
+    return el('button', { type: 'button', class: 'equation-button ws-doc', title: code, onclick: () => insert(`${code} `) }, shown);
+  });
+  const block = checkbox(t('On its own line'), display);
+  const content = el('div', { class: 'equation-dialog' },
+    el('div', { class: 'equation-buttons' }, buttons), el('div', { class: 'equation-buttons' }, symbols),
+    input, el('div', { class: 'form-section' }, t('Preview')), preview, block.node);
+  update();
+  setTimeout(() => input.focus(), 0);
+  if (!await dialog(t('Equation'), content, okCancel(), { wide: true })) return null;
+  return { source: input.value.trim(), display: block.input.checked };
 }
 
 export async function settingsDialog(settings, spellLanguages) {

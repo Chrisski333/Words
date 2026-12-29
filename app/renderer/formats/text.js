@@ -84,6 +84,8 @@ function inlineText(node) {
     else if (child.nodeName === 'BR') out += child.nextSibling ? '\n' : '';
     else if (child.nodeName === 'UL' || child.nodeName === 'OL') continue;
     else if (child.nodeName === 'IMG') out += '';
+    else if (child.nodeName === 'DEL') continue;  // deleted text (track changes)
+    else if (child.classList?.contains('ws-math')) out += child.dataset.math || '';  // a formula: its linear form
     else if (child.nodeName === 'P' || /^H[1-6]$/.test(child.nodeName)) out += (out ? '\n' : '') + inlineText(child);
     else out += inlineText(child);
   }

@@ -17,6 +17,7 @@ import { definitionOf } from '../lists.js';
 import { defaultNoteFormats, kindOf } from '../notes.js';
 import { WORD_STYLE_NAMES, isBuiltIn } from '../styles.js';
 import { isTextBox, textBoxProps } from '../textboxes.js';
+import { isMath, toMathml, treeOf } from '../math.js';
 
 const NS = 'xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" ' +
   'xmlns:style="urn:oasis:names:tc:opendocument:xmlns:style:1.0" ' +
@@ -203,6 +204,7 @@ class OdtWriter {
     this.fonts = new Set();
     this.changes = [];       // <text:changed-region> of tracked changes
     this.media = [];
+    this.formulas = [];  // formula objects: {name, xml}
     this.pictureCount = 0;
     this.tableCount = 0;
     this.noteCount = 0;
@@ -349,6 +351,11 @@ class OdtWriter {
       }
       if (tag === 'IMG') {
         out += await this.picture(child);
+        if (context.space) context.space.space = false;
+        continue;
+      }
+      if (isMath(child)) {
+        out += this.formula(child);
         if (context.space) context.space.space = false;
         continue;
       }
@@ -599,6 +606,23 @@ class OdtWriter {
       `svg:width="${pt(p.width * PX_PT)}"${height} draw:z-index="${100 + n}"><draw:text-box${p.height ? '' : ` fo:min-height="${pt(12)}"`}>${content}</draw:text-box></draw:frame></text:p>`;
   }
 
+  // A formula (math.js): an embedded formula object ("Object N/content.xml" with MathML), shown as
+  // a character of the paragraph.
+  formula(span) {
+    const n = this.formulas.length + 1;
+    const display = span.dataset.display === 'block';
+    const tree = treeOf(span);
+    this.formulas.push({ name: `Object ${n}`, xml: `<?xml version="1.0" encoding="UTF-8"?>\n${toMathml(tree, { display })}` });
+    // a first size (the office program measures the formula again)
+    const chars = Math.max(1, (span.dataset.math || '').replace(/\\[A-Za-z]+/g, 'x').replace(/[{}_^\s]/g, '').length);
+    const width = Math.min(450, 4 + chars * 6.5);
+    const height = /\\(frac|sum|int|prod|begin|sqrt)/.test(span.dataset.math || '') ? 28 : 14;
+    const style = this.auto('graphic', 'fr', '<style:graphic-properties style:vertical-pos="middle" style:vertical-rel="text" fo:padding="0pt" fo:border="none"/>',
+      ' style:parent-style-name="Formula"');
+    return `<draw:frame draw:style-name="${style}" draw:name="Formula ${n}" text:anchor-type="as-char" svg:width="${pt(width)}" svg:height="${pt(height)}" draw:z-index="${200 + n}">` +
+      `<draw:object xlink:href="./Object ${n}" xlink:type="simple" xlink:show="embed" xlink:actuate="onLoad"/></draw:frame>`;
+  }
+
   // ---- pictures and notes -------------------------------------------------
 
   async picture(img) {
@@ -712,6 +736,7 @@ class OdtWriter {
       const cls = ['footnoteText', 'endnoteText', 'header', 'footer'].includes(s.id) ? 'extra' : 'text';
       xml += `<style:style style:name="${esc(name)}" style:display-name="${esc(display)}" style:family="paragraph"${parent}${next}${outline} style:class="${cls}">${para}${text}</style:style>`;
     }
+    xml += '<style:style style:name="Formula" style:family="graphic"><style:graphic-properties text:anchor-type="as-char" svg:y="0cm" style:vertical-pos="middle" style:vertical-rel="text"/></style:style>';
     xml += '<style:style style:name="Frame" style:family="graphic"><style:graphic-properties text:anchor-type="paragraph" svg:x="0cm" svg:y="0cm" style:wrap="parallel" style:number-wrapped-paragraphs="no-limit"/></style:style>';
     xml += '<style:style style:name="Graphics" style:family="graphic"><style:graphic-properties text:anchor-type="as-char" svg:y="0cm" style:vertical-pos="top" style:vertical-rel="baseline"/></style:style>';
     const formats = this.doc.noteFormats || defaultNoteFormats();
@@ -759,6 +784,8 @@ class OdtWriter {
       '<manifest:file-entry manifest:full-path="styles.xml" manifest:media-type="text/xml"/>' +
       '<manifest:file-entry manifest:full-path="meta.xml" manifest:media-type="text/xml"/>' +
       this.media.map((m) => `<manifest:file-entry manifest:full-path="${m.name}" manifest:media-type="image/png"/>`).join('') +
+      this.formulas.map((f) => `<manifest:file-entry manifest:full-path="${f.name}/" manifest:version="1.3" manifest:media-type="application/vnd.oasis.opendocument.formula"/>` +
+        `<manifest:file-entry manifest:full-path="${f.name}/content.xml" manifest:media-type="text/xml"/>`).join('') +
       '</manifest:manifest>';
 
     const zip = new ZipWriter();
@@ -767,6 +794,7 @@ class OdtWriter {
     zip.add('styles.xml', styles);
     zip.add('meta.xml', meta);
     for (const m of this.media) zip.add(m.name, m.data, false);
+    for (const f of this.formulas) zip.add(`${f.name}/content.xml`, f.xml);
     zip.add('META-INF/manifest.xml', manifest);
     return zip.finish();
   }

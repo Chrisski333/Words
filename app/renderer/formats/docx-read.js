@@ -21,6 +21,7 @@ import { createMark, defaultNoteFormats } from '../notes.js';
 import { addBookmark } from '../bookmarks.js';
 import { makeRevision } from '../revisions.js';
 import { applyTextBoxProps, createTextBox, DEFAULT_WIDTH } from '../textboxes.js';
+import { createMath, fromOmml, mathFromTree } from '../math.js';
 import { FormatError, cleanProperties } from './txtp.js';
 import { t } from '../i18n.js';
 
@@ -1391,12 +1392,13 @@ function name_(node) {
   return node.localName;
 }
 
+// Office Math (m:oMath, m:oMathPara) → a formula (math.js)
 function mathSpan(node) {
-  const span = document_createElement('span');
-  span.style.fontFamily = "'Cambria Math', 'STIX Two Math', serif";
-  span.style.fontStyle = 'italic';
-  span.textContent = [...node.getElementsByTagNameNS('*', 't')].map((t) => t.textContent).join('');
-  return span;
+  try {
+    return mathFromTree(fromOmml(node), node.localName === 'oMathPara');
+  } catch {
+    return createMath([...node.getElementsByTagNameNS('*', 't')].map((t) => t.textContent).join(''));
+  }
 }
 
 function base64(bytes) {

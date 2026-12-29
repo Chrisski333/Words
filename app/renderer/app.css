@@ -523,3 +523,12 @@ body[data-view="print"] #editor .ws-columns, body[data-view="outline"] #editor .
 .style-preview p { margin: 4px 0; color: #9a9a9a; font-size: 9pt; }
 .style-preview p.style-preview-own { color: #000; }
 .dialog-note { font-size: 12px; color: var(--text-2); max-width: 360px; margin: 4px 0 0; }
+
+/* formulas (math.js): a frame on hover, double click to edit */
+#editor .ws-math { cursor: pointer; border-radius: 2px; }
+#editor .ws-math:hover { outline: 1px dotted var(--accent, #2b579a); }
+.equation-dialog { display: flex; flex-direction: column; gap: 6px; min-width: 520px; }
+.equation-buttons { display: flex; flex-wrap: wrap; gap: 3px; }
+.equation-button { min-width: 34px; height: 28px; padding: 0 6px; }
+.equation-input { font-family: Consolas, "DejaVu Sans Mono", Menlo, monospace; font-size: 13px; width: 100%; box-sizing: border-box; }
+.equation-preview { min-height: 48px; padding: 6px; border: 1px solid var(--border, #c8c8c8); background: #fff; color: #000; overflow: auto; }

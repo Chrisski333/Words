@@ -7,7 +7,9 @@
 // dropped, so a document cannot run code or load anything from the internet.
 
 import { definitionToString, parseDefinition, stripListRendering } from './lists.js';
+import { createMath, fromMathml, toLinear } from './math.js';
 
+const MATHML_NS = 'http://www.w3.org/1998/Math/MathML';
 const KEEP = new Set([
   'P', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'UL', 'OL', 'LI', 'TABLE', 'THEAD', 'TBODY', 'TFOOT', 'TR', 'TD', 'TH',
   'COLGROUP', 'COL', 'CAPTION', 'IMG', 'A', 'SPAN', 'B', 'STRONG', 'I', 'EM', 'U', 'S', 'STRIKE', 'DEL', 'INS',
@@ -82,6 +84,21 @@ function copyNode(node, parent, depth) {
     return;
   }
   if (node.nodeType !== Node.ELEMENT_NODE) return;
+  // A formula (math.js): made again from its source; MathML from elsewhere becomes a formula.
+  if (node.nodeName.toUpperCase() === 'SPAN' && node.classList?.contains('ws-math')) {
+    parent.append(createMath(node.getAttribute('data-math') || '', node.getAttribute('data-display') === 'block'));
+    return;
+  }
+  if (node.localName === 'math' && (node.namespaceURI === MATHML_NS || node.nodeName.toUpperCase() === 'MATH')) {
+    let source = '';
+    try {
+      source = toLinear(fromMathml(node));
+    } catch {
+      source = node.textContent;
+    }
+    parent.append(createMath(source, node.getAttribute('display') === 'block'));
+    return;
+  }
   let tag = node.nodeName.toUpperCase();
   if (DROP.has(tag) || tag.includes(':')) return;
   if (!KEEP.has(tag)) {

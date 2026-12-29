@@ -929,3 +929,16 @@ Delete text box|Textfeld löschen|Supprimer la zone de texte|Elimina casella di 
 Top and bottom|Oben und unten|Haut et bas|Sopra e sotto|Boven en onder|Superior e inferior|Arriba y abajo
 Height fits the text|Höhe an Text anpassen|Hauteur adaptée au texte|Altezza adattata al testo|Hoogte past zich aan tekst aan|Altura ajustada ao texto|Alto ajustado al texto
 Fill color:|Füllfarbe:|Couleur de remplissage :|Colore riempimento:|Opvulkleur:|Cor de preenchimento:|Color de relleno:
+Equation...|Formel...|Équation...|Equazione...|Vergelijking...|Equação...|Ecuación...
+Equation|Formel|Équation|Equazione|Vergelijking|Equação|Ecuación
+Fraction|Bruch|Fraction|Frazione|Breuk|Fração|Fracción
+Square root|Quadratwurzel|Racine carrée|Radice quadrata|Vierkantswortel|Raiz quadrada|Raíz cuadrada
+Root|Wurzel|Racine|Radice|Wortel|Raiz|Raíz
+Sum|Summe|Somme|Somma|Som|Soma|Suma
+Integral|Integral|Intégrale|Integrale|Integraal|Integral|Integral
+Limit|Grenzwert|Limite|Limite|Limiet|Limite|Límite
+Brackets|Klammern|Parenthèses|Parentesi|Haakjes|Parênteses|Paréntesis
+Matrix|Matrix|Matrice|Matrice|Matrix|Matriz|Matriz
+Cases|Fallunterscheidung|Cas|Casi|Gevallen|Casos|Casos
+Vector|Vektor|Vecteur|Vettore|Vector|Vetor|Vector
+On its own line|In eigener Zeile|Sur sa propre ligne|Su una riga a sé|Op een eigen regel|Em linha própria|En su propia línea

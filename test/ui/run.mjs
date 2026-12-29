@@ -169,13 +169,16 @@ try {
         html: '<p data-bookmark="ziel">Ziel</p><p lang="en-US">English text</p><ul><li data-bookmark="punkt">Punkt</li></ul><p><a href="#ziel">Sprung</a></p>' +
           '<p>Rev <ins class="ws-rev" data-author="Anna" data-date="2026-01-02T03:04:00Z">neu</ins><del class="ws-rev" data-author="Ben" data-date="2026-01-02T03:04:00Z">alt</del></p>' +
           '<div class="ws-textbox" data-wrap="right" style="width: 200px; border: 1px solid #ff0000; background-color: #ffff00"><p>Im Kasten</p><p>Zweiter</p></div><p>Daneben</p>' +
-          '<div class="ws-textbox" data-wrap="front" style="width: 150px; height: 80px; margin-left: 30px; margin-top: 40px; border: none"><p>Frei</p></div><p>Ende</p>',
+          '<div class="ws-textbox" data-wrap="front" style="width: 150px; height: 80px; margin-left: 30px; margin-top: 40px; border: none"><p>Frei</p></div><p>Ende</p>' +
+          '<p>Formel <span class="ws-math" data-math="\\\\frac{a+b}{2}+x^{2}-\\\\sqrt[3]{y}"></span> fertig</p>' +
+          '<p><span class="ws-math" data-display="block" data-math="\\\\sum_{i=1}^{n} i^2=\\\\left(\\\\alpha\\\\le\\\\beta\\\\right)"></span></p>',
         trackChanges: true,
         page: pg.defaultPage(), hf: pg.defaultHeaderFooter(), styles: new st.StyleSet(), noteFormats: nt.defaultNoteFormats(),
         extras: [], comments: [], lang: 'de-DE',
         properties: { title: 'Titel', author: 'Autorin', subject: 'Thema', keywords: 'eins, zwei' },
       };
       const out = { files: {} };
+      const tm = await import(new URL('math.js', location.href).href);
       const tb = await import(new URL('textboxes.js', location.href).href);
       const tx = await import(new URL('formats/txtp.js', location.href).href);
       const wsd = [(d) => tx.writeTxtp(d, 'wordspace', '0'), (b) => tx.parseTxtp(typeof b === 'string' ? b : new TextDecoder().decode(b))];
@@ -193,6 +196,7 @@ try {
           props: Object.values(back.properties || {}).join('|'),
           revisions: [...holder.querySelectorAll('ins, del')].map((e) => [e.nodeName, e.dataset.author, e.textContent, (e.dataset.date || '').slice(0, 10)].join(':')).join(','),
           track: back.trackChanges,
+          math: [...holder.querySelectorAll('span.ws-math')].map((m) => (m.dataset.display || 'inline') + ':' + tm.toLinear(tm.treeOf(m))).join(','),
           boxes: [...holder.querySelectorAll('div.ws-textbox')].map((b) => {
             const p = tb.textBoxProps(b);
             return [p.wrap, Math.round(p.width), Math.round(p.height), Math.round(p.x), Math.round(p.y), p.border || '-', p.fill || '-', b.textContent, b.nextElementSibling?.textContent].join(':');
@@ -207,7 +211,8 @@ try {
     for (const f of ['docx', 'odt', 'rtf', 'wsd']) {
       assert.deepEqual(r[f], { bookmarks: 'ziel,punkt', lang: 'en-US', link: '#ziel', props: 'Titel|Autorin|Thema|eins, zwei',
         revisions: 'INS:Anna:neu:2026-01-02,DEL:Ben:alt:2026-01-02', track: true,
-        boxes: 'right:200:0:0:0:#ff0000:#ffff00:Im KastenZweiter:Daneben,front:150:80:30:40:-:-:Frei:Ende' }, f);
+        boxes: 'right:200:0:0:0:#ff0000:#ffff00:Im KastenZweiter:Daneben,front:150:80:30:40:-:-:Frei:Ende',
+        math: 'inline:\\frac{a+b}{2}+x^2-\\sqrt[3]{y},block:\\sum_{i=1}^ni^2=\\left(\\alpha\\le\\beta\\right)' }, f);
     }
   });
   await test('tracked changes and text boxes are read', async () => {
@@ -268,6 +273,21 @@ try {
       const b = document.querySelector('#editor div.ws-textbox');
       tb.applyTextBoxProps(b, { ...tb.textBoxProps(b), wrap: 'front', x: 20, y: 30 });`);
     assert.equal(await s.exec("return getComputedStyle(document.querySelector('#editor div.ws-textbox')).position"), 'absolute');
+  });
+  await test('equation: insert, render, edit', async () => {
+    await s.exec("const e = document.getElementById('editor'); e.innerHTML = '<p><br></p>'; e.focus(); getSelection().selectAllChildren(e.firstChild);");
+    await s.keys('#editor', 'Formula ');
+    await s.exec(`document.querySelector('button[aria-label^="Equation"]').click()`);
+    await wait(300);
+    await s.exec(`const i = document.querySelector('.equation-input'); i.value = '\\\\frac{a}{b}'; i.dispatchEvent(new Event('input'));
+      document.querySelector('.equation-button[title="Superscript"]')?.click();`);
+    await s.keys('.equation-input', '2');
+    assert.ok(await s.exec("return !!document.querySelector('.equation-preview mfrac')"));
+    await s.exec("[...document.querySelectorAll('.dialog-backdrop')].pop().querySelector('button.primary').click()");
+    await wait(300);
+    const r = await s.exec(`const m = document.querySelector('#editor span.ws-math');
+      return m && [m.dataset.math, !!m.querySelector('math mfrac'), !!m.querySelector('msup'), m.getAttribute('contenteditable')].join('|')`);
+    assert.equal(r, '\\frac{a}{b}^{2}|true|true|false');
   });
   await test('no script errors', async () => {
     assert.deepEqual(await s.exec('return window.__errs || []'), []);

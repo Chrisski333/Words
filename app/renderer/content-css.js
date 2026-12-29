@@ -44,6 +44,9 @@ export const CONTENT_CSS = `
 .ws-doc .ws-textbox[data-wrap="front"], .ws-doc .ws-textbox[data-wrap="behind"] { position: absolute; margin: 0; }
 .ws-doc .ws-textbox[data-wrap="front"] { z-index: 2; }
 .ws-doc .ws-textbox[data-wrap="behind"] { z-index: -1; }
+.ws-doc .ws-math { display: inline-block; text-indent: 0; }
+.ws-doc .ws-math[data-display="block"] { display: block; text-align: center; margin: 4pt 0; }
+.ws-doc .ws-math math { font-family: "Cambria Math", "STIX Two Math", "Latin Modern Math", math, serif; font-size: 1.1em; }
 .ws-doc pre { font-family: Consolas, "DejaVu Sans Mono", Menlo, monospace; white-space: pre-wrap; }
 .ws-doc blockquote { margin-left: 24pt; }
 .ws-doc sup.ws-note[data-kind="foot"] { counter-increment: ws-foot; }

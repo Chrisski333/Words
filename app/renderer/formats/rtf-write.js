@@ -16,6 +16,7 @@ import { pageSizeMm } from '../pages.js';
 import { sanitizeFragment } from '../sanitize.js';
 import { definitionOf } from '../lists.js';
 import { isTextBox, textBoxProps } from '../textboxes.js';
+import { isMath, ommlToRtf, toOmml, treeOf } from '../math.js';
 import { defaultNoteFormats, kindOf } from '../notes.js';
 
 const MAX_DEPTH = 20;
@@ -276,6 +277,11 @@ class RtfWriter {
       }
       if (tag === 'IMG') {
         out += await this.picture(child);
+        continue;
+      }
+      if (isMath(child)) {
+        // a formula (math.js) as RTF math (the groups of Office Math)
+        out += ommlToRtf(toOmml(treeOf(child), { display: child.dataset.display === 'block' }), rtfText);
         continue;
       }
       if (tag === 'SUP' && child.classList.contains('ws-note')) {

@@ -20,6 +20,7 @@ import { createMark, defaultNoteFormats } from '../notes.js';
 import { addBookmark } from '../bookmarks.js';
 import { makeRevision } from '../revisions.js';
 import { applyTextBoxProps, createTextBox, DEFAULT_WIDTH } from '../textboxes.js';
+import { fromMathml, mathFromTree } from '../math.js';
 import { FormatError, cleanProperties } from './txtp.js';
 import { t } from '../i18n.js';
 
@@ -702,7 +703,16 @@ class OdtReader {
         case 'page-count':
           out.append('{PAGES}');
           break;
+        case 'custom-shape': case 'rect': case 'ellipse':
+          // a drawing shape with paragraphs (how LibreOffice keeps the text boxes of Word)
+          if ([...node.children].some((c) => c.localName === 'p' || c.localName === 'h' || c.localName === 'list')) await this.textBox(node, context);
+          break;
         case 'frame': {
+          const math = await this.formula(node);
+          if (math) {
+            out.append(math);
+            break;
+          }
           const img = await this.frame(node);
           if (img) out.append(img);
           else await this.textBox(node, context);
@@ -816,7 +826,8 @@ class OdtReader {
   // A text box (draw:frame with draw:text-box) becomes a frame (textboxes.js) before the paragraph
   // that anchors it; in a list, a table, a note or another box its paragraphs follow the paragraph.
   async textBox(node, context) {
-    const box = child(node, 'text-box');
+    const shape = node.localName !== 'frame';
+    const box = shape ? node : child(node, 'text-box');
     if (!box || !context.after || context.inTextBox) return;
     const holder = el('div');
     await this.blocks(box, holder, 1, { ...context, inTextBox: true, after: null, boxes: null });
@@ -839,18 +850,47 @@ class OdtReader {
       props.x = px(attr(node, 'x'));
       props.y = px(attr(node, 'y'));
     } else if (wrap && wrap !== 'none') {
-      props.wrap = get('horizontal-pos') === 'right' || wrap === 'left' ? 'right' : 'left';
+      const pos = get('horizontal-pos');
+      // at an offset from the left: on the side where it stands
+      props.wrap = pos === 'right' || pos === 'outside' || (pos === 'from-left' || !pos) && px(attr(node, 'x')) > 200 || wrap === 'left' ? 'right' : 'left';
     }
+    if (get('auto-grow-height') === 'true') props.height = 0;
     const border = get('border');
-    if (border === 'none') props.border = '';
+    if (border === 'none' || get('stroke') === 'none') props.border = '';
     else if (/#[0-9a-f]{6}/i.test(border || '')) props.border = /#[0-9a-f]{6}/i.exec(border)[0].toLowerCase();
-    const fill = get('background-color') || (get('fill') === 'solid' ? get('fill-color') : '');
+    else if (get('stroke') === 'solid' && /^#[0-9a-f]{6}$/i.test(get('stroke-color') || '')) props.border = get('stroke-color').toLowerCase();
+    else if (shape && get('stroke') !== 'solid') props.border = '';
+    let fill = get('background-color') || (get('fill') === 'solid' ? get('fill-color') : '');
+    if (get('fill') === 'none') fill = '';
     if (/^#[0-9a-f]{6}$/i.test(fill || '')) props.fill = fill.toLowerCase();
     const frame = createTextBox({ wrap: props.wrap, width: props.width });
     frame.replaceChildren(...holder.childNodes);
     if (!frame.firstChild) frame.append(el('p'));
     applyTextBoxProps(frame, props);
     context.boxes.push(frame);
+  }
+
+  // A formula object (draw:object with MathML, in "Object N/content.xml" or in the element) → a
+  // formula (math.js). Returns null for other objects.
+  async formula(node) {
+    const object = child(node, 'object');
+    if (!object) return null;
+    let math = [...object.children].find((c) => c.localName === 'math');
+    if (!math) {
+      const href = (attr(object, 'href') || '').replace(/^\.\//, '').replace(/\/$/, '');
+      if (!href || /^[a-z]+:/i.test(href) || href.includes('..')) return null;
+      const name = this.zip.find(`${href}/content.xml`);
+      if (name === null || this.zip.entries.get(name).size > 2_000_000) return null;
+      const xml = new DOMParser().parseFromString(await this.zip.text(name), 'application/xml');
+      if (xml.querySelector('parsererror')) return null;
+      math = xml.documentElement.localName === 'math' ? xml.documentElement : xml.getElementsByTagNameNS('*', 'math')[0];
+    }
+    if (!math) return null;
+    try {
+      return mathFromTree(fromMathml(math), attr(math, 'display') === 'block');
+    } catch {
+      return null;
+    }
   }
 
   async frame(node) {

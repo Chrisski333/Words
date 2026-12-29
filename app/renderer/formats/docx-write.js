@@ -17,6 +17,7 @@ import { DOCX_FORMATS, definitionOf } from '../lists.js';
 import { defaultNoteFormats, kindOf } from '../notes.js';
 import { WORD_STYLE_IDS, WORD_STYLE_NAMES, isBuiltIn } from '../styles.js';
 import { isTextBox, textBoxProps } from '../textboxes.js';
+import { isMath, toOmml, treeOf } from '../math.js';
 
 const NS = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" ' +
   'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" ' +
@@ -25,6 +26,7 @@ const NS = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/mai
   'xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture" ' +
   'xmlns:w14="http://schemas.microsoft.com/office/word/2010/wordml" ' +
   'xmlns:wps="http://schemas.microsoft.com/office/word/2010/wordprocessingShape" ' +
+  'xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math" ' +
   'xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" mc:Ignorable="w14"';
 const REL = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
 // numbering.xml also holds picture bullets (VML)
@@ -213,6 +215,11 @@ class DocxWriter {
       }
       if (tag === 'IMG') {
         out += await this.picture(child);
+        continue;
+      }
+      if (isMath(child)) {
+        // a formula (math.js) as Office Math
+        out += toOmml(treeOf(child), { display: child.dataset.display === 'block' });
         continue;
       }
       if (tag === 'SUP' && child.classList.contains('ws-note')) {
