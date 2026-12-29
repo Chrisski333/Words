@@ -11,7 +11,7 @@ liest deren Dateien. Lizenz: GNU General Public License v3 oder neuer.
 
 ## Starten und bauen
 
-Voraussetzungen: Node.js 20 oder neuer, Rust (stable) und die
+Voraussetzungen: Node.js (aktuelle LTS-Version), Rust (stable, mindestens 1.92) und die
 [Voraussetzungen von Tauri](https://tauri.app/start/prerequisites/) für das jeweilige System
 (unter Linux u. a. `libwebkit2gtk-4.1-dev`).
 

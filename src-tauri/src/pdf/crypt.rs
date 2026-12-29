@@ -5,7 +5,7 @@
 // bits, AES-128 and AES-256; ISO 32000-2, 7.6). Used by the reader to decrypt, by the saver to
 // encrypt new objects of an encrypted file and by the writer to protect new files.
 
-use aes::cipher::{BlockDecrypt, BlockEncrypt, KeyInit};
+use aes::cipher::{BlockCipherDecrypt, BlockCipherEncrypt, KeyInit};
 use md5::{Digest, Md5};
 use sha2::{Sha256, Sha384, Sha512};
 
@@ -48,7 +48,7 @@ impl Aes {
         }
     }
     fn encrypt(&self, block: &mut [u8; 16]) {
-        let b = aes::Block::from_mut_slice(block);
+        let b: &mut aes::Block = block.into();
         match self {
             Aes::A128(c) => c.encrypt_block(b),
             Aes::A192(c) => c.encrypt_block(b),
@@ -56,7 +56,7 @@ impl Aes {
         }
     }
     fn decrypt(&self, block: &mut [u8; 16]) {
-        let b = aes::Block::from_mut_slice(block);
+        let b: &mut aes::Block = block.into();
         match self {
             Aes::A128(c) => c.decrypt_block(b),
             Aes::A192(c) => c.decrypt_block(b),
@@ -127,7 +127,7 @@ pub fn aes_encrypt(key: &[u8], iv: &[u8; 16], data: &[u8], padding: bool) -> Vec
 
 pub fn random_bytes<const N: usize>() -> [u8; N] {
     let mut b = [0u8; N];
-    if getrandom::getrandom(&mut b).is_err() {
+    if getrandom::fill(&mut b).is_err() {
         // Fall back to the time; only used for IVs and file identifiers.
         let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
         for (i, x) in b.iter_mut().enumerate() {

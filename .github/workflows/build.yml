@@ -19,12 +19,12 @@ env:
 jobs:
   test:
     name: Tests (JavaScript, Rust, UI in WebKitGTK)
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
-          node-version: 22
+          node-version: lts/*
           cache: npm
       - name: System packages
         run: |
@@ -58,15 +58,16 @@ jobs:
           - os: macos-latest
             name: macos
             args: --target universal-apple-darwin
+          # oldest supported Ubuntu: the .deb and the AppImage then also run on older systems (glibc)
           - os: ubuntu-22.04
             name: linux
             args: ""
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
-          node-version: 22
+          node-version: lts/*
           cache: npm
       - name: System packages (Linux)
         if: matrix.name == 'linux'
@@ -90,7 +91,7 @@ jobs:
         run: |
           cargo build --lib --target aarch64-apple-ios
           cargo build --lib --target aarch64-apple-ios-sim
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: Words-${{ matrix.name }}
           path: |
@@ -103,7 +104,7 @@ jobs:
           if-no-files-found: error
       - name: Attach to the release
         if: startsWith(github.ref, 'refs/tags/v')
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           files: |
             src-tauri/target/**/release/bundle/nsis/*.exe
@@ -116,17 +117,17 @@ jobs:
   android:
     name: Build Android (APK, debug)
     needs: test
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
-          node-version: 22
+          node-version: lts/*
           cache: npm
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
-          java-version: 17
+          java-version: 21
       - name: Android SDK and NDK (preinstalled on the runner)
         run: |
           echo "ANDROID_HOME=$ANDROID_SDK_ROOT" >> "$GITHUB_ENV"
@@ -146,7 +147,7 @@ jobs:
           cp -r src-tauri/icons/android/. src-tauri/gen/android/app/src/main/res/
       - name: Build
         run: npx tauri android build --ci --debug --apk
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: Words-android
           path: src-tauri/gen/android/app/build/outputs/apk/**/*.apk

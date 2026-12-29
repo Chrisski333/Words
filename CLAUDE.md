@@ -14,6 +14,10 @@ Vorgänger: WordSpace (Electron) und TextPAD (C++/Qt). Stand und offene Punkte i
 - Das Repository ist öffentlich: keine persönlichen Daten, Zugangsdaten oder lokalen Pfade einchecken.
 - Tauri-Versionen: Plattform-Crates (`webkit2gtk`, `webview2-com`, `windows`, `objc2-*`) müssen zu
   den Versionen passen, die `wry` verwendet (siehe `Cargo.lock`).
+- Versionen immer aktuell halten: Vor dem Ändern von Abhängigkeiten oder der CI die neuesten Versionen
+  nachschlagen (crates.io-API, `npm view`, `git ls-remote --tags` der Actions), nicht aus dem Gedächtnis
+  nehmen. Actions mit der neuesten Hauptversion (Node 24), Node.js `lts/*`, Rust stable.
+  Dependabot (`.github/dependabot.yml`) schlägt wöchentlich Updates vor.
 
 ## Sicherheit
 

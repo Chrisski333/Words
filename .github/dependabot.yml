@@ -1,0 +1,21 @@
+# Weekly update proposals (pull requests) for the GitHub actions, the npm tools and the Rust crates.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+  - package-ecosystem: cargo
+    directory: /src-tauri
+    schedule:
+      interval: weekly
+    ignore:
+      # These must match the versions that Tauri uses (see CLAUDE.md).
+      - dependency-name: windows
+      - dependency-name: webview2-com
+      - dependency-name: webkit2gtk
+      - dependency-name: gtk
