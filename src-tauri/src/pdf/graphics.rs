@@ -14,6 +14,7 @@ use tiny_skia::Pixmap;
 use super::document::Document;
 use super::function::{numbers, FunctionSet, MAX_COMPONENTS};
 use super::geom::{Matrix, Point};
+use super::icc::Icc;
 use super::object::Obj;
 
 /// A colour as non-premultiplied RGBA.
@@ -60,6 +61,51 @@ pub struct ColorSpace {
     none: bool,
     white_point: [f64; 3],
     range: [f64; 4],
+    /// the ICC profile of a CMYK space (ICCBased or the output intent), else the simple formula
+    icc: Option<Arc<Icc>>,
+}
+
+// An ICC profile of the file (read once per stream).
+fn profile(doc: &Document, reference: &Obj, stream: &Obj, n: usize) -> Option<Arc<Icc>> {
+    let key = reference.as_ref().map(|r| r.num);
+    if let Some(k) = key {
+        if let Some(cached) = doc.profiles.borrow().get(&k) {
+            return cached.clone();
+        }
+    }
+    let icc = if stream.is_stream() { Icc::parse(&doc.stream_data(stream), n).map(Arc::new) } else { None };
+    if let Some(k) = key {
+        doc.profiles.borrow_mut().insert(k, icc.clone());
+    }
+    icc
+}
+
+// The CMYK profile of the output intent (DestOutputProfile of /OutputIntents), if any.
+fn output_profile(doc: &Document) -> Option<Arc<Icc>> {
+    if let Some(cached) = doc.profiles.borrow().get(&-1) {
+        return cached.clone();
+    }
+    let intents = doc.get(&doc.catalog(), "OutputIntents");
+    let mut found = None;
+    if intents.is_array() {
+        for i in 0..intents.len().min(8) {
+            let intent = doc.resolve(intents.at(i));
+            let dest = intent.get("DestOutputProfile");
+            let stream = doc.resolve(dest);
+            if !stream.is_stream() {
+                continue;
+            }
+            let data = doc.stream_data(&stream);
+            if data.get(16..20) == Some(b"CMYK") {
+                found = Icc::parse(&data, 4).map(Arc::new);
+                if found.is_some() {
+                    break;
+                }
+            }
+        }
+    }
+    doc.profiles.borrow_mut().insert(-1, found.clone());
+    found
 }
 
 impl ColorSpace {
@@ -74,6 +120,7 @@ impl ColorSpace {
             none: false,
             white_point: [0.9505, 1.0, 1.089],
             range: [-100.0, 100.0, -100.0, 100.0],
+            icc: None,
         }
     }
     pub fn gray() -> Arc<ColorSpace> {
@@ -89,6 +136,18 @@ impl ColorSpace {
         S.get_or_init(|| Arc::new(ColorSpace::new(CsKind::Cmyk, 4))).clone()
     }
 
+    /// DeviceCMYK: with the CMYK profile of the output intent of the file (PDF/A, PDF/X), if any.
+    pub fn device_cmyk(doc: &Document) -> Arc<ColorSpace> {
+        match output_profile(doc) {
+            Some(icc) => {
+                let mut s = ColorSpace::new(CsKind::Cmyk, 4);
+                s.icc = Some(icc);
+                Arc::new(s)
+            }
+            None => Self::cmyk(),
+        }
+    }
+
     pub fn load(doc: &Document, input: &Obj, resources: &Obj) -> Option<Arc<ColorSpace>> {
         Self::load_depth(doc, input, resources, 0)
     }
@@ -102,7 +161,7 @@ impl ColorSpace {
             return match object.name_str() {
                 "DeviceGray" | "G" | "CalGray" => Some(Self::gray()),
                 "DeviceRGB" | "RGB" | "CalRGB" => Some(Self::rgb()),
-                "DeviceCMYK" | "CMYK" => Some(Self::cmyk()),
+                "DeviceCMYK" | "CMYK" => Some(Self::device_cmyk(doc)),
                 "Pattern" => Some(Arc::new(ColorSpace::new(CsKind::Pattern, 0))),
                 name => {
                     let named = doc.get(&doc.get(resources, "ColorSpace"), name);
@@ -121,7 +180,7 @@ impl ColorSpace {
         match family.name_str() {
             "DeviceGray" | "CalGray" | "G" => Some(Self::gray()),
             "DeviceRGB" | "CalRGB" | "RGB" => Some(Self::rgb()),
-            "DeviceCMYK" | "CMYK" => Some(Self::cmyk()),
+            "DeviceCMYK" | "CMYK" => Some(Self::device_cmyk(doc)),
             "Lab" => {
                 let dict = doc.resolve(object.at(1));
                 let mut s = ColorSpace::new(CsKind::Lab, 3);
@@ -137,6 +196,14 @@ impl ColorSpace {
             }
             "ICCBased" => {
                 let stream = doc.resolve(object.at(1));
+                // a CMYK profile converts the colours; grey and RGB profiles are close enough to sRGB
+                if doc.get(&stream, "N").as_int(3) == 4 {
+                    if let Some(icc) = profile(doc, object.at(1), &stream, 4) {
+                        let mut s = ColorSpace::new(CsKind::Cmyk, 4);
+                        s.icc = Some(icc);
+                        return Some(Arc::new(s));
+                    }
+                }
                 let alternate = doc.get(&stream, "Alternate");
                 if !alternate.is_null() {
                     if let Some(a) = Self::load_depth(doc, &alternate, resources, depth + 1) {
@@ -225,6 +292,10 @@ impl ColorSpace {
             }
             CsKind::Rgb => [to8(at(0)), to8(at(1)), to8(at(2)), 255],
             CsKind::Cmyk => {
+                if let Some(icc) = &self.icc {
+                    let [r, g, b] = icc.to_srgb(&[at(0), at(1), at(2), at(3)]);
+                    return [to8(r), to8(g), to8(b), 255];
+                }
                 let k = clamp01(at(3));
                 [to8((1.0 - clamp01(at(0))) * (1.0 - k)), to8((1.0 - clamp01(at(1))) * (1.0 - k)), to8((1.0 - clamp01(at(2))) * (1.0 - k)), 255]
             }

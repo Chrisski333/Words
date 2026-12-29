@@ -113,6 +113,8 @@ pub struct Document {
     pages: Vec<Page>,
     page_index: HashMap<i32, usize>,
     changed: BTreeMap<i32, Obj>,
+    /// ICC profiles read so far (by object number; -1: the CMYK profile of the output intent)
+    pub(crate) profiles: RefCell<HashMap<i32, Option<std::sync::Arc<super::icc::Icc>>>>,
 }
 
 impl Default for Document {
@@ -136,6 +138,7 @@ impl Default for Document {
             pages: Vec::new(),
             page_index: HashMap::new(),
             changed: BTreeMap::new(),
+            profiles: RefCell::new(HashMap::new()),
         }
     }
 }

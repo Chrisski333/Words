@@ -677,7 +677,7 @@ impl<'r, 'd> Interpreter<'r, 'd> {
                 let (space, count) = match op {
                     b"G" | b"g" => (ColorSpace::gray(), 1),
                     b"RG" | b"rg" => (ColorSpace::rgb(), 3),
-                    _ => (ColorSpace::cmyk(), 4),
+                    _ => (ColorSpace::device_cmyk(self.doc), 4),
                 };
                 if n < count {
                     return;
@@ -908,7 +908,7 @@ impl<'r, 'd> Interpreter<'r, 'd> {
             let guessed = match values.len() {
                 1 => ColorSpace::gray(),
                 3 => ColorSpace::rgb(),
-                4 => ColorSpace::cmyk(),
+                4 => ColorSpace::device_cmyk(self.doc),
                 _ => return,
             };
             (guessed, values)

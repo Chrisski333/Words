@@ -4,10 +4,12 @@
 // Converts a PDF file into a text document (HTML for the editor): the characters of each page
 // are put together into lines and paragraphs (with font, size, weight, slant and colour),
 // centred and indented paragraphs are recognised, hyphens at line ends are removed, pictures
-// are placed between the paragraphs, and pages without text (scans) become pictures.
+// are placed between the paragraphs, and pages without text (scans) become pictures. Text
+// columns become column sections and tables become tables (layout.rs).
 
 use super::document::Document;
 use super::graphics::decode_image;
+use super::layout::{analyse, Block};
 use super::render::{RenderOptions, Renderer, TextChar};
 
 const MAX_PAGES: usize = 2000;
@@ -23,24 +25,27 @@ pub struct Converted {
     pub page_height: f64,
 }
 
-struct Line {
-    chars: Vec<TextChar>,
-    left: f64,
-    right: f64,
-    baseline: f64,
-    size: f64,
-    text: String,
+#[derive(Clone)]
+pub(crate) struct Line {
+    pub(crate) chars: Vec<TextChar>,
+    pub(crate) left: f64,
+    pub(crate) right: f64,
+    pub(crate) baseline: f64,
+    pub(crate) size: f64,
+    pub(crate) text: String,
 }
 
 enum Item {
     Paragraph { top: f64, lines: Vec<Line> },
     Image { top: f64, png: Vec<u8>, width: f64, height: f64 },
+    /// Ready HTML (a column section or a table).
+    Html { top: f64, html: String },
 }
 
 impl Item {
     fn top(&self) -> f64 {
         match self {
-            Item::Paragraph { top, .. } | Item::Image { top, .. } => *top,
+            Item::Paragraph { top, .. } | Item::Image { top, .. } | Item::Html { top, .. } => *top,
         }
     }
 }
@@ -248,6 +253,62 @@ fn paragraph_html(lines: &[Line], text_left: f64, text_right: f64, page_break: b
     html
 }
 
+/// The paragraphs of some lines (a column or a table cell) as HTML.
+fn lines_html(lines: Vec<Line>) -> String {
+    if lines.is_empty() {
+        return "<p><br></p>".into();
+    }
+    let left = lines.iter().map(|l| l.left).fold(f64::INFINITY, f64::min);
+    let right = lines.iter().map(|l| l.right).fold(0.0, f64::max);
+    paragraphs_of(lines, left, right)
+        .iter()
+        .map(|item| match item {
+            Item::Paragraph { lines, .. } => paragraph_html(lines, left, right, false),
+            _ => String::new(),
+        })
+        .collect()
+}
+
+fn block_item(block: Block) -> Item {
+    match block {
+        Block::Columns { top, columns, widths, gap } => {
+            let total: f64 = widths.iter().sum::<f64>().max(1.0);
+            let shares: Vec<String> = widths.iter().map(|w| format!("{:.2}", w * 100.0 / total)).collect();
+            let mut html = format!(
+                "<div class=\"ws-columns\" data-columns=\"TPCOL1|{}|{}|{:.2}|0|1\">",
+                columns.len(),
+                shares.join(","),
+                (gap * 25.4 / 72.0).clamp(0.0, 50.0)
+            );
+            for column in columns {
+                html.push_str(&lines_html(column));
+            }
+            html.push_str("</div>");
+            Item::Html { top, html }
+        }
+        Block::Table { top, rows, widths } => {
+            let total: f64 = widths.iter().sum::<f64>().max(1.0);
+            let mut html = String::from("<table style=\"width: 100%; border-collapse: collapse\"><colgroup>");
+            for w in &widths {
+                html.push_str(&format!("<col style=\"width: {:.2}%\">", w * 100.0 / total));
+            }
+            html.push_str("</colgroup><tbody>");
+            for row in rows {
+                html.push_str("<tr>");
+                for cell in row {
+                    html.push_str("<td style=\"border: 1px solid #000000; padding: 2px 4px; vertical-align: top\">");
+                    html.push_str(&lines_html(cell));
+                    html.push_str("</td>");
+                }
+                html.push_str("</tr>");
+            }
+            html.push_str("</tbody></table>");
+            Item::Html { top, html }
+        }
+        Block::Plain(_) => Item::Html { top: 0.0, html: String::new() },
+    }
+}
+
 fn image_html(png: &[u8], width_px: f64, height_px: f64, page_break: bool) -> String {
     let style = if page_break { " style=\"page-break-before: always\"" } else { "" };
     format!(
@@ -291,7 +352,13 @@ pub fn to_html(doc: &Document) -> Converted {
         let lines = lines_of(&chars);
         let text_left = lines.iter().map(|l| l.left).fold(pw, f64::min);
         let text_right = lines.iter().map(|l| l.right).fold(0.0, f64::max);
-        let mut items = paragraphs_of(lines, text_left, text_right);
+        let mut items = Vec::new();
+        for block in analyse(lines) {
+            match block {
+                Block::Plain(lines) => items.extend(paragraphs_of(lines, text_left, text_right)),
+                other => items.push(block_item(other)),
+            }
+        }
         // Pictures (not tiny ones, not full-page backgrounds behind text).
         for image in &images {
             let b = image.bbox;
@@ -300,7 +367,7 @@ pub fn to_html(doc: &Document) -> Converted {
             }
             let Some(decoded) = decode_image(doc, &image.object, &page.resources, [0, 0, 0, 255], false, 16 * 1024 * 1024) else { continue };
             let Ok(png) = decoded.pixmap.encode_png() else { continue };
-            let position = items.iter().position(|it| matches!(it, Item::Paragraph { .. }) && it.top() > b.y0).unwrap_or(items.len());
+            let position = items.iter().position(|it| !matches!(it, Item::Image { .. }) && it.top() > b.y0).unwrap_or(items.len());
             items.insert(position, Item::Image { top: b.y0, png, width: b.width(), height: b.height() });
         }
         for item in &items {
@@ -310,6 +377,12 @@ pub fn to_html(doc: &Document) -> Converted {
                     let w = content_px.min(width * PX_PER_POINT);
                     html.push_str(&image_html(png, w, w * height / width.max(1.0), page_break));
                 }
+                Item::Html { html: block, .. } => {
+                    if page_break {
+                        html.push_str("<hr class=\"ws-page-break\">");
+                    }
+                    html.push_str(block);
+                }
             }
             page_break = false;
         }
@@ -318,4 +391,15 @@ pub fn to_html(doc: &Document) -> Converted {
         html.push_str("<p><br></p>");
     }
     Converted { html, page_width, page_height }
+}
+
+#[cfg(test)]
+mod tests {
+    // WORDS_CONVERT_TEST=<file.pdf>: prints the HTML of the conversion (to look at by hand).
+    #[test]
+    fn convert_file() {
+        let Ok(path) = std::env::var("WORDS_CONVERT_TEST") else { return };
+        let doc = super::Document::load(std::fs::read(path).unwrap(), b"");
+        println!("HTML {}", super::to_html(&doc).html);
+    }
 }
