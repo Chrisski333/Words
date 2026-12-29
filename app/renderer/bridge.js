@@ -88,7 +88,31 @@ window.addEventListener('unhandledrejection', (e) => window.__errs.push(`unhandl
         headers: { 'x-path': encodeURIComponent(String(path)), 'x-remember': remember === false ? '0' : '1' },
       }),
 
-    exportPdf: (html, path) => invoke('pdf_export', { html: String(html), path: String(path) }),
+    exportPdf: (html, path, options) => invoke('pdf_export', { html: String(html), path: String(path), options: options || null }),
+
+    // PDF view (src-tauri/src/pdfview.rs). A document stays open in the program by its id.
+    pdfOpen: (data, password) =>
+      invoke('pdf_open', bytes(data), { headers: { 'x-password': encodeURIComponent(String(password || '')) } }),
+    pdfClose: (id) => invoke('pdf_close', { id }),
+    pdfInfo: (id) => invoke('pdf_info', { id }),
+    // A page as ImageData at a scale (pixels per point).
+    async pdfRender(id, page, scale, printing) {
+      const buffer = await invoke('pdf_render', { id, page, scale, printing: !!printing });
+      const view = new DataView(buffer);
+      const width = view.getUint32(0, true);
+      const height = view.getUint32(4, true);
+      return new ImageData(new Uint8ClampedArray(buffer, 8, width * height * 4), width, height);
+    },
+    pdfPagePng: async (id, page, scale) => new Uint8Array(await invoke('pdf_page_png', { id, page, scale })),
+    pdfPage: (id, page) => invoke('pdf_page', { id, page }),
+    pdfEdit: (id, edit) => invoke('pdf_edit', { id, edit }),
+    pdfInsertImage: (id, page, rect, data) =>
+      invoke('pdf_insert_image', bytes(data), { headers: { 'x-id': String(id), 'x-page': String(page), 'x-rect': rect.join(',') } }),
+    pdfSave: async (id, mode, version) => new Uint8Array(await invoke('pdf_save', { id, mode, version: version || null })),
+    pdfConvert: async (id, version, pdfa) => new Uint8Array(await invoke('pdf_convert', { id, version: version || '', pdfa: pdfa || '' })),
+    pdfSaved: (id) => invoke('pdf_saved', { id }),
+    pdfToHtml: (id) => invoke('pdf_to_html', { id }),
+    pdfCheck: (id, level) => invoke('pdf_check', { id, level: level || null }),
     print: (html) => invoke('print_document', { html: String(html) }),
     openExternal: (url) => invoke('open_external', { url: String(url) }),
 

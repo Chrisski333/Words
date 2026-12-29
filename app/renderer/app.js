@@ -7,7 +7,7 @@
 import { chooseLanguage, language, loadLanguage, t, plain } from './i18n.js';
 import { el, icon, dialog, message, confirm, prompt, popupMenu, runFromMenu, toast, okCancel } from './ui.js';
 import { Editor, placeCaret } from './editor.js';
-import { PageView, PAPER_SIZES, defaultHeaderFooter, defaultPage } from './pages.js';
+import { PAGE_GAP, PageView, PAPER_SIZES, defaultHeaderFooter, defaultPage } from './pages.js';
 import { Ribbon, matchesShortcut } from './ribbon.js';
 import { colorPalette, normalizeColor } from './colors.js';
 import { DEFAULT_FONT, StyleSet, isBuiltIn, quoteFamily, SINGLE_LINE } from './styles.js';
@@ -36,6 +36,7 @@ import { parseDoc } from './formats/doc-read.js';
 import { parseHtml, writeHtml } from './formats/html.js';
 import { decodeText, hasFormatting, htmlToText, parseText } from './formats/text.js';
 import { printHtml } from './print.js';
+import { PdfView } from './pdf-view.js';
 import * as tables from './tables.js';
 import * as images from './images.js';
 import { findAll, findNext, replaceRange, selectRange } from './find.js';
@@ -64,6 +65,7 @@ let grammar;
 let spelling;
 let contextExtra = []; // the entries of the context menu for the current place (tables)
 let codeView;
+let pdfView;
 const comments = new Comments();
 let styleElement;
 let fonts = COMMON_FONTS;
@@ -91,6 +93,24 @@ async function main() {
   editorRoot.spellcheck = false;
   view = new PageView(document.getElementById('scroller'), editor);
   codeView = new CodeView(document.getElementById('code-view'));
+  let pageFrame = 0;
+  pdfView = new PdfView(document.getElementById('pdf-view'), {
+    onChange: () => {
+      updateTitle();
+      updateStatus();
+      ribbon?.update();
+    },
+    onLink: (uri) => {
+      if (/^(https?:|mailto:)/i.test(uri)) ws.openExternal(uri);
+    },
+    onPage: () => {
+      cancelAnimationFrame(pageFrame);
+      pageFrame = requestAnimationFrame(() => {
+        updatePageLabel();
+        ribbon.update();
+      });
+    },
+  });
   codeView.addEventListener('change', () => {
     if (!doc.codeModified) {
       doc.codeModified = true;
@@ -116,12 +136,11 @@ async function main() {
   applyStyles();
 
   commands = buildCommands();
-  // In the code view only the commands for plain text work.
+  // In the code view only the commands for plain text work, in the PDF view only its own.
   for (const [id, c] of Object.entries(commands)) {
-    if (CODE_COMMANDS.has(id)) continue;
     const { run, enabled } = c;
-    c.run = (...args) => (doc.kind === 'code' ? undefined : run(...args));
-    c.enabled = () => doc.kind !== 'code' && (enabled ? enabled() !== false : true);
+    c.run = (...args) => (commandAllowed(id) ? run(...args) : undefined);
+    c.enabled = () => commandAllowed(id) && (enabled ? enabled() !== false : true);
   }
   buildRibbon();
   buildStatusBar();
@@ -251,19 +270,19 @@ function buildCommands() {
     save: cmd(t('Save'), 'save', () => save(false), { shortcut: 'Mod+S' }),
     saveAs: cmd(t('Save as...'), 'saveas', () => save(true), { shortcut: 'Mod+Shift+S' }),
     exportPdf: cmd(t('Export as PDF...'), 'pdf', () => exportPdf()),
-    print: cmd(t('Print...'), 'printer', () => printDocument(), { shortcut: 'Mod+P' }),
+    print: cmd(t('Print...'), 'printer', () => (doc.kind === 'pdf' ? printPdf() : printDocument()), { shortcut: 'Mod+P' }),
     settings: cmd(t('Settings...'), 'settings', () => openSettings()),
     about: cmd(t('About AUTEVICO Bureau Words'), 'about', () => about()),
     quit: cmd(t('Quit'), 'quit', () => ws.quit()),
 
-    undo: cmd(t('Undo'), 'undo', () => (doc.kind === 'code' ? codeCommand('undo') : editor.undo()),
-      { shortcut: 'Mod+Z', enabled: () => doc.kind === 'code' || editor.history.canUndo() }),
-    redo: cmd(t('Redo'), 'redo', () => (doc.kind === 'code' ? codeCommand('redo') : editor.redo()),
-      { shortcut: 'Mod+Y', enabled: () => doc.kind === 'code' || editor.history.canRedo() }),
+    undo: cmd(t('Undo'), 'undo', () => (doc.kind === 'code' ? codeCommand('undo') : doc.kind === 'pdf' ? pdfAction(() => pdfView.undo()) : editor.undo()),
+      { shortcut: 'Mod+Z', enabled: () => doc.kind === 'code' || (doc.kind === 'pdf' ? !!pdfView.info?.canUndo : editor.history.canUndo()) }),
+    redo: cmd(t('Redo'), 'redo', () => (doc.kind === 'code' ? codeCommand('redo') : doc.kind === 'pdf' ? pdfAction(() => pdfView.redo()) : editor.redo()),
+      { shortcut: 'Mod+Y', enabled: () => doc.kind === 'code' || (doc.kind === 'pdf' ? !!pdfView.info?.canRedo : editor.history.canRedo()) }),
     cut: cmd(t('Cut'), 'cut', () => (doc.kind === 'code' ? codeCommand('cut') : (editor.focus(), document.execCommand('cut'))), { shortcut: 'Mod+X' }),
-    copy: cmd(t('Copy'), 'copy', () => (doc.kind === 'code' ? codeCommand('copy') : (editor.focus(), document.execCommand('copy'))), { shortcut: 'Mod+C' }),
+    copy: cmd(t('Copy'), 'copy', () => (doc.kind === 'code' ? codeCommand('copy') : doc.kind === 'pdf' ? pdfView.copy() : (editor.focus(), document.execCommand('copy'))), { shortcut: 'Mod+C' }),
     paste: cmd(t('Paste'), 'paste', () => pasteFromClipboard(), { shortcut: 'Mod+V' }),
-    selectAll: cmd(t('Select all'), 'selectall', () => (doc.kind === 'code' ? codeCommand('selectAll')
+    selectAll: cmd(t('Select all'), 'selectall', () => (doc.kind === 'code' ? codeCommand('selectAll') : doc.kind === 'pdf' ? pdfView.selectAll()
       : (editor.focus(), document.execCommand('selectAll'))), { shortcut: 'Mod+A' }),
 
     bold: cmd(t('Bold'), 'bold', edit('bold'), { checked: state('bold'), shortcut: 'Mod+B' }),
@@ -298,6 +317,32 @@ function buildCommands() {
     zoomOut: cmd(t('Zoom out'), 'zoomout', () => stepZoom(-1), { shortcut: 'Mod+Minus' }),
     zoomReset: cmd(t('100 %'), 'zoom', () => setZoom(1)),
     fitWidth: cmd(t('Page width'), 'fitwidth', () => fitWidth()),
+
+    // PDF view
+    pdfSelect: cmd(t('Select'), 'pointer', () => pdfView.setTool('select'), { checked: () => pdfView.tool === 'select', tip: t('Select text and follow links') }),
+    pdfEditText: cmd(t('Edit text'), 'textedit', () => pdfView.setTool('editText'), { checked: () => pdfView.tool === 'editText', tip: t('Click on a line of text to change it') }),
+    pdfAddText: cmd(t('Add text'), 'textadd', () => pdfView.setTool('addText'), { checked: () => pdfView.tool === 'addText', tip: t('Click on the page where the text should start') }),
+    pdfDeleteText: cmd(t('Delete text'), 'textdelete', () => pdfAction(() => pdfView.deleteSelection()), { enabled: () => !!pdfView.selectedText() }),
+    pdfHighlight: cmd(t('Highlight'), 'highlight', () => pdfMarkup('highlight'), { checked: () => pdfView.tool === 'highlight' }),
+    pdfUnderline: cmd(t('Underline'), 'underline', () => pdfMarkup('underline'), { checked: () => pdfView.tool === 'underline' }),
+    pdfStrike: cmd(t('Strikethrough'), 'strike', () => pdfMarkup('strikeout'), { checked: () => pdfView.tool === 'strikeout' }),
+    pdfNote: cmd(t('Note'), 'note', () => pdfView.setTool('note'), { checked: () => pdfView.tool === 'note', tip: t('Click on the page where the note should be') }),
+    pdfEraser: cmd(t('Remove annotation'), 'eraser', () => pdfView.setTool('eraser'), { checked: () => pdfView.tool === 'eraser', tip: t('Click on a highlight, note or other annotation to remove it') }),
+    pdfImageTool: cmd(t('Move pictures'), 'imagemove', () => pdfView.setTool('image'), { checked: () => pdfView.tool === 'image', tip: t('Drag a picture to move it, its corner to scale it') }),
+    pdfInsertImage: cmd(t('Insert image...'), 'image', () => pdfInsertImage()),
+    pdfDeleteImage: cmd(t('Remove picture'), 'imagedelete', () => pdfAction(() => pdfView.removeImage()), { enabled: () => !!pdfView.imageSelection }),
+    pdfRotateLeft: cmd(t('Rotate left'), 'rotateleft', () => pdfAction(() => pdfView.rotate(-90))),
+    pdfRotateRight: cmd(t('Rotate right'), 'rotateright', () => pdfAction(() => pdfView.rotate(90))),
+    pdfInsertPage: cmd(t('Insert page'), 'pageinsert', () => pdfAction(() => pdfView.insertPage())),
+    pdfDeletePage: cmd(t('Delete page'), 'pagedelete', () => pdfDeletePage(), { enabled: () => (pdfView.info?.pages.length || 0) > 1 }),
+    pdfPageUp: cmd(t('Move page up'), 'pageup', () => pdfAction(() => pdfView.movePage(-1)), { enabled: () => pdfView.currentPage() > 0 }),
+    pdfPageDown: cmd(t('Move page down'), 'pagedown', () => pdfAction(() => pdfView.movePage(1)),
+      { enabled: () => pdfView.currentPage() < (pdfView.info?.pages.length || 0) - 1 }),
+    pdfForm: cmd(t('Fill in form'), 'form', () => pdfView.setFormMode(!pdfView.formMode), { checked: () => pdfView.formMode, enabled: () => !!pdfView.info?.hasForm }),
+    pdfProperties: cmd(t('Properties...'), 'properties', () => pdfAction(() => pdfView.properties())),
+    pdfOutline: cmd(t('Bookmarks'), 'outline', () => togglePdfOutline(), { checked: () => !document.getElementById('outline-pane').hidden }),
+    pdfToText: cmd(t('Edit as text'), 'totext', () => pdfToText(), { tip: t('Converts the PDF file into a text document') }),
+    pdfCheck: cmd(t('PDF/A check'), 'pdfacheck', () => pdfCheck(), { tip: t('Checks whether the file meets the PDF/A requirements') }),
     find: cmd(t('Find'), 'find', () => showFind(false), { shortcut: 'Mod+F' }),
     replace: cmd(t('Replace'), 'find', () => showFind(true), { shortcut: 'Mod+H' }),
 
@@ -528,6 +573,14 @@ function buildRibbon() {
   ribbon.addTab('view', t('View'), [
     { label: t('Views'), items: ['viewRead', 'viewPrint', 'viewWeb', 'viewOutline'] },
     { label: t('Zoom'), items: ['zoomReset', { small: ['zoomIn', 'zoomOut', 'fitWidth'] }] },
+  ]);
+
+  ribbon.addTab('pdf', 'PDF', [
+    { label: t('Tools'), items: ['pdfSelect', { small: ['pdfEditText', 'pdfAddText', 'pdfDeleteText'] }] },
+    { label: t('Annotations'), items: ['pdfHighlight', { small: ['pdfUnderline', 'pdfStrike', 'pdfNote'] }, 'pdfEraser'] },
+    { label: t('Pictures'), items: ['pdfInsertImage', { small: ['pdfImageTool', 'pdfDeleteImage'] }] },
+    { label: t('Pages'), items: [{ small: ['pdfRotateLeft', 'pdfRotateRight', 'pdfInsertPage'] }, { small: ['pdfDeletePage', 'pdfPageUp', 'pdfPageDown'] }] },
+    { label: t('Document'), items: ['pdfForm', 'pdfOutline', 'pdfProperties', 'pdfCheck', 'pdfToText'] },
   ]);
 
   ribbon.addTab('table', t('Table'), [
@@ -1072,6 +1125,12 @@ let statusTimer = 0;
 function updateStatus() {
   clearTimeout(statusTimer);
   statusTimer = setTimeout(() => {
+    if (doc.kind === 'pdf') {
+      const i = pdfView.info;
+      wordsLabel.textContent = i ? [`PDF ${i.version}`, i.pdfa ? `PDF/A-${i.pdfa}` : '', i.encrypted ? t('Encrypted') : ''].filter(Boolean).join('   ') : '';
+      updatePageLabel();
+      return;
+    }
     if (doc.kind === 'code') {
       const text = codeView.value;
       wordsLabel.textContent = [t('Lines: %1', codeView.lineCount.toLocaleString(language())),
@@ -1086,6 +1145,10 @@ function updateStatus() {
 }
 
 function updatePageLabel() {
+  if (doc.kind === 'pdf') {
+    pageLabel.textContent = pdfView.info ? t('Page %1 of %2', pdfView.currentPage() + 1, pdfView.info.pages.length) : '';
+    return;
+  }
   if (doc.kind === 'code') {
     const c = codeView.cursor();
     pageLabel.textContent = t('Line %1, column %2', c.line, c.column);
@@ -1103,12 +1166,22 @@ export function countWords(text) {
 
 // Formatted text or source code (code view): the code view has only the View tab.
 function setKind(kind) {
+  if (doc.kind === 'pdf' && kind !== 'pdf') pdfView.close();
   doc.kind = kind;
   const code = kind === 'code';
+  const pdf = kind === 'pdf';
   document.body.dataset.kind = kind;
-  document.getElementById('scroller').hidden = code;
+  document.getElementById('scroller').hidden = code || pdf;
   document.getElementById('code-view').hidden = !code;
-  if (code) {
+  document.getElementById('pdf-view').hidden = !pdf;
+  if (pdf) {
+    document.getElementById('outline-pane').hidden = true;
+    commentsPane.show(false);
+    grammar.clear();
+    spelling.clear();
+    hideFind();
+    ribbon.select('pdf');
+  } else if (code) {
     document.getElementById('outline-pane').hidden = true;
     commentsPane.show(false);
     grammar.clear();
@@ -1117,7 +1190,7 @@ function setKind(kind) {
     ribbon.select('view');
   } else {
     document.getElementById('outline-pane').hidden = view.mode !== 'outline';
-    if (ribbon.current === 'view') ribbon.select('home');
+    if (ribbon.current === 'view' || ribbon.current === 'pdf') ribbon.select('home');
   }
   ribbon.update();
 }
@@ -1125,6 +1198,15 @@ function setKind(kind) {
 // Commands that work in the code view (the others format text).
 const CODE_COMMANDS = new Set(['newDoc', 'open', 'save', 'saveAs', 'settings', 'about', 'quit', 'undo', 'redo', 'cut', 'copy',
   'paste', 'selectAll', 'zoomIn', 'zoomOut', 'zoomReset', 'find', 'replace']);
+// Commands of the PDF view besides its own (pdf…).
+const PDF_COMMANDS = new Set(['newDoc', 'open', 'save', 'saveAs', 'print', 'settings', 'about', 'quit', 'undo', 'redo', 'copy',
+  'selectAll', 'zoomIn', 'zoomOut', 'zoomReset', 'fitWidth', 'find']);
+
+function commandAllowed(id) {
+  if (doc.kind === 'code') return CODE_COMMANDS.has(id);
+  if (doc.kind === 'pdf') return PDF_COMMANDS.has(id) || id.startsWith('pdf');
+  return !id.startsWith('pdf');
+}
 
 function setView(mode) {
   view.setMode(mode);
@@ -1140,7 +1222,8 @@ function setView(mode) {
 function setZoom(zoom) {
   const z = Math.min(5, Math.max(0.1, zoom));
   document.getElementById('code-view').style.setProperty('--code-zoom', String(z));
-  view.setZoom(z);
+  if (doc.kind === 'pdf') pdfView.setZoom(z);
+  else view.setZoom(z);
   zoomSlider.value = String(Math.round(z * 100));
   zoomLabel.textContent = `${Math.round(z * 100)} %`;
   clearTimeout(setZoom.timer);
@@ -1148,12 +1231,17 @@ function setZoom(zoom) {
 }
 
 function stepZoom(direction) {
-  const z = view.zoom;
+  const z = doc.kind === 'pdf' ? pdfView.zoom : view.zoom;
   const next = direction > 0 ? ZOOM_STEPS.find((s) => s > z + 0.001) : [...ZOOM_STEPS].reverse().find((s) => s < z - 0.001);
   if (next) setZoom(next);
 }
 
 function fitWidth() {
+  if (doc.kind === 'pdf') {
+    pdfView.fitWidth();
+    setZoom(pdfView.zoom);
+    return;
+  }
   const g = view.geometry();
   setZoom((view.scroller.clientWidth - 48) / g.W);
 }
@@ -1243,7 +1331,7 @@ function connectEvents() {
     const inCode = doc.kind === 'code';
     for (const [id, c] of Object.entries(commands)) {
       if (c.shortcut && matchesShortcut(e, c.shortcut)) {
-        if (inCode && !CODE_COMMANDS.has(id)) return;
+        if (!commandAllowed(id)) return;
         // the text box of the code view handles undo, redo and the clipboard itself
         if (inCode && ['Mod+Z', 'Mod+Y', 'Mod+C', 'Mod+X', 'Mod+V', 'Mod+A'].includes(c.shortcut) &&
           document.activeElement === codeView.input) return;
@@ -2163,7 +2251,14 @@ function buildFindBar() {
 
 function showFind(replace) {
   findBar.hidden = false;
-  findBar.classList.toggle('with-replace', replace);
+  findBar.classList.toggle('with-replace', replace && doc.kind !== 'pdf');
+  if (doc.kind === 'pdf') {
+    const selected = pdfView.selectedText();
+    if (selected && selected.length < 200 && !selected.includes('\n')) findInput.value = selected;
+    findInput.focus();
+    findInput.select();
+    return;
+  }
   const r = editor.range();
   if (doc.kind === 'code') {
     const ta = codeView.input;
@@ -2178,6 +2273,7 @@ function hideFind() {
   if (!findBar || findBar.hidden) return;
   findBar.hidden = true;
   if (doc.kind === 'code') codeView.focus();
+  else if (doc.kind === 'pdf') pdfView.container.focus({ preventScroll: true });
   else editor.focus();
 }
 
@@ -2234,6 +2330,12 @@ function codeReplace(all) {
 
 function doFind(backward) {
   if (doc.kind === 'code') return codeFind(backward);
+  if (doc.kind === 'pdf') {
+    pdfView.find(findInput.value, backward, matchCase.checked).then((found) => {
+      findStatus.textContent = found ? '' : t('Not found');
+    });
+    return null;
+  }
   const range = findNext(editor.root, findInput.value, { caseSensitive: matchCase.checked }, backward);
   if (!range) {
     findStatus.textContent = t('Not found');
@@ -2388,6 +2490,7 @@ async function newDocumentAsk() {
 
 function isModified() {
   if (doc.kind === 'code') return !!doc.codeModified;
+  if (doc.kind === 'pdf') return pdfView.modified;
   return editor.history.isModified() || doc.settingsModified;
 }
 
@@ -2431,13 +2534,14 @@ function documentState() {
 
 const OPEN_FILTERS = () => [
   { name: plain(t('Supported documents (*.txtp *.txt %1)', '')).replace(/\s*\(.*\)$/, ''),
-    extensions: [...new Set(['wsd', 'txtp', 'docx', 'doc', 'odt', 'rtf', 'epub', 'html', 'htm', 'txt', ...TEXT_EXTENSIONS, ...CODE_EXTENSIONS])] },
+    extensions: [...new Set(['wsd', 'txtp', 'docx', 'doc', 'odt', 'rtf', 'epub', 'pdf', 'html', 'htm', 'txt', ...TEXT_EXTENSIONS, ...CODE_EXTENSIONS])] },
   { name: `${t('Words document')} (.wsd)`, extensions: ['wsd'] },
   { name: 'TextPAD (.txtp)', extensions: ['txtp'] },
   { name: t('Word document (.docx)'), extensions: ['docx'] },
   { name: t('Word 97-2003 document (.doc)'), extensions: ['doc'] },
   { name: t('OpenDocument Text (.odt)'), extensions: ['odt'] },
   { name: t('Rich Text Format (.rtf)'), extensions: ['rtf'] },
+  { name: plain(t('PDF document (*.pdf)')).replace(/\s*\(.*\)$/, '') + ' (.pdf)', extensions: ['pdf'] },
   { name: t('E-book (.epub)'), extensions: ['epub'] },
   { name: 'HTML', extensions: ['html', 'htm'] },
   { name: plain(t('Plain text')), extensions: ['txt'] },
@@ -2506,7 +2610,8 @@ async function loadFile(file) {
       else parsed = parseDoc(bytes);
       format = 'doc';
     } else if (ext === 'pdf') {
-      throw new FormatError(t('This file format is not supported yet: %1', `.${ext}`));
+      await openPdf(file);
+      return;
     } else if (CODE_EXTENSIONS.includes(ext)) {
       const { text, ok } = decodeText(bytes);
       if (!ok && !await confirm(t('Open document'), t('The file is not valid UTF-8 text and cannot be edited safely.'))) return;
@@ -2618,6 +2723,7 @@ const SAVE_FORMATS = () => [
 // Saves the document. Returns true when it was saved.
 async function save(askForPath) {
   if (doc.kind === 'code') return saveCode(askForPath);
+  if (doc.kind === 'pdf') return savePdf(askForPath);
   let path = doc.path;
   let format = doc.format;
   if (askForPath || !path || !['wsd', 'txtp', 'docx', 'odt', 'rtf', 'epub', 'html', 'txt'].includes(format)) {
@@ -2704,21 +2810,332 @@ function notAvailable(err) {
   return String(err?.message || err).includes('NOT_AVAILABLE');
 }
 
+// The positions of headings, links and blocks on the printed pages (points from the top left
+// corner of a page), for bookmarks, links and the tags of PDF/A level a.
+function printStructure() {
+  const g = view.geometry();
+  const step = g.H + PAGE_GAP;
+  const base = editor.root.getBoundingClientRect();
+  const zoom = view.zoom;
+  const place = (r) => {
+    const y = (r.top - base.top) / zoom + g.mt;
+    const page = Math.max(0, Math.min(view.pageCount - 1, Math.floor(y / step)));
+    const x = (r.left - base.left) / zoom + g.ml;
+    const top = y - page * step;
+    return { page, rect: [x * 0.75, top * 0.75, (x + r.width / zoom) * 0.75, (top + r.height / zoom) * 0.75] };
+  };
+  const outline = [...editor.root.querySelectorAll('h1, h2, h3, h4, h5, h6')].filter((h) => h.textContent.trim()).map((h) => {
+    const { page, rect } = place(h.getBoundingClientRect());
+    return { title: h.textContent.trim().replace(/\s+/g, ' '), level: Number(h.nodeName[1]), page, top: rect[1] };
+  });
+  const links = [];
+  for (const a of editor.root.querySelectorAll('a[href]')) {
+    const href = a.getAttribute('href');
+    let target = null;
+    if (href.startsWith('#')) {
+      const node = document.getElementById(decodeURIComponent(href.slice(1)));
+      if (!node || !editor.root.contains(node)) continue;
+      target = place(node.getBoundingClientRect());
+    } else if (!/^(https?:|mailto:)/i.test(href)) continue;
+    for (const r of a.getClientRects()) {
+      if (r.width < 1 || r.height < 1) continue;
+      const { page, rect } = place(r);
+      links.push({ page, rect, uri: target ? '' : href, targetPage: target ? target.page : -1, targetTop: target ? target.rect[1] : 0 });
+    }
+  }
+  const TAGS = { P: 'P', LI: 'P', TD: 'P', TH: 'P', PRE: 'Code', BLOCKQUOTE: 'BlockQuote', CAPTION: 'Caption', FIGCAPTION: 'Caption', IMG: 'Figure' };
+  const selector = 'p, h1, h2, h3, h4, h5, h6, li, td, th, pre, blockquote, caption, figcaption, img';
+  const blocks = [];
+  for (const node of editor.root.querySelectorAll(selector)) {
+    if (node.nodeName !== 'IMG' && node.querySelector(selector.replace(', img', ''))) continue;  // only the innermost blocks
+    const tag = /^H[1-6]$/.test(node.nodeName) ? node.nodeName : TAGS[node.nodeName] || 'P';
+    let rects;
+    if (node.nodeName === 'IMG') rects = [node.getBoundingClientRect()];
+    else {
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      rects = [...range.getClientRects()];
+    }
+    // one block per page (a paragraph can continue on the next page)
+    const byPage = new Map();
+    for (const r of rects) {
+      if (r.width < 0.5 || r.height < 0.5) continue;
+      const { page, rect } = place(r);
+      const b = byPage.get(page);
+      byPage.set(page, b ? [Math.min(b[0], rect[0]), Math.min(b[1], rect[1]), Math.max(b[2], rect[2]), Math.max(b[3], rect[3])] : rect);
+    }
+    for (const [page, rect] of byPage) blocks.push({ page, rect, tag, alt: node.nodeName === 'IMG' ? node.getAttribute('alt') || '' : '' });
+  }
+  return { outline, links, blocks };
+}
+
+let lastPdfExport = { version: '', pdfa: '' };
+
+const PDFA_LEVELS = ['1a', '1b', '2a', '2b', '2u', '3a', '3b', '3u', '4', '4e', '4f'];
+
+// Choice of the PDF version and the PDF/A level. current: the version of an opened file.
+async function pdfVersionDialog(title, choice, current) {
+  const version = el('select', null,
+    el('option', { value: '' }, current ? t('Keep (%1)', current) : t('Standard')),
+    ['1.4', '1.5', '1.6', '1.7', '2.0'].map((v) => el('option', { value: v, selected: v === choice.version }, `PDF ${v}`)));
+  const pdfa = el('select', null,
+    el('option', { value: '' }, t('None')),
+    PDFA_LEVELS.map((v) => el('option', { value: v, selected: v === choice.pdfa }, `PDF/A-${v}`)));
+  const note = el('p', { class: 'dialog-note' });
+  const sync = () => {
+    version.disabled = !!pdfa.value;
+    note.textContent = pdfa.value
+      ? t('PDF/A files are meant for long-term archiving: fonts are embedded, colours are defined and encryption is not allowed.')
+      : '';
+  };
+  pdfa.addEventListener('change', sync);
+  sync();
+  const ok = await dialog(title, el('div', { class: 'pdf-form' },
+    el('label', { class: 'field' }, el('span', null, t('PDF version')), version),
+    el('label', { class: 'field' }, el('span', null, 'PDF/A'), pdfa), note), okCancel());
+  if (!ok) return null;
+  return { version: pdfa.value ? '' : version.value, pdfa: pdfa.value };
+}
+
 async function exportPdf() {
   if (info.platform === 'android') {
     message(t('Export as PDF'), t('This function is not available on this system yet.'));
     return;
   }
+  const choice = await pdfVersionDialog(t('Export as PDF'), lastPdfExport, '');
+  if (!choice) return;
+  lastPdfExport = choice;
   const base = doc.path ? doc.path.replace(/\.[^.\\/]+$/, '') : doc.name.replace(/\.[^.]+$/, '');
   const path = await ws.saveDialog(`${base}.pdf`, [{ name: plain(t('PDF document (*.pdf)')).replace(/\s*\(.*\)$/, ''), extensions: ['pdf'] }]);
   if (!path) return;
   try {
-    await ws.exportPdf(printDocumentHtml(), path);
+    const mode = view.mode;
+    if (!view.printLayout) view.setMode('print');
+    const html = printDocumentHtml();
+    const structure = printStructure();
+    if (mode !== view.mode) view.setMode(mode);
+    const state = documentState();
+    const lang = (settings.spellLanguages || [])[0] || language();
+    const options = {
+      version: choice.version, pdfa: choice.pdfa, title: doc.name.replace(/\.[^.]+$/, ''), author: '', subject: '', keywords: '',
+      lang, ...structure, sourceName: '', source: '',
+    };
+    if (/^3|^4f/.test(choice.pdfa)) {
+      options.sourceName = `${basename(base)}.wsd`;
+      options.source = await writeTxtp(state, 'wordspace', info.version);
+    }
+    await ws.exportPdf(html, path, options);
     toast(t('PDF exported'));
   } catch (err) {
     if (notAvailable(err)) message(t('Export as PDF'), t('This function is not available on this system yet.'));
     else message(t('Export as PDF'), `${t('The PDF file could not be written.')}\n${String(err?.message || err)}`);
   }
+}
+
+// ---------------------------------------------------------------------------
+// PDF files
+// ---------------------------------------------------------------------------
+
+async function openPdf(file) {
+  if (!await pdfView.open(file)) return;
+  setKind('pdf');
+  doc.path = file.path;
+  doc.name = file.name;
+  doc.format = 'pdf';
+  doc.extras = [];
+  comments.clear();
+  setZoom(view.zoom);
+  if (pdfView.outline.length && !info.mobile) showPdfOutline(true);
+  if (pdfView.info.repaired) toast(t('The file was damaged and has been repaired.'));
+  updateTitle();
+  updateStatus();
+  ribbon.update();
+  pdfView.container.focus({ preventScroll: true });
+}
+
+function pdfAction(fn) {
+  return Promise.resolve()
+    .then(fn)
+    .catch((err) => message('PDF', String(err?.message || err)))
+    .finally(() => {
+      ribbon.update();
+      updateTitle();
+      updateStatus();
+    });
+}
+
+function pdfMarkup(kind) {
+  if (pdfView.selectedText()) return pdfAction(() => pdfView.markup(kind));
+  pdfView.setTool(pdfView.tool === kind ? 'select' : kind);
+  return null;
+}
+
+async function pdfInsertImage() {
+  const file = await ws.pickFile([{ name: t('Pictures'), extensions: ['png', 'jpg', 'jpeg'] }]);
+  if (file) await pdfAction(() => pdfView.insertImage(file));
+}
+
+async function pdfDeletePage() {
+  const page = pdfView.currentPage();
+  if (await confirm(t('Delete page'), t('Delete page %1?', page + 1))) await pdfAction(() => pdfView.deletePage());
+}
+
+function showPdfOutline(show) {
+  const pane = document.getElementById('outline-pane');
+  pane.hidden = !show;
+  if (!show) return;
+  pane.replaceChildren(el('div', { class: 'pane-title' }, t('Bookmarks')));
+  const items = pdfView.outline;
+  if (!items.length) {
+    pane.append(el('div', { class: 'pane-empty' }, t('The document has no bookmarks.')));
+    return;
+  }
+  const add = (list, level, parent) => {
+    for (const item of list) {
+      const children = el('div', { class: 'pdf-outline-children', hidden: !item.open && level > 0 });
+      const toggle = item.children.length
+        ? el('button', { type: 'button', class: 'pdf-outline-toggle', onclick: () => {
+          children.hidden = !children.hidden;
+          toggle.textContent = children.hidden ? '▸' : '▾';
+        } }, children.hidden ? '▸' : '▾')
+        : el('span', { class: 'pdf-outline-toggle' });
+      parent.append(el('div', { class: 'pdf-outline-item', style: `padding-left:${level * 12}px` }, toggle,
+        el('button', { type: 'button', class: 'outline-item', title: item.title, onclick: () => {
+          if (item.page >= 0) pdfView.scrollTo(item.page, item.top);
+          else if (/^(https?:|mailto:)/i.test(item.uri)) ws.openExternal(item.uri);
+        } }, item.title || '–')), children);
+      add(item.children, level + 1, children);
+    }
+  };
+  add(items, 0, pane);
+}
+
+function togglePdfOutline() {
+  showPdfOutline(document.getElementById('outline-pane').hidden);
+  ribbon.update();
+}
+
+async function savePdf(askForPath) {
+  let path = doc.path;
+  let choice = { version: '', pdfa: '' };
+  if (askForPath || !path) {
+    choice = await pdfVersionDialog(t('Save as'), { version: '', pdfa: '' }, pdfView.info.version);
+    if (!choice) return false;
+    path = await ws.saveDialog(path || doc.name, [{ name: plain(t('PDF document (*.pdf)')).replace(/\s*\(.*\)$/, ''), extensions: ['pdf'] }]);
+    if (!path) return false;
+    if (choice.pdfa && pdfView.info.encrypted &&
+      !await confirm('PDF/A', t('PDF/A does not allow encryption. The file will be saved without its password protection.'))) return false;
+  }
+  try {
+    const data = choice.pdfa || choice.version
+      ? await ws.pdfConvert(pdfView.id, choice.version, choice.pdfa)
+      : await ws.pdfSave(pdfView.id, 'incremental', null);
+    await ws.writeFile(path, data);
+    pdfView.setInfo(await ws.pdfSaved(pdfView.id), true);
+  } catch (err) {
+    message(t('Save failed'), t('Could not save "%1":\n%2', basename(path), String(err?.message || err)));
+    return false;
+  }
+  doc.path = path;
+  doc.name = basename(path);
+  updateTitle();
+  updateStatus();
+  toast(t('Document saved'));
+  return true;
+}
+
+async function printPdf() {
+  let result;
+  try {
+    toast(t('Preparing the pages…'));
+    result = await ws.print(await pdfView.printHtml());
+  } catch (err) {
+    if (notAvailable(err)) message(t('Print'), t('This function is not available on this system yet.'));
+    else message(t('Print'), t('The document could not be printed.'));
+    return;
+  }
+  if (result?.success) toast(t('Document sent to the printer'));
+  else if (result && result.reason && !/cancel/i.test(result.reason)) message(t('Print'), t('The document could not be printed.'));
+}
+
+// "Edit as text": the PDF file becomes a new text document.
+async function pdfToText() {
+  if (!await maySaveFirst()) return;
+  let converted;
+  try {
+    converted = await ws.pdfToHtml(pdfView.id);
+  } catch (err) {
+    message(t('Edit as text'), String(err?.message || err));
+    return;
+  }
+  const name = doc.name.replace(/\.pdf$/i, '');
+  newDocument();
+  const w = Math.round(converted.pageWidth * 10) / 10;
+  const h = Math.round(converted.pageHeight * 10) / 10;
+  const size = Object.entries(PAPER_SIZES).find(([, [a, b]]) => (Math.abs(a - w) < 2 && Math.abs(b - h) < 2) || (Math.abs(a - h) < 2 && Math.abs(b - w) < 2));
+  view.page = { ...defaultPage(), size: size ? size[0] : 'Custom', width: w, height: h, orientation: w > h ? 'landscape' : 'portrait' };
+  editor.setHtml(converted.html || '<p><br></p>');
+  view.layoutNow();
+  editor.history.markSaved();
+  doc.name = name;
+  doc.settingsModified = true;
+  updateTitle();
+  updateStatus();
+  syncRibbon();
+}
+
+const PDFA_PROBLEMS = () => ({
+  'not-pdfa': t('The file does not claim to be a PDF/A file.'),
+  'no-identification': t('The PDF/A identification in the metadata (XMP) is missing.'),
+  'other-level': t('The file claims another PDF/A level: %1.'),
+  version: t('The PDF version %1 is not allowed for this level.'),
+  encrypted: t('The file is encrypted.'),
+  'no-id': t('The file identifier is missing.'),
+  'no-output-intent': t('The output intent (colour profile) is missing.'),
+  'need-appearances': t('Form fields have no fixed appearance (NeedAppearances).'),
+  xfa: t('The file contains an XFA form.'),
+  'optional-content': t('The file contains layers (optional content), not allowed in PDF/A-1.'),
+  action: t('Forbidden action: %1.'),
+  'embedded-files': t('Embedded files are only allowed from PDF/A-3 on.'),
+  'not-marked': t('The file is not marked as tagged.'),
+  'no-structure': t('The structure tree (tags) is missing.'),
+  'no-language': t('The language of the document is not set.'),
+  lzw: t('LZW compression is not allowed.'),
+  jpx: t('JPEG 2000 pictures are not allowed in PDF/A-1.'),
+  'external-stream': t('The file refers to external data.'),
+  transparency: t('Transparency is not allowed in PDF/A-1 (%1).'),
+  'font-not-embedded': t('Font not embedded: %1.'),
+  'no-unicode': t('The text of the font %1 cannot be mapped to Unicode.'),
+  'annotation-type': t('Annotation type not allowed: %1.'),
+  'annotation-flags': t('Annotation is not printed or is hidden: %1.'),
+  'annotation-appearance': t('Annotation without appearance: %1.'),
+});
+
+async function pdfCheck() {
+  const level = el('select', null, PDFA_LEVELS.map((v) => el('option', { value: v, selected: v === (pdfView.info.pdfa || '2B').toLowerCase() }, `PDF/A-${v}`)));
+  const ok = await dialog(t('PDF/A check'), el('label', { class: 'field' }, el('span', null, t('Check against')), level), okCancel());
+  if (!ok) return;
+  let problems;
+  try {
+    problems = await ws.pdfCheck(pdfView.id, level.value);
+  } catch (err) {
+    message(t('PDF/A check'), String(err?.message || err));
+    return;
+  }
+  const texts = PDFA_PROBLEMS();
+  const list = problems.map((p) => {
+    const [code, ...rest] = p.split('|');
+    const detail = rest.join('|');
+    return (texts[code] || code).replace('%1', detail || '–');
+  });
+  const body = list.length
+    ? el('div', null, el('p', { class: 'message' }, t('The file does not meet the requirements of PDF/A-%1:', level.value)),
+      el('ul', { class: 'pdf-problems' }, list.map((x) => el('li', null, x))))
+    : el('p', { class: 'message' }, t('No problems were found for PDF/A-%1.', level.value));
+  const answer = await dialog(t('PDF/A check'), body, list.length
+    ? [{ label: t('Close'), value: null }, { label: t('Save as PDF/A...'), value: 'convert', primary: true }]
+    : [{ label: t('OK'), value: null, primary: true }]);
+  if (answer === 'convert') savePdf(true);
 }
 
 async function printDocument() {

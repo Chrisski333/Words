@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-pdf-page"
+description = "Enables the pdf_page command without any pre-configured scope."
+commands.allow = ["pdf_page"]
+
+[[permission]]
+identifier = "deny-pdf-page"
+description = "Denies the pdf_page command without any pre-configured scope."
+commands.deny = ["pdf_page"]

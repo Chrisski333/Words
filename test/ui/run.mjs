@@ -41,6 +41,7 @@ async function session(args) {
           const e = await req('POST', `/session/${id}/element`, { using: 'css selector', value: css });
           return req('POST', `/session/${id}/element/${Object.values(e)[0]}/value`, { text });
         },
+        shot: () => req('GET', `/session/${id}/screenshot`),
         end: () => req('DELETE', `/session/${id}`).catch(() => {}),
       };
       await s.run("while (document.getElementById('app').hidden) await new Promise((r) => setTimeout(r, 100));");
@@ -68,6 +69,29 @@ fs.mkdirSync(files);
 fs.writeFileSync(path.join(files, 'a.txt'), 'Hello world\n');
 fs.writeFileSync(path.join(files, 'out.pdf'), 'x');
 const paragraphs = Array.from({ length: 60 }, (_, i) => `<p>Absatz ${i + 1}: Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut labore et dolore magna aliqua.</p>`).join('');
+// A small PDF file: text, a link and a text field.
+{
+  const content = 'BT /F1 24 Tf 40 700 Td (Hello PDF world) Tj ET';
+  const objects = [
+    '<</Type/Catalog/Pages 2 0 R/AcroForm<</Fields[6 0 R]>>>>',
+    '<</Type/Pages/Kids[3 0 R]/Count 1>>',
+    '<</Type/Page/Parent 2 0 R/MediaBox[0 0 595 842]/Contents 4 0 R/Resources<</Font<</F1 5 0 R>>>>/Annots[7 0 R 6 0 R]>>',
+    `<</Length ${content.length}>>stream\n${content}\nendstream`,
+    '<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding/WinAnsiEncoding>>',
+    '<</Type/Annot/Subtype/Widget/FT/Tx/T(name)/V(Anna)/Rect[40 600 240 624]/P 3 0 R/F 4/DA(/Helv 12 Tf 0 g)>>',
+    '<</Type/Annot/Subtype/Link/Rect[40 690 200 730]/A<</S/URI/URI(https://example.org)>>/F 4>>',
+  ];
+  let pdf = '%PDF-1.7\n';
+  const offsets = [];
+  objects.forEach((o, i) => {
+    offsets.push(pdf.length);
+    pdf += `${i + 1} 0 obj\n${o}\nendobj\n`;
+  });
+  const xref = pdf.length;
+  pdf += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n${offsets.map((o) => `${String(o).padStart(10, '0')} 00000 n \n`).join('')}`;
+  pdf += `trailer\n<</Size ${objects.length + 1}/Root 1 0 R>>\nstartxref\n${xref}\n%%EOF\n`;
+  fs.writeFileSync(path.join(files, 'test.pdf'), pdf, 'latin1');
+}
 fs.writeFileSync(path.join(files, 'cols.html'), `<!DOCTYPE html><html><body><p>Before</p><div class="ws-columns" data-columns="TPCOL1|2|50.00,50.00|12.50|1|1">${paragraphs}</div><p>After</p></body></html>`);
 
 try {
@@ -107,6 +131,14 @@ try {
     assert.ok(pdf.startsWith('%PDF-'));
     const pages = (pdf.match(/\/Type\s*\/Page(?!s)/g) || []).length;
     assert.equal(pages, 3);
+    // PDF/A-2a with bookmarks and tags
+    const options = { version: '', pdfa: '2a', title: 'Probe', lang: 'en-US',
+      outline: [{ title: 'Chapter', level: 1, page: 1, top: 20 }],
+      blocks: [{ page: 0, rect: [0, 0, 595, 100], tag: 'H1', alt: '' }], links: [] };
+    assert.equal(await s.run(`return await ws.exportPdf(${JSON.stringify(html)}, ${JSON.stringify(target)}, ${JSON.stringify(options)})`), true);
+    const info = await s.run(`const f = await ws.readFile(${JSON.stringify(target)}); const r = await ws.pdfOpen(f.data); await ws.pdfClose(r.info.id);
+      return [r.info.pdfa, r.info.version, r.info.title, r.info.outline.map((o) => o.title + ':' + o.page)]`);
+    assert.deepEqual(info, ['2A', '1.7', 'Probe', ['Chapter:1']]);
   });
   await test('spelling marks and context menu', async () => {
     await s.exec("const e = document.getElementById('editor'); e.focus(); const r = document.createRange(); r.selectNodeContents(e); r.collapse(false); getSelection().removeAllRanges(); getSelection().addRange(r);");
@@ -127,6 +159,66 @@ try {
     assert.match(await s.exec("return document.getElementById('editor').innerText"), /a test and/);
   });
   await test('no script errors', async () => {
+    assert.deepEqual(await s.exec('return window.__errs || []'), []);
+  });
+  await s.end();
+
+  s = await session([path.join(files, 'test.pdf')]);
+  await test('PDF view: pages, text, links, fields', async () => {
+    await wait(2000);
+    assert.equal(await s.exec('return document.body.dataset.kind'), 'pdf');
+    assert.match(await s.exec('return document.title'), /^test\.pdf – Words/);
+    const canvas = await s.exec("const c = document.querySelector('#pdf-view .pdf-canvas'); return [c.width, c.height]");
+    assert.ok(canvas[0] > 100 && canvas[1] > 100, JSON.stringify(canvas));
+    // a dark pixel of the text
+    const dark = await s.exec(`const c = document.querySelector('#pdf-view .pdf-canvas'); const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+      let n = 0; for (let i = 0; i < d.length; i += 4) if (d[i] < 100) n++; return n`);
+    assert.ok(dark > 100, `dark pixels: ${dark}`);
+    assert.equal(await s.exec("return document.querySelectorAll('#pdf-view .pdf-link').length"), 1);
+    const id = await s.exec("return document.querySelector('#pdf-view .pdf-page') ? 1 : 0");
+    assert.equal(id, 1);
+  });
+  await test('PDF view: find, edit, undo, save, PDF/A', async () => {
+    await s.exec("document.querySelector('[data-tab=\"pdf\"]').click(); return 1");
+    const found = await s.run('const i = await ws.pdfInfo(1).catch(() => null); return i ? i.pages.length : 0');
+    assert.equal(found, 1);
+    const page = await s.run('const d = await ws.pdfPage(1, 0); return { text: d.chars.map((c) => c[0]).join(""), fields: d.fields.map((f) => f.value), links: d.links.map((l) => l.uri) }');
+    assert.match(page.text, /HelloPDFworld|Hello PDF world/);
+    assert.deepEqual(page.fields, ['Anna']);
+    assert.deepEqual(page.links, ['https://example.org']);
+    // select all and delete in the view, then undo
+    const key = (opts, target = "document.getElementById('pdf-view')") =>
+      s.exec(`${target}.dispatchEvent(new KeyboardEvent('keydown', ${JSON.stringify({ bubbles: true, cancelable: true, ...opts })})); return 1`);
+    await key({ key: 'a', ctrlKey: true });
+    await wait(500);
+    await key({ key: 'Delete' });
+    await wait(1500);
+    assert.match(await s.exec('return document.title'), /•/);
+    assert.equal(await s.run('const d = await ws.pdfPage(1, 0); return d.chars.length'), 0);
+    await key({ key: 'z', ctrlKey: true }, 'document');
+    await wait(1500);
+    assert.ok((await s.run('const d = await ws.pdfPage(1, 0); return d.chars.length')) > 10);
+    // find
+    await key({ key: 'f', ctrlKey: true }, 'document');
+    await wait(300);
+    await s.keys('#find-bar input', 'world\uE007');
+    await wait(1000);
+    assert.equal(await s.exec("return document.querySelectorAll('#pdf-view .pdf-match').length"), 1);
+    await s.exec("document.querySelector('#find-bar button[title=\"Close\"]').click(); return 1");
+    const target = JSON.stringify(path.join(files, 'test.pdf'));
+    const saved = await s.run(`const data = await ws.pdfConvert(1, '', '2b'); await ws.writeFile(${target}, data); const i = await ws.pdfSaved(1); return [i.pdfa, i.version, i.modified]`);
+    assert.deepEqual(saved, ['2B', '1.7', false]);
+    const problems = await s.run('return await ws.pdfCheck(1, "2b")');
+    assert.ok(problems.includes('font-not-embedded|Helvetica'), JSON.stringify(problems));
+    assert.ok(!problems.some((p) => p.startsWith('no-output-intent') || p.startsWith('no-identification')), JSON.stringify(problems));
+    const html = await s.run('return (await ws.pdfToHtml(1)).html');
+    assert.match(html, /Hello PDF world/);
+  });
+  if (process.env.WORDS_SHOT) {
+    const shot = await s.shot();
+    fs.writeFileSync(process.env.WORDS_SHOT, Buffer.from(shot, 'base64'));
+  }
+  await test('no script errors in the PDF view', async () => {
     assert.deepEqual(await s.exec('return window.__errs || []'), []);
   });
   await s.end();

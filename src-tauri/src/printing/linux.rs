@@ -22,7 +22,8 @@ fn page_setup(geo: &Geometry) -> gtk::PageSetup {
     let paper = gtk::PaperSize::new_custom("words", "Words", geo.width_mm, geo.height_mm, gtk::Unit::Mm);
     setup.set_paper_size(&paper);
     setup.set_orientation(gtk::PageOrientation::Portrait);
-    for unit in [gtk::Unit::Mm] {
+    {
+        let unit = gtk::Unit::Mm;
         setup.set_top_margin(0.0, unit);
         setup.set_bottom_margin(0.0, unit);
         setup.set_left_margin(0.0, unit);
@@ -54,8 +55,8 @@ pub fn pdf<R: Runtime>(window: &WebviewWindow<R>, geo: &Geometry) -> Result<Vec<
             let op = PrintOperation::new(&wv.inner());
             let settings = gtk::PrintSettings::new();
             settings.set_printer("Print to File");
-            settings.set(&gtk::PRINT_SETTINGS_OUTPUT_FILE_FORMAT, Some("pdf"));
-            settings.set(&gtk::PRINT_SETTINGS_OUTPUT_URI, Some(&uri));
+            settings.set(gtk::PRINT_SETTINGS_OUTPUT_FILE_FORMAT, Some("pdf"));
+            settings.set(gtk::PRINT_SETTINGS_OUTPUT_URI, Some(&uri));
             settings.set_use_color(true);
             op.set_print_settings(&settings);
             op.set_page_setup(&page_setup(&geo));

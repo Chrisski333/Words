@@ -46,6 +46,20 @@ Vorgänger: WordSpace (Electron) und TextPAD (C++/Qt). Stand und offene Punkte i
   `lopdf` zusammen und skaliert px → pt; Drucken über PDFKit bzw. `UIPrintInteractionController`),
   `android.rs` (noch nicht verfügbar). `print.js` macht jede Seite 1 px kürzer als das Papier, sonst
   fügt WebKit leere Seiten ein (`Geometry::step_px`).
+- `pdf/` – eigener PDF-Leser und -Editor (Portierung aus TextPAD, ohne PDFium): `object.rs` (Objekte `Obj`,
+  Lexer, Serialisierung), `document.rs` (xref, Objektströme, Reparatur, Seiten, Gliederung, Änderungen
+  `set_object`/`add_object`), `crypt.rs` (RC4/AES, R2–R6), `filters.rs` und `jbig2.rs`, `font.rs` (TrueType/CFF/
+  Type 1), `loaded_font.rs` (Schriften, CMaps, Systemschriften), `function.rs`, `graphics.rs` (Farbräume, Bilder,
+  Verläufe), `render.rs` (Inhaltsinterpreter mit `tiny-skia`, Textsammlung mit Läufen/Glyphen), `editor.rs`
+  (Bearbeiten, Rückgängig), `embed.rs` (TrueType-Teilmengen, Type0/Identity-H), `saver.rs` (inkrementell oder
+  neu, Version, ohne Verschlüsselung), `convert.rs` (PDF → HTML für „Als Text bearbeiten“), `export.rs`
+  (Nachbearbeitung des Exports: Version, PDF/A, Lesezeichen, Links, Tags per BDC/MCID je Block aus
+  `printStructure()` in `app.js`), `pdfa.rs` (XMP, sRGB-ICC v2, Prüfung), `data.rs` (erzeugt von
+  `tools/gen_pdf_data.py`, nicht von Hand ändern). Koordinaten zur Oberfläche: Punkte ab der linken oberen
+  Ecke der angezeigten (gedrehten) Seite.
+- `pdfview.rs` – Befehle `pdf_*`: Dokumente bleiben über eine Nummer geöffnet (`SESSIONS`); `pdf_render`
+  liefert 8 Byte Breite/Höhe + RGBA; `pdf_save`/`pdf_convert` merken die Bytes, `pdf_saved` lädt sie nach dem
+  Schreiben als neues Dokument. Neue Befehle: `build.rs`, `capabilities/default.json`, `lib.rs`, `bridge.js`.
 - WebKit (macOS, iOS, Linux) kennt `column-height`/`column-wrap` nicht: `columns.js` teilt dort
   Abschnitte mit Spalten seitenweise in Container (`data-ws-cont`), `cleanForSave` fügt sie wieder zusammen.
 
@@ -82,4 +96,7 @@ Vorgänger: WordSpace (Electron) und TextPAD (C++/Qt). Stand und offene Punkte i
   `data-continue` setzt die vorige Liste fort, `li[value]` setzt einen Nummerierungswert. `renumberLists` berechnet die Nummern
   (`li[data-marker]`, gezeichnet über `::before`, CSS-Variablen `--wsl-*`), `repairLists` räumt ungültige Verschachtelung auf
   (z. B. nach dem Einfügen); `cleanForSave` entfernt die berechneten Attribute. Dialoge in `lists-ui.js`.
-- `app.js` – Befehle, Menüband, Statusleiste, Backstage, Öffnen/Speichern.
+- `app.js` – Befehle, Menüband, Statusleiste, Backstage, Öffnen/Speichern. `doc.kind` 'rich', 'code' oder 'pdf';
+  `commandAllowed` schaltet die Befehle je Art frei (`CODE_COMMANDS`, `PDF_COMMANDS`, `pdf…`).
+- `pdf-view.js` – PDF-Ansicht: Seiten als Canvas (gezeichnet, wenn sichtbar), Ebene darüber für Auswahl,
+  Treffer, Links, Bilder und Formularfelder; Werkzeuge (`tool`) und Bearbeitungen über `ws.pdfEdit`.

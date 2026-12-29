@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-pdf-check"
+description = "Enables the pdf_check command without any pre-configured scope."
+commands.allow = ["pdf_check"]
+
+[[permission]]
+identifier = "deny-pdf-check"
+description = "Denies the pdf_check command without any pre-configured scope."
+commands.deny = ["pdf_check"]

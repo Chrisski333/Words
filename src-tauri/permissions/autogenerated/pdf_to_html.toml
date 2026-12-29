@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-pdf-to-html"
+description = "Enables the pdf_to_html command without any pre-configured scope."
+commands.allow = ["pdf_to_html"]
+
+[[permission]]
+identifier = "deny-pdf-to-html"
+description = "Denies the pdf_to_html command without any pre-configured scope."
+commands.deny = ["pdf_to_html"]

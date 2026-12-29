@@ -7,6 +7,8 @@
 mod clipboard;
 mod files;
 mod fonts;
+mod pdfview;
+pub mod pdf;
 mod printing;
 mod settings;
 mod spell;
@@ -40,9 +42,7 @@ impl Shared {
 
 type Result<T> = std::result::Result<T, String>;
 
-fn blocking<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> impl std::future::Future<Output = Result<T>> {
-    async move { tauri::async_runtime::spawn_blocking(f).await.map_err(|e| e.to_string()) }
-}
+async fn blocking<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> Result<T> { tauri::async_runtime::spawn_blocking(f).await.map_err(|e| e.to_string()) }
 
 // ---------------------------------------------------------------------------
 // Program
@@ -244,13 +244,18 @@ async fn file_write<R: Runtime>(app: AppHandle<R>, request: Request<'_>) -> Resu
 // ---------------------------------------------------------------------------
 
 #[tauri::command]
-async fn pdf_export<R: Runtime>(app: AppHandle<R>, html: String, path: String) -> Result<bool> {
+async fn pdf_export<R: Runtime>(
+    app: AppHandle<R>,
+    html: String,
+    path: String,
+    options: Option<pdf::export::ExportOptions>,
+) -> Result<bool> {
     let path = files::normalize(&path);
     if !app.state::<Access>().may_write(&path) {
         return Err("Access denied".into());
     }
     let a = app.clone();
-    blocking(move || printing::export_pdf(&a, html, &path)).await??;
+    blocking(move || printing::export_pdf(&a, html, &path, options.as_ref())).await??;
     Ok(true)
 }
 
@@ -492,6 +497,19 @@ pub fn run() {
             file_save_dialog,
             file_write,
             pdf_export,
+            pdfview::pdf_open,
+            pdfview::pdf_close,
+            pdfview::pdf_info,
+            pdfview::pdf_render,
+            pdfview::pdf_page_png,
+            pdfview::pdf_page,
+            pdfview::pdf_edit,
+            pdfview::pdf_insert_image,
+            pdfview::pdf_save,
+            pdfview::pdf_saved,
+            pdfview::pdf_convert,
+            pdfview::pdf_to_html,
+            pdfview::pdf_check,
             print_document,
             open_external,
             window_title,

@@ -7,6 +7,8 @@
 // A dictionary is loaded when a word of its language is checked for the first time. Words that
 // the user adds go to a personal word list (<data folder>/words.dic, one word per line).
 
+#![allow(clippy::needless_range_loop)]
+
 use spellbook::Dictionary;
 use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -288,7 +290,7 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("xx_XX.aff"), "SET ISO8859-1\nTRY esianrtolcdugmphbyfvkwz\n").unwrap();
         std::fs::write(dir.join("xx_XX.dic"), b"3\nhallo\nwelt\nstra\xdfe\n").unwrap();
-        let s = Spelling::new(&[dir.clone()], None);
+        let s = Spelling::new(std::slice::from_ref(&dir), None);
         assert_eq!(s.languages(), vec!["xx-XX".to_string()]);
         let langs = vec!["xx".to_string()];
         let words: Vec<String> = ["hallo", "Welt", "hallp", "straße"].iter().map(|w| w.to_string()).collect();

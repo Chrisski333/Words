@@ -181,14 +181,23 @@ impl<R: Runtime> Drop for PrintWindow<R> {
 }
 
 // Writes the print document as a PDF file (path: a path or a URI from the save dialog).
-pub fn export_pdf<R: Runtime>(app: &AppHandle<R>, html: String, target: &str) -> Result<(), String> {
+pub fn export_pdf<R: Runtime>(
+    app: &AppHandle<R>,
+    html: String,
+    target: &str,
+    options: Option<&crate::pdf::export::ExportOptions>,
+) -> Result<(), String> {
     if cfg!(target_os = "android") {
         return Err("NOT_AVAILABLE".into());
     }
     let geo = geometry(&html);
     let win = PrintWindow::open(app, html, &geo)?;
-    let bytes = platform::pdf(&win.window, &geo)?;
+    let mut bytes = platform::pdf(&win.window, &geo)?;
     drop(win);
+    // Version, PDF/A, bookmarks, links, metadata (pdf/export.rs).
+    if let Some(options) = options {
+        bytes = crate::pdf::export::finish(bytes, options)?;
+    }
     crate::files::write(app, target, &bytes)
 }
 

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-pdf-page-png"
+description = "Enables the pdf_page_png command without any pre-configured scope."
+commands.allow = ["pdf_page_png"]
+
+[[permission]]
+identifier = "deny-pdf-page-png"
+description = "Denies the pdf_page_png command without any pre-configured scope."
+commands.deny = ["pdf_page_png"]

@@ -37,3 +37,13 @@ pub fn preload() {
         families();
     });
 }
+
+/// The installed family whose name, without spaces and case, matches a PDF font name
+/// ("DejaVuSans" -> "DejaVu Sans").
+pub fn installed_family(name: &str) -> Option<String> {
+    let key: String = name.chars().filter(|c| !c.is_whitespace() && *c != '-').flat_map(char::to_lowercase).collect();
+    if key.is_empty() {
+        return None;
+    }
+    families().into_iter().find(|f| f.chars().filter(|c| !c.is_whitespace() && *c != '-').flat_map(char::to_lowercase).collect::<String>() == key)
+}

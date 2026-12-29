@@ -155,6 +155,18 @@ I['printer'] = ('<path d="M6 7.5V3h8v4.5" ' + S + '/>'
                 '<circle cx="14.8" cy="10" r=".8" fill="{ac}"/>')
 I['properties'] = (PAGE + '<circle cx="10" cy="12" r="3" ' + A + '/><path d="M10 10.8v2.6" ' + A + '/>')
 
+I['pointer'] = ('<path d="M5.5 3v12.5l3.2-3 2.3 5 2-.9-2.3-5h4.3z" fill="{bg}" stroke="{fg}" stroke-width="1.3" stroke-linejoin="round"/>')
+I['imagemove'] = ('<rect x="2.5" y="4.5" width="10" height="8" rx="1" fill="{bg}" stroke="{fg}" stroke-width="1.3"/>'
+                  '<path d="M4 11l2.5-3 2 2 1.3-1.5L11.5 11" ' + S + '/>'
+                  '<path d="M12 12l5 5M17 13.5V17h-3.5" ' + A + '/>')
+I['imagedelete'] = ('<rect x="2.5" y="4.5" width="11" height="9" rx="1" fill="{bg}" stroke="{fg}" stroke-width="1.3"/>'
+                    '<path d="M4 12l2.5-3 2 2 1.3-1.5L12 12" ' + S + '/>'
+                    '<path d="M13 13l4.5 4.5M17.5 13L13 17.5" stroke="{rd}" stroke-width="1.5" stroke-linecap="round"/>')
+I['pdfacheck'] = (PAGE + '<rect x="2.5" y="10" width="11" height="6" rx="1" fill="{ac}"/>' + txt(8, 14.8, 'PDF/A', 4, 'bold', col='#ffffff'))
+I['form'] = ('<rect x="2.5" y="3.5" width="15" height="13" rx="1" fill="{bg}" stroke="{fg}" stroke-width="1.3"/>'
+             '<rect x="5" y="6.5" width="10" height="3" rx=".5" ' + A + '/><rect x="5" y="11.5" width="3" height="3" rx=".5" ' + S + '/>'
+             '<path d="M10 13h5" ' + S + '/>')
+
 LIGHT = {'fg': '#424242', 'ac': '#009933', 'rd': '#D13438', 'bg': '#FFFFFF'}
 DARK = {'fg': '#D6D6D6', 'ac': '#00CC66', 'rd': '#F1707B', 'bg': '#2B2B2B'}
 def svg(name, colors):

@@ -99,7 +99,10 @@ Schrift), im dunklen Design `#00cc66`.
 | Rich Text Format `.rtf` lesen und schreiben: Formatvorlagen, Zeichen- und Absatzformat, Listen (Listentabellen von Word und ältere `\pn`-Nummerierung), Tabellen mit verbundenen Zellen, Farben und Rahmen, Bilder (PNG/JPEG), Links, Seitenzahlfelder, Fuß- und Endnoten, Kopf- und Fußzeilen, Seitenformat; Zeichensätze und Unicode | umgesetzt |
 | E-Books `.epub` (EPUB 3) lesen und schreiben: beim Schreiben ein Kapitel mit Formatvorlagen als CSS, Bildern, Noten und Inhaltsverzeichnis aus den Überschriften; beim Lesen alle Kapitel in Lesereihenfolge mit Bildern (kopiergeschützte Bücher werden abgelehnt) | umgesetzt |
 | Word 97–2003 `.doc` lesen: Text, Überschriften, Zeichenformat (fett, kursiv, unterstrichen, Größe, Schrift, Farbe, Hervorhebung, hoch/tief), Absatzformat, Listen, Tabellen mit verbundenen Zellen, Links, Fuß- und Endnoten, Seiteneinrichtung, Textspalten, Kopf- und Fußzeilen mit Seitenzahlen, eingebettete und umflossene Bilder (PNG, JPEG, BMP); als `.doc` benannte RTF- und DOCX-Dateien werden erkannt | umgesetzt (WMF-/EMF-Grafiken werden übersprungen; gespeichert wird in einem anderen Format) |
-| PDF-Export und Drucken: die Seiten erscheinen genau wie in der Seitenansicht, mit Kopf- und Fußzeilen und Noten; Windows über WebView2, macOS und iOS über WebKit (Seiten zusammengefügt), Linux über WebKitGTK; Drucken mit dem Druckdialog des Systems | umgesetzt (Android noch nicht; Lesezeichen und Tags im PDF wie unter Electron noch nicht) |
+| PDF-Export und Drucken: die Seiten erscheinen genau wie in der Seitenansicht, mit Kopf- und Fußzeilen und Noten; Windows über WebView2, macOS und iOS über WebKit (Seiten zusammengefügt), Linux über WebKitGTK; Drucken mit dem Druckdialog des Systems | umgesetzt (Android noch nicht) |
+| PDF-Export mit Optionen: PDF 1.4, 1.5, 1.6, 1.7 oder 2.0; PDF/A-1a, 1b, 2a, 2b, 2u, 3a, 3b, 3u, 4, 4e, 4f mit XMP-Metadaten, sRGB-Ausgabebedingung (ICC-Profil), Dateikennung und Dokumentinformation; Lesezeichen aus den Überschriften, Links (Webadressen und Sprungziele im Dokument); bei Stufe a Tags (Strukturbaum mit Absätzen, Überschriften, Bildern mit Alternativtext; Kopf- und Fußzeilen als Artefakte) und Sprache; bei PDF/A-3 und 4f das Words-Dokument als eingebettete Quelldatei | umgesetzt (0.4.0; die Schriften bettet die Web-Ansicht des Systems ein) |
+| PDF-Dateien öffnen und anzeigen mit eigenem PDF-Leser in Rust (ohne PDFium): PDF 1.0–2.0, Querverweis-Tabellen und -Ströme, Objektströme, Reparatur beschädigter Dateien, Verschlüsselung RC4 und AES (40–256 Bit, Kennwortabfrage), alle Standardfilter (Flate, LZW, ASCII85/Hex, RunLength, CCITT G3/G4, JBIG2, DCT/JPEG, JPEG 2000), Schriften (TrueType, CFF, Type 1, Type 3, CID, eingebettet oder Ersatz vom System), Farbräume, Muster und Verläufe, Transparenz und Masken, optionale Inhalte, Anmerkungen; Zoom, Seitenbreite, Lesezeichen-Bereich, Links, Text auswählen und kopieren, Suchen | umgesetzt (0.4.0) |
+| PDF bearbeiten: Text löschen, Textzeilen ändern, Text hinzufügen (Schrift wird als Teilmenge eingebettet); Hervorheben, Unterstreichen, Durchstreichen, Notizen, Anmerkungen entfernen; Bilder einfügen (PNG/JPEG), verschieben, skalieren und entfernen; Seiten drehen, einfügen, löschen und verschieben; Formulare ausfüllen; Dokumenteigenschaften; Rückgängig/Wiederholen; Speichern als inkrementelle Aktualisierung (Signaturen bleiben gültig) oder neu geschrieben in einer anderen PDF-Version bzw. als PDF/A; PDF/A-Prüfung; Drucken; „Als Text bearbeiten“ wandelt die PDF-Datei in ein Textdokument um (Absätze, Schriften, Einzüge, Bilder) | umgesetzt (0.4.0; Text in Type-3-Schriften und gedrehter Text sind nicht änderbar) |
 | Codeansicht für Quelltexte (CSS, JavaScript, PHP, C, C++, C#, Rust, Python, Swift, XML, TeX): feste Schriftbreite, Zeilennummern, Syntaxhervorhebung (hell und dunkel), Einrückung bei Enter, Tab/Umschalt+Tab, Suchen und Ersetzen, Zeile/Spalte, Zeilen und Zeichen in der Statusleiste; Zeilenenden bleiben erhalten | umgesetzt (einfacher Scanner wie in TextPAD, kein vollständiger Parser; HTML-Dateien öffnen als Dokument) |
 | Kommentare: zu markiertem Text hinzufügen, im Bereich neben den Seiten bearbeiten, beantworten, als erledigt markieren, löschen, vorheriger/nächster; Name aus den Einstellungen; gespeichert in `.wsd`/`.txtp`, DOCX (mit Antworten und Status), ODT (mit Antworten und Status) und RTF | umgesetzt |
 | Rückgängig/Wiederholen, Nachfrage beim Schließen ungespeicherter Dokumente, Dateien per Doppelklick, „Öffnen mit“ oder Kommandozeile öffnen (eine Instanz), Fenstergröße und -position bleiben erhalten | umgesetzt |
@@ -110,9 +113,9 @@ Schrift), im dunklen Design `#00cc66`.
 
 - Android: PDF-Export und Drucken (über den Druckdienst von Android), Speichern zurück in Dateien
   anderer Apps prüfen; Android und iOS/iPadOS auf Geräten erproben und für die Stores signieren
-- PDF: Lesezeichen aus den Überschriften und Tags (wie unter Electron), PDF/A und frei wählbare
-  PDF-Versionen (Umstellung des eigenen PDF-Schreibers aus TextPAD auf Rust)
-- Eigener PDF-Leser und -Editor (aus TextPAD)
+- PDF: Farbumrechnung CMYK → RGB ohne ICC-Profile (einfache Formel); Layout beim Umwandeln in
+  Text (Tabellen und Spalten werden zu Absätzen); Schriften im PDF-Export bettet die Web-Ansicht des
+  Systems ein (für PDF/A müssen sie eingebettet sein – unter Windows, macOS und Linux der Fall)
 - DOCX/ODT: Änderungsverfolgung, Textfelder
 - Textspalten mit unterschiedlichen Breiten werden gespeichert, aber gleich breit angezeigt
 - Vorlesen unter Linux ohne Sprachausgabe von WebKitGTK; Diktieren
@@ -127,9 +130,12 @@ Schrift), im dunklen Design `#00cc66`.
   Oberfläche mit dem Programm (`window.ws`).
 - `src-tauri/` – Programm in Rust: Fenster, Dateizugriff (nur auf ausgewählte Dateien),
   Einstellungen, Rechtschreibung (`spell.rs`, Hunspell-Wörterbücher mit `spellbook`), Schriften,
-  Zwischenablage, PDF-Export und Drucken je System (`printing/`), Symbole (`icons/`, erzeugt).
+  Zwischenablage, PDF-Export und Drucken je System (`printing/`), Symbole (`icons/`, erzeugt),
+  eigener PDF-Leser und -Editor (`pdf/`, Anbindung an die Oberfläche in `pdfview.rs` und
+  `app/renderer/pdf-view.js`).
 - `tools/` – Übersetzungstabelle `data.txt` mit `make-locales.js`, Symbol-Vorlagen `icons/icons.py`
-  mit `gen_icons.py`, Programmsymbol `app_icons.py`, Wörterbücher `fetch-dictionaries.mjs`.
+  mit `gen_icons.py`, Programmsymbol `app_icons.py`, Wörterbücher `fetch-dictionaries.mjs`,
+  PDF-Tabellen `gen_pdf_data.py` (schreibt `src-tauri/src/pdf/data.rs`).
 - `test/` – Tests der Oberfläche (`*.test.mjs`) und UI-Test in WebKitGTK (`ui/run.mjs`).
 
 ## Lizenz
