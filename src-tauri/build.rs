@@ -37,6 +37,11 @@ const COMMANDS: &[&str] = &[
     "spell_add",
     "font_families",
     "clipboard_read",
+    "speech_info",
+    "speech_speak",
+    "speech_stop",
+    "speech_speaking",
+    "dictation_toggle",
 ];
 
 fn main() {

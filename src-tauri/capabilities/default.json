@@ -41,6 +41,11 @@
     "allow-spell-suggest",
     "allow-spell-add",
     "allow-font-families",
-    "allow-clipboard-read"
+    "allow-clipboard-read",
+    "allow-speech-info",
+    "allow-speech-speak",
+    "allow-speech-stop",
+    "allow-speech-speaking",
+    "allow-dictation-toggle"
   ]
 }

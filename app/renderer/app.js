@@ -425,7 +425,11 @@ function buildCommands() {
 
     readAloud: cmd(t('Read aloud'), 'readaloud', () => readAloud(), {
       tip: t('Reads the selected text, or the text from the cursor on, aloud'), shortcut: 'Mod+Alt+Space',
-      checked: () => !!window.speechSynthesis?.speaking,
+      checked: () => !!window.speechSynthesis?.speaking || nativeSpeaking,
+    }),
+    dictate: cmd(t('Dictate'), 'dictate', () => dictate(), {
+      tip: t('Types what you say with the dictation of the system'), shortcut: 'Mod+Alt+V',
+      checked: () => dictating,
     }),
     spelling: cmd(t('Spelling and grammar'), 'spelling', () => toggleSpelling(), {
       tip: t('Marks spelling (red) and grammar (blue) issues while you type'), checked: () => spellingOn(),
@@ -590,7 +594,7 @@ function buildRibbon() {
     { label: t('Comments'), items: ['newComment', { small: ['deleteComment', 'prevComment', 'nextComment'] }, 'showComments'] },
     { label: t('Tracking'), items: ['trackChanges', 'showMarkup'] },
     { label: t('Changes'), items: ['acceptChange', 'rejectChange', { small: ['prevChange', 'nextChange', 'acceptAll'] }, { small: ['rejectAll'] }] },
-    { label: t('Speech'), items: ['readAloud'] },
+    { label: t('Speech'), items: ['readAloud', 'dictate'] },
   ]);
 
   ribbon.addTab('view', t('View'), [
@@ -2356,14 +2360,40 @@ function stepComment(delta) {
   if (!commentsPane.step(delta)) toast(t('The document has no comments.'));
 }
 
-function readAloud() {
-  if (!window.speechSynthesis || typeof SpeechSynthesisUtterance === 'undefined') {
-    message(t('Read aloud'), t('Speech output is not available on this system.'));
+// Speech of the system (speech.rs): reading aloud when the web view has no voices (WebKitGTK),
+// dictation.
+let speechInfo = null;
+let nativeSpeaking = false;
+let dictating = false;
+
+async function systemSpeech() {
+  if (!speechInfo) speechInfo = await ws.speechInfo?.().catch(() => null) || { engine: '', dictation: '' };
+  return speechInfo;
+}
+
+function webVoices() {
+  if (!window.speechSynthesis || typeof SpeechSynthesisUtterance === 'undefined') return false;
+  // WebKitGTK has speechSynthesis but often no voice: then the speech program of the system reads
+  return speechSynthesis.getVoices().length > 0 || info?.platform !== 'linux';
+}
+
+async function readAloud() {
+  if (nativeSpeaking) {
+    nativeSpeaking = false;
+    await ws.stopSpeaking();
+    ribbon.update();
     return;
   }
-  if (speechSynthesis.speaking) {
+  if (window.speechSynthesis?.speaking) {
     speechSynthesis.cancel();
     ribbon.update();
+    return;
+  }
+  const engine = webVoices() ? '' : (await systemSpeech()).engine;
+  if (!engine && (!window.speechSynthesis || typeof SpeechSynthesisUtterance === 'undefined')) {
+    message(t('Read aloud'), info?.platform === 'linux'
+      ? t('Speech output is not available on this system. Install speech-dispatcher or espeak-ng.')
+      : t('Speech output is not available on this system.'));
     return;
   }
   const r = editor.range() || editor.lastRange;
@@ -2379,14 +2409,57 @@ function readAloud() {
     message(t('Read aloud'), t('There is no text to read.'));
     return;
   }
+  const lang = (settings.spellLanguages || [])[0] || language();
+  if (engine) {
+    try {
+      await ws.speak(text.slice(0, 32000), lang);
+    } catch (e) {
+      toast(t('Speech output failed: %1', String(e)));
+      return;
+    }
+    nativeSpeaking = true;
+    ribbon.update();
+    const watch = setInterval(async () => {
+      if (nativeSpeaking && await ws.speaking()) return;
+      clearInterval(watch);
+      nativeSpeaking = false;
+      ribbon.update();
+    }, 500);
+    return;
+  }
   const utterance = new SpeechSynthesisUtterance(text.slice(0, 32000));
-  utterance.lang = (settings.spellLanguages || [])[0] || language();
+  utterance.lang = lang;
   utterance.onend = () => ribbon.update();
   utterance.onerror = (e) => {
     ribbon.update();
     if (e.error !== 'canceled' && e.error !== 'interrupted') toast(t('Speech output failed: %1', e.error));
   };
   speechSynthesis.speak(utterance);
+  ribbon.update();
+}
+
+// Dictation of the system: it types into the editor, which keeps the focus.
+async function dictate() {
+  const how = (await systemSpeech()).dictation;
+  if (how === 'keyboard') {
+    message(t('Dictate'), t('Tap the microphone key of the on-screen keyboard to dictate.'));
+    return;
+  }
+  if (!how) {
+    message(t('Dictate'), info?.platform === 'linux'
+      ? t('Dictation needs nerd-dictation with a speech model (VOSK) on Linux.')
+      : t('Dictation is not available on this system.'));
+    return;
+  }
+  editor.focus();
+  try {
+    const on = await ws.dictate();
+    // Windows and macOS show their own dictation window and end it themselves
+    dictating = how === 'nerd-dictation' && on;
+    if (how === 'nerd-dictation') toast(on ? t('Dictation is on. Speak now.') : t('Dictation is off.'));
+  } catch (e) {
+    message(t('Dictate'), t('Dictation could not be started: %1', String(e)));
+  }
   ribbon.update();
 }
 

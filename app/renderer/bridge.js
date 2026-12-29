@@ -122,6 +122,11 @@ window.addEventListener('unhandledrejection', (e) => window.__errs.push(`unhandl
     spellAdd: (word) => invoke('spell_add', { word: String(word) }),
     fontFamilies: () => invoke('font_families'),
     readClipboard: () => invoke('clipboard_read'),
+    speechInfo: () => invoke('speech_info'),
+    speak: (text, lang) => invoke('speech_speak', { text: String(text), lang: String(lang || '') }),
+    stopSpeaking: () => invoke('speech_stop'),
+    speaking: () => invoke('speech_speaking'),
+    dictate: () => invoke('dictation_toggle'),
 
     setTitle: (title, modified) => invoke('window_title', { title: String(title), modified: !!modified }),
     confirmClose: () => invoke('window_close_confirmed'),

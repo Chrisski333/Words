@@ -11,6 +11,7 @@ mod pdfview;
 pub mod pdf;
 mod printing;
 mod settings;
+mod speech;
 mod spell;
 
 use serde::{Deserialize, Serialize};
@@ -521,6 +522,11 @@ pub fn run() {
             spell_add,
             font_families,
             clipboard_read,
+            speech::speech_info,
+            speech::speech_speak,
+            speech::speech_stop,
+            speech::speech_speaking,
+            speech::dictation_toggle,
         ])
         .build(tauri::generate_context!())
         .expect("error while starting AUTEVICO Bureau Words")

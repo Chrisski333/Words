@@ -14,7 +14,21 @@ import assert from 'node:assert/strict';
 
 const app = path.resolve(process.argv[2] || 'src-tauri/target/debug/words');
 const work = fs.mkdtempSync(path.join(os.tmpdir(), 'words-ui-'));
-const env = { ...process.env, HOME: work, XDG_CONFIG_HOME: path.join(work, 'config'), XDG_DATA_HOME: path.join(work, 'data') };
+// Stand-ins for the speech programs of the system (speech.rs): they write down what they get.
+const bin = path.join(work, 'bin');
+fs.mkdirSync(bin);
+fs.writeFileSync(path.join(bin, 'spd-say'), `#!/bin/sh
+if [ "$1" = "--cancel" ]; then echo cancel >> "${work}/speech.log"; exit 0; fi
+echo "$@" >> "${work}/speech.log"
+sleep 3
+`, { mode: 0o755 });
+fs.writeFileSync(path.join(bin, 'nerd-dictation'), `#!/bin/sh
+echo "$1" >> "${work}/speech.log"
+if [ "$1" = "end" ]; then touch "${work}/dictation-end"; exit 0; fi
+while [ ! -f "${work}/dictation-end" ]; do sleep 0.1; done
+rm -f "${work}/dictation-end"
+`, { mode: 0o755 });
+const env = { ...process.env, PATH: `${bin}:${process.env.PATH}`, HOME: work, XDG_CONFIG_HOME: path.join(work, 'config'), XDG_DATA_HOME: path.join(work, 'data') };
 const driver = spawn('tauri-driver', [], { env, stdio: 'ignore' });
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const BASE = 'http://127.0.0.1:4444';
@@ -289,6 +303,32 @@ try {
     const r = await s.exec(`const m = document.querySelector('#editor span.ws-math');
       return m && [m.dataset.math, !!m.querySelector('math mfrac'), !!m.querySelector('msup'), m.getAttribute('contenteditable')].join('|')`);
     assert.equal(r, '\\frac{a}{b}^{2}|true|true|false');
+  });
+  await test('read aloud and dictation with the programs of the system', async () => {
+    const log = () => (fs.existsSync(path.join(work, 'speech.log')) ? fs.readFileSync(path.join(work, 'speech.log'), 'utf8') : '');
+    const info = await s.run('return await ws.speechInfo()');
+    assert.deepEqual(info, { engine: 'spd-say', dictation: 'nerd-dictation' });
+    await s.run("await ws.speak('Hallo Welt', 'de-DE')");
+    await wait(500);
+    assert.match(log(), /--wait --language de -- Hallo Welt/);
+    assert.equal(await s.run('return await ws.speaking()'), true);
+    await s.run('await ws.stopSpeaking()');
+    assert.equal(await s.run('return await ws.speaking()'), false);
+    assert.match(log(), /cancel/);
+    // through the command, when WebKitGTK has no voices
+    if (await s.exec('return window.speechSynthesis ? speechSynthesis.getVoices().length : 0') === 0) {
+      await s.exec("const e = document.getElementById('editor'); e.innerHTML = '<p>Vorlesen bitte</p>'; e.focus(); getSelection().selectAllChildren(e);");
+      await s.exec("document.querySelector('button.rb-button[aria-label=\\'Read aloud\\'], button.rb-button[aria-label=Vorlesen]').click()");
+      await wait(800);
+      assert.match(log(), /-- Vorlesen bitte/);
+      await s.exec("document.querySelector('button.rb-button[aria-label=\\'Read aloud\\'], button.rb-button[aria-label=Vorlesen]').click()");
+      await wait(500);
+      assert.equal(await s.run('return await ws.speaking()'), false);
+    }
+    assert.equal(await s.run('return await ws.dictate()'), true);
+    await wait(300);
+    assert.equal(await s.run('return await ws.dictate()'), false);
+    assert.match(log(), /begin\nend/);
   });
   await test('no script errors', async () => {
     assert.deepEqual(await s.exec('return window.__errs || []'), []);
