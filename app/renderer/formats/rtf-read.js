@@ -14,7 +14,8 @@ import { defaultHeaderFooter, defaultPage, PAPER_SIZES } from '../pages.js';
 import { StyleSet, builtInStyles, blankStyle, builtInIdOf, SINGLE_LINE } from '../styles.js';
 import { sanitizeFragment } from '../sanitize.js';
 import { createMark, defaultNoteFormats } from '../notes.js';
-import { FormatError } from './txtp.js';
+import { addBookmark } from '../bookmarks.js';
+import { FormatError, cleanProperties } from './txtp.js';
 import { t } from '../i18n.js';
 import { equalColumns, wrapSections } from '../columns.js';
 import { MAX_LEVELS, cleanLevel, defaultLevel, definitionToString, shiftDefinition } from '../lists.js';
@@ -36,15 +37,27 @@ const PAGE_FORMATS = { pgndec: 'arabic', pgnucrm: 'roman', pgnlcrm: 'lowerRoman'
 const NOTE_FORMATS = { ftnnar: 'arabic', ftnnrlc: 'roman', ftnnruc: 'roman', ftnnalc: 'lower', ftnnauc: 'upper', ftnnchi: 'symbols' };
 const ENDNOTE_FORMATS = { aftnnar: 'arabic', aftnnrlc: 'roman', aftnnruc: 'roman', aftnnalc: 'lower', aftnnauc: 'upper', aftnnchi: 'symbols' };
 // destinations whose text is not part of the document
-const SKIP = new Set(['author', 'buptim', 'comment', 'company', 'creatim', 'doccomm', 'falt', 'filetbl', 'fldtype',
-  'generator', 'keywords', 'manager', 'nonshppict', 'operator', 'printim', 'private', 'revtim', 'revtbl', 'rsidtbl',
-  'subject', 'template', 'xmlnstbl', 'listtext', 'pntext', 'pntxta', 'pntxtb',
-  'bkmkstart', 'bkmkend', 'latentstyles', 'themedata', 'colorschememapping', 'datastore', 'mmathPr', 'pgdsctbl',
+const SKIP = new Set(['buptim', 'comment', 'company', 'creatim', 'doccomm', 'falt', 'filetbl', 'fldtype',
+  'generator', 'manager', 'nonshppict', 'operator', 'printim', 'private', 'revtim', 'revtbl', 'rsidtbl',
+  'template', 'xmlnstbl', 'listtext', 'pntext', 'pntxta', 'pntxtb',
+  'bkmkend', 'latentstyles', 'themedata', 'colorschememapping', 'datastore', 'mmathPr', 'pgdsctbl',
   'listpicture', 'panose', 'fname', 'xe', 'tc', 'tcn', 'userprops', 'docvar', 'wgrffmtfilter', 'ftnsep', 'ftnsepc',
   'aftnsep', 'aftnsepc', 'ftncn', 'aftncn', 'objdata', 'objclass', 'objname', 'protusertbl', 'defchp', 'defpap',
-  'background', 'sp', 'sn', 'sv', 'shpinst', 'dptxbxtext', 'nesttableprops', 'blipuid', 'passwordhash', 'pnseclvl']);
+  'background', 'sp', 'sn', 'sv', 'nesttableprops', 'blipuid', 'passwordhash', 'pnseclvl']);
 const HEADERS = { header: ['header', 'primary'], headerr: ['header', 'primary'], headerl: ['header', 'even'], headerf: ['header', 'first'],
   footer: ['footer', 'primary'], footerr: ['footer', 'primary'], footerl: ['footer', 'even'], footerf: ['footer', 'first'] };
+
+// Windows language ids (\\lang) of common languages as language tags.
+const LCID = {
+  1025: 'ar-SA', 1026: 'bg-BG', 1027: 'ca-ES', 1028: 'zh-TW', 1029: 'cs-CZ', 1030: 'da-DK', 1031: 'de-DE', 1032: 'el-GR',
+  1033: 'en-US', 1034: 'es-ES', 1035: 'fi-FI', 1036: 'fr-FR', 1037: 'he-IL', 1038: 'hu-HU', 1039: 'is-IS', 1040: 'it-IT',
+  1041: 'ja-JP', 1042: 'ko-KR', 1043: 'nl-NL', 1044: 'nb-NO', 1045: 'pl-PL', 1046: 'pt-BR', 1048: 'ro-RO', 1049: 'ru-RU',
+  1050: 'hr-HR', 1051: 'sk-SK', 1053: 'sv-SE', 1055: 'tr-TR', 1058: 'uk-UA', 1060: 'sl-SI', 1061: 'et-EE', 1062: 'lv-LV',
+  1063: 'lt-LT', 2052: 'zh-CN', 2055: 'de-CH', 2057: 'en-GB', 2058: 'es-MX', 2060: 'fr-BE', 2064: 'it-CH', 2067: 'nl-BE',
+  2070: 'pt-PT', 3079: 'de-AT', 3081: 'en-AU', 3082: 'es-ES', 3084: 'fr-CA', 4105: 'en-CA', 4108: 'fr-CH', 5127: 'de-LI',
+  4103: 'de-LU', 1024: '',
+};
+export const LANG_IDS = Object.fromEntries(Object.entries(LCID).filter(([k, v]) => v && Number.isInteger(Number(k))).map(([k, v]) => [v, Number(k)]).reverse());
 
 const err = () => new FormatError(t('The RTF file is damaged or uses unsupported features.'));
 
@@ -54,7 +67,7 @@ function el(tag) {
 
 function newChar() {
   return { bold: false, italic: false, underline: false, strike: false, size: 24, font: -1, color: 0, background: 0,
-    vert: '', caps: false, smallCaps: false, hidden: false, spacing: 0, charStyle: -1 };
+    vert: '', caps: false, smallCaps: false, hidden: false, deleted: false, lang: '', spacing: 0, charStyle: -1 };
 }
 
 function newPara() {
@@ -65,6 +78,8 @@ function newPara() {
 class RtfReader {
   constructor(bytes) {
     this.data = bytes;
+    this.properties = {};
+    this.defaultLang = '';
     this.pos = 0;
     this.tokens = 0;
     this.fonts = new Map();     // index -> {name, charset}
@@ -331,6 +346,9 @@ class RtfReader {
       case 'caps': ch.caps = on; break;
       case 'scaps': ch.smallCaps = on; break;
       case 'v': ch.hidden = on; break;
+      case 'deleted': ch.deleted = on; break;  // removed text of tracked changes: not shown
+      case 'lang': case 'langnp': ch.lang = LCID[param] || ''; break;
+      case 'deflang': this.defaultLang = LCID[param] || this.defaultLang; break;
       case 'expnd': ch.spacing = (param || 0) / 4; break;
       case 'expndtw': ch.spacing = (param || 0) / 20; break;
       // paragraph format
@@ -481,8 +499,35 @@ class RtfReader {
       case 'fonttbl': s.dest = 'fonttbl'; return true;
       case 'colortbl': s.dest = 'colortbl'; s.color = {}; return true;
       case 'stylesheet': s.dest = 'stylesheet'; return true;
-      case 'info': s.dest = 'skip'; return true;
-      case 'title': s.dest = 'title'; s.owner = true; s.textBuf = ''; return true;
+      case 'info': s.dest = 'info'; return true;
+      case 'title': case 'author': case 'subject': case 'keywords': case 'bkmkstart':
+        if (parentDest === 'skip' || (name !== 'bkmkstart' && parentDest !== 'info')) return false;
+        s.dest = name;
+        s.owner = true;
+        s.textBuf = '';
+        return true;
+      case 'shp': s.shape = { text: false }; return false;
+      case 'shpinst': if (parentDest === 'skip') return false; s.dest = 'shpinst'; return true;
+      case 'shprslt':
+        // the picture Word puts in place of a shape for older readers: skipped when the text box was read
+        if (s.shape?.text) {
+          s.dest = 'skip';
+          return true;
+        }
+        return false;
+      case 'shptxt': case 'dptxbxtext':
+        // the text of a text box: its paragraphs follow the paragraph that anchors the shape
+        if (parentDest === 'skip' || s.inNote) {
+          s.dest = 'skip';
+          return true;
+        }
+        if (s.shape) s.shape.text = true;
+        s.dest = 'shptxt';
+        s.owner = true;
+        s.inNote = true;
+        s.para = newPara();
+        this.beginTarget(s);
+        return true;
       case 'listtable': s.dest = 'listtable'; return true;
       case 'listpicture': if (parentDest === 'listtable') { s.dest = 'listpicture'; return true; } break;
       case 'listoverridetable': s.dest = 'listoverridetable'; return true;
@@ -567,9 +612,22 @@ class RtfReader {
         this.state.para.pnType = closing.para.pnType;
         this.state.para.ilvl = closing.para.ilvl;
         break;
-      case 'title':
-        this.title = closing.textBuf;
+      case 'title': case 'author': case 'subject': case 'keywords':
+        this.properties[closing.dest] = closing.textBuf;
         break;
+      case 'bkmkstart': {
+        const name = closing.textBuf.trim();
+        if (!name || name === '_GoBack') break;
+        // the paragraph the bookmark is in (it is created by its first text)
+        if (this.target.para) addBookmark(this.target.para, name);
+        else this.target.pendingBookmarks = [...(this.target.pendingBookmarks || []), name];
+        break;
+      }
+      case 'shptxt': {
+        const holder = this.endTarget(closing);
+        if (holder.textContent.trim() || holder.querySelector('img')) this.target.after = [...(this.target.after || []), ...holder.childNodes];
+        break;
+      }
       case 'atrfstart': {
         const name = closing.textBuf.trim();
         if (name && !this.openComments.includes(name) && this.openComments.length < 100) this.openComments.push(name);
@@ -690,9 +748,10 @@ class RtfReader {
     const s = this.state;
     if (!str) return;
     switch (s.dest) {
-      case 'body': case 'note': case 'header': case 'fldrslt': case 'annotation':
+      case 'body': case 'note': case 'header': case 'fldrslt': case 'annotation': case 'shptxt':
         if (s.skipResult) return;
-        if (s.char.hidden) return;
+        if (s.char.hidden || s.char.deleted) return;
+        if (s.char.lang && !this.target.paraLang) this.target.paraLang = s.char.lang;
         this.appendText(str.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, ''));
         return;
       case 'font': case 'fonttbl': {
@@ -749,7 +808,7 @@ class RtfReader {
         if (s.level[key].length < 200) s.level[key] += str;
         return;
       }
-      case 'title': case 'atrfstart': case 'atrfend': case 'atnauthor': case 'atnid': case 'atnref': case 'atndate': case 'atnparent':
+      case 'title': case 'author': case 'subject': case 'keywords': case 'bkmkstart': case 'atrfstart': case 'atrfend': case 'atnauthor': case 'atnid': case 'atnref': case 'atndate': case 'atnparent':
         if (s.textBuf.length < 1000) s.textBuf += str;
         return;
       default:
@@ -860,6 +919,8 @@ class RtfReader {
     const target = targetArg || this.target;
     const pa = targetArg ? (target.paraState || newPara()) : this.state.para;
     let p = target.para;
+    const lang = target.paraLang;
+    target.paraLang = '';
     if (!p) {
       p = el('p');
       p.append(el('br'));
@@ -880,6 +941,9 @@ class RtfReader {
     }
     if (st.id !== 'normal' && !/^heading\d$/.test(st.id)) element.dataset.style = st.id;
     this.applyParagraph(element, pa, st);
+    if (lang && lang !== this.defaultLang) element.setAttribute('lang', lang);
+    for (const name of target.pendingBookmarks || []) addBookmark(element, name);
+    target.pendingBookmarks = [];
     // where it goes: a table cell, a list or the container
     if (pa.intbl) {
       for (const prop of ['margin-top', 'margin-bottom']) {
@@ -902,6 +966,12 @@ class RtfReader {
     else {
       target.lists = [];
       target.holder.append(element);
+    }
+    // text boxes anchored in the paragraph
+    if (target.after?.length) {
+      target.lists = [];
+      target.holder.append(...target.after);
+      target.after = [];
     }
   }
 
@@ -1016,6 +1086,8 @@ class RtfReader {
       if (v && !(prop.startsWith('margin') && parseFloat(v) === 0)) li.style.setProperty(prop, v);
     }
     if (paragraph.dataset.style) li.dataset.style = paragraph.dataset.style;
+    if (paragraph.dataset.bookmark) li.dataset.bookmark = paragraph.dataset.bookmark;
+    if (paragraph.getAttribute('lang')) li.setAttribute('lang', paragraph.getAttribute('lang'));
     while (paragraph.firstChild) li.append(paragraph.firstChild);
     top.list.append(li);
     top.item = li;
@@ -1311,7 +1383,7 @@ class RtfReader {
     clean.append(sanitizeFragment(this.body.holder.innerHTML));
     return {
       html: clean.innerHTML || '<p><br></p>', page: this.page, hf: this.hf, styles: this.styleSet, noteFormats: this.noteFormats,
-      extras: [], title: this.title, comments: this.comments,
+      extras: [], comments: this.comments, properties: cleanProperties(this.properties),
     };
   }
 }

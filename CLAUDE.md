@@ -84,6 +84,10 @@ Vorgänger: WordSpace (Electron) und TextPAD (C++/Qt). Stand und offene Punkte i
 ## Architektur (Kurzüberblick)
 
 - `editor.js` – Editor auf `contentEditable`, Auswahl als Zeichen-Offsets, eigenes Rückgängig (`history.js`).
+- `bookmarks.js` – Textmarken: `data-bookmark="name …"` am Block, interne Links `<a href="#name">` (Strg+Klick springt);
+  Sprache eines Absatzes als `lang`-Attribut; Dokumenteigenschaften `doc.properties` (`PROPERTY_KEYS` in `txtp.js`).
+  DOCX, ODT und RTF lesen und schreiben alle drei; Änderungsverfolgung wird beim Lesen angenommen (Gelöschtes fällt weg),
+  Textfelder werden zu Absätzen nach dem verankernden Absatz.
 - `pages.js` – Seitenansicht: Blätter hinter dem Text, Seitenumbruch durch Abstände bzw. `.ws-push`-Elemente
   zwischen Zeilen; `cleanForSave` entfernt diese Hilfen vor dem Speichern.
 - `notes.js` – Fuß- und Endnoten: Der Text einer Note steht im Attribut `data-note` ihrer Marke

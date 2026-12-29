@@ -15,6 +15,7 @@
 // Undo and redo use snapshots of the document (history.js) so that every command, including
 // those that change the DOM directly, can be undone the same way.
 
+import { bookmarkTarget } from './bookmarks.js';
 import { History } from './history.js';
 import { sanitizeFragment, cleanForSave } from './sanitize.js';
 import { definitionOf, definitionToString, demoteItem, fragmentItems, insertItems, isList, levelOf, MAX_LEVELS, promoteItem,
@@ -807,7 +808,15 @@ export class Editor extends EventTarget {
     const link = e.target.closest('a[href]');
     if (link && (e.ctrlKey || e.metaKey)) {
       e.preventDefault();
-      window.ws.openExternal(link.href);
+      const href = link.getAttribute('href');
+      if (href.startsWith('#')) {
+        // a bookmark of the document (data-bookmark, see bookmarkTarget)
+        const target = bookmarkTarget(this.root, href.slice(1));
+        if (target) {
+          target.scrollIntoView({ block: 'center' });
+          placeCaret(target, true);
+        }
+      } else window.ws.openExternal(link.href);
     }
     if (e.target.nodeName === 'IMG') {
       const r = document.createRange();
@@ -986,3 +995,4 @@ function skipPushSpacer(backward) {
     sel.addRange(nr);
   }
 }
+

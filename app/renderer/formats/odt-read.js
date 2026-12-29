@@ -17,7 +17,8 @@ import { StyleSet, builtInStyles, blankStyle, builtInIdOf, isBuiltIn, SINGLE_LIN
 import { sanitizeFragment } from '../sanitize.js';
 import { MAX_LEVELS, cleanLevel, defaultLevel, definitionToString } from '../lists.js';
 import { createMark, defaultNoteFormats } from '../notes.js';
-import { FormatError } from './txtp.js';
+import { addBookmark } from '../bookmarks.js';
+import { FormatError, cleanProperties } from './txtp.js';
 import { t } from '../i18n.js';
 
 const MAX_DEPTH = 24;
@@ -105,6 +106,11 @@ function textProps(tp, fonts) {
   const fontName = attr(tp, 'font-name');
   const family = attr(tp, 'font-family') || (fontName && fonts.get(fontName)) || fontName;
   if (family) p.font = family.replace(/^['"]|['"]$/g, '');
+  const language = attr(tp, 'language');
+  if (language && language !== 'zxx' && /^[a-zA-Z]{2,3}$/.test(language)) {
+    const country = attr(tp, 'country');
+    p.lang = country && /^[a-zA-Z0-9]{2,3}$/.test(country) ? `${language}-${country}` : language;
+  }
   const size = attr(tp, 'font-size');
   if (size) {
     if (size.endsWith('%')) p.sizePercent = parseFloat(size);
@@ -271,6 +277,7 @@ class OdtReader {
     this.automatic = new Map();
     this.readStyles(child(content, 'automatic-styles'), true, this.automatic);
     this.makeStyleSet(styles);
+    this.defaultLang = this.resolve('paragraph', 'Standard').text.lang || this.defaults?.paragraph?.text?.lang || '';
 
     const body = child(child(content, 'body'), 'text');
     if (!body) throw err();
@@ -286,9 +293,14 @@ class OdtReader {
     const { page, hf } = await this.pageSetup(styles);
     const clean = el('div');
     clean.append(sanitizeFragment(holder.innerHTML));
+    // document properties (meta.xml)
+    const meta = this.zip.has('meta.xml') ? parseXml(await this.zip.text('meta.xml')) : null;
+    const text = (name) => meta?.getElementsByTagNameNS('*', name)[0]?.textContent || '';
+    const keywords = meta ? [...meta.getElementsByTagNameNS('*', 'keyword')].map((k) => k.textContent.trim()).filter(Boolean).join(', ') : '';
     return {
       html: clean.innerHTML || '<p><br></p>', page, hf, styles: this.styleSet, noteFormats: this.noteFormats, extras: [],
       comments: this.comments,
+      properties: cleanProperties({ title: text('title'), author: text('initial-creator') || text('creator'), subject: text('subject'), keywords }),
     };
   }
 
@@ -532,6 +544,7 @@ class OdtReader {
         case 'object-index': case 'user-index': case 'bibliography':
           await this.blocks(child(node, 'index-body') || node, out, depth + 1, context);
           break;
+        case 'tracked-changes':  // the removed text of tracked changes; the document shows the result
         case 'soft-page-break':
         default:
           break;
@@ -563,13 +576,19 @@ class OdtReader {
     if (direct.indent !== undefined && !inList) s.marginLeft = `${round(direct.indent)}pt`;
     if (direct.firstLine !== undefined && !inList) s.textIndent = `${round(direct.firstLine)}pt`;
     if (direct.background) s.backgroundColor = direct.background;
+    // the language of the paragraph, if it is not the document's
+    const lang = autoText.lang || this.resolve('paragraph', styleName).text?.lang;
+    if (lang && lang.toLowerCase() !== (this.defaultLang || '').toLowerCase()) element.setAttribute('lang', lang);
+    for (const name of this.pendingBookmarks || []) addBookmark(element, name);
+    this.pendingBookmarks = [];
     let target = element;
     const span = spanFor(autoText, {});
     if (span) {
       element.append(span);
       target = span;
     }
-    await this.inline(node, target, element, depth, context);
+    const after = [];
+    await this.inline(node, target, element, depth, { ...context, after });
     if (!element.textContent && !element.querySelector('img, sup')) element.replaceChildren(el('br'));
     else if (element.lastChild?.nodeName === 'BR') element.append(el('br'));
     const out = [element];
@@ -585,6 +604,8 @@ class OdtReader {
       hr.className = 'ws-page-break';
       out.push(hr);
     }
+    // the text of text boxes in the paragraph follows it
+    out.push(...after);
     return out;
   }
 
@@ -674,9 +695,16 @@ class OdtReader {
         case 'frame': {
           const img = await this.frame(node);
           if (img) out.append(img);
+          else await this.textBox(node, context);
           break;
         }
-        case 'soft-page-break': case 'bookmark': case 'bookmark-start': case 'bookmark-end': case 'reference-mark':
+        case 'bookmark': case 'bookmark-start': {
+          const name = attr(node, 'name');
+          if (name) addBookmark(para, name);
+          break;
+        }
+        case 'formula': case 'object': break;
+        case 'soft-page-break': case 'bookmark-end': case 'reference-mark':
         case 'annotation':
           if (context.main) this.annotation(node, out);
           break;
@@ -696,6 +724,16 @@ class OdtReader {
           break;
       }
     }
+  }
+
+  // A text box (draw:frame with draw:text-box): Words has no text boxes, so its paragraphs follow the
+  // paragraph that anchors it.
+  async textBox(node, context) {
+    const box = child(node, 'text-box');
+    if (!box || !context.after || context.inTextBox) return;
+    const holder = el('div');
+    await this.blocks(box, holder, 1, { ...context, inTextBox: true, after: null });
+    context.after.push(...holder.childNodes);
   }
 
   async frame(node) {
@@ -836,6 +874,8 @@ class OdtReader {
               if (v) li.style.setProperty(prop, v);
             }
             if (p.dataset.style) li.dataset.style = p.dataset.style;
+            if (p.dataset.bookmark) li.dataset.bookmark = p.dataset.bookmark;
+            if (p.getAttribute('lang')) li.setAttribute('lang', p.getAttribute('lang'));
             while (p.firstChild) li.append(p.firstChild);
           } else {
             li.append(p);

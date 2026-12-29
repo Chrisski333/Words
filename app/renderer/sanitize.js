@@ -39,7 +39,7 @@ const CSS_KEEP = new Set([
 const CLASS_KEEP = /^(ws-[a-z-]+|ml-[a-z0-9-]+|dash|checked)$/;
 const DATA_KEEP = new Set(['data-style', 'data-wrap', 'data-kind', 'data-id', 'data-comment', 'data-cite',
   'data-media', 'data-level', 'data-toc', 'data-bibliography', 'data-columns', 'data-offset-x', 'data-offset-y',
-  'data-marker', 'data-bullet']);
+  'data-marker', 'data-bullet', 'data-bookmark']);
 
 let noteDepth = 0;  // > 0 while the text of a note is sanitized
 
@@ -139,7 +139,7 @@ function safeImage(src) {
 function safeHref(href) {
   if (typeof href !== 'string') return null;
   const h = href.trim();
-  if (/^#[\w.:-]*$/.test(h)) return h;
+  if (/^#[^\s"'<>`]{0,200}$/u.test(h)) return h;
   try {
     const url = new URL(h);
     return ['http:', 'https:', 'mailto:'].includes(url.protocol) ? url.href : null;

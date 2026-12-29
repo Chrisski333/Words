@@ -18,7 +18,8 @@ import { StyleSet, builtInStyles, blankStyle, builtInIdOf, isBuiltIn, SINGLE_LIN
 import { sanitizeFragment } from '../sanitize.js';
 import { MAX_LEVELS, cleanLevel, defaultLevel, definitionToString, formatFromDocx, shiftDefinition } from '../lists.js';
 import { createMark, defaultNoteFormats } from '../notes.js';
-import { FormatError } from './txtp.js';
+import { addBookmark } from '../bookmarks.js';
+import { FormatError, cleanProperties } from './txtp.js';
 import { t } from '../i18n.js';
 
 const MAX_DEPTH = 16;
@@ -412,9 +413,17 @@ class DocxReader {
     }
     const clean = document_createElement('div');
     clean.append(sanitizeFragment(holder.innerHTML));
+    // document properties (docProps/core.xml)
+    let properties = {};
+    for (const r of children(rootRels, 'Relationship')) {
+      if (!(attr(r, 'Type') || '').endsWith('/core-properties')) continue;
+      const core = parseXml(await this.zip.text(resolvePath('', attr(r, 'Target') || '')));
+      const text = (name) => core?.getElementsByTagNameNS('*', name)[0]?.textContent || '';
+      properties = { title: text('title'), author: text('creator'), subject: text('subject'), keywords: text('keywords') };
+    }
     return {
       html: clean.innerHTML || '<p><br></p>', page, hf, styles: this.styleSet, noteFormats: this.noteFormats, extras: [],
-      comments: [...this.comments.values()],
+      comments: [...this.comments.values()], properties: cleanProperties(properties),
     };
   }
 
@@ -433,9 +442,11 @@ class DocxReader {
 
   readStyles(root) {
     this.stylesRoot = root;
+    this.normalId = 'Normal';
     if (!root) return;
     const defaults = child(root, 'docDefaults');
     this.defaults.r = runProps(child(child(defaults, 'rPrDefault'), 'rPr'));
+    this.defaultLang = attr(child(child(child(defaults, 'rPrDefault'), 'rPr'), 'lang'), 'val') || '';
     this.defaults.p = paraProps(child(child(defaults, 'pPrDefault'), 'pPr'));
     for (const s of children(root, 'style')) {
       const id = attr(s, 'styleId');
@@ -693,6 +704,9 @@ class DocxReader {
           if (empty && !children(node, 'r').length) last.remove();
           this.sectionEnds.push({ last: out.lastChild, cols: child(sectEnd, 'cols') });
         }
+      } else if (name === 'bookmarkStart') {
+        // a bookmark between paragraphs: it belongs to the next one
+        this.pendingBookmarks = [...(this.pendingBookmarks || []), attr(node, 'name')];
       } else if (name === 'tbl') {
         closeLists();
         const table = await this.table(node, depth, context);
@@ -752,6 +766,8 @@ class DocxReader {
       const v = paragraph.style.getPropertyValue(p);
       if (v) li.style.setProperty(p, v);
     }
+    if (paragraph.dataset.bookmark) li.dataset.bookmark = paragraph.dataset.bookmark;
+    if (paragraph.getAttribute('lang')) li.setAttribute('lang', paragraph.getAttribute('lang'));
     // List Paragraph only gives the indent, which the list has itself
     if (paragraph.dataset.style && paragraph.dataset.style !== 'listParagraph') li.dataset.style = paragraph.dataset.style;
     while (paragraph.firstChild) li.append(paragraph.firstChild);
@@ -781,8 +797,14 @@ class DocxReader {
     if (direct.pageBreakBefore) s.breakBefore = 'page';
     if (direct.background) s.backgroundColor = direct.background;
     const paragraphRun = this.resolveParagraphStyle(style.wordId || direct.style || this.normalId).runProps;
-    const state = { field: null, base: paragraphRun, context, inMain: !!context.main };
+    const state = { field: null, base: paragraphRun, context, inMain: !!context.main, block: element, after: [] };
+    for (const name of this.pendingBookmarks || []) addBookmark(element, name);
+    this.pendingBookmarks = [];
     await this.inline(node, element, depth, state);
+    // The language of the paragraph (its mark or its first run), if it is not the document's.
+    const lang = attr(child(child(child(node, 'pPr'), 'rPr'), 'lang'), 'val') ||
+      attr(node.getElementsByTagNameNS('*', 'lang')[0], 'val');
+    if (lang && /^[a-zA-Z]{2,3}(-[a-zA-Z0-9]{2,8})*$/.test(lang) && lang.toLowerCase() !== this.defaultLang.toLowerCase()) element.setAttribute('lang', lang);
     // A page break inside the paragraph: the text after it starts a new paragraph on the next page.
     const elements = [element];
     let marker = element.querySelector('[data-ws-break]');
@@ -817,6 +839,8 @@ class DocxReader {
       hr.className = 'ws-page-break';
       elements.unshift(hr);
     }
+    // the text of text boxes anchored in the paragraph follows it
+    elements.push(...state.after);
     return { elements, props: direct };
   }
 
@@ -839,6 +863,14 @@ class DocxReader {
         }
         case 'commentRangeStart': case 'commentRangeEnd':
           if (state.inMain) this.commentMark(node);
+          break;
+        case 'bookmarkStart': {
+          const name = attr(node, 'name');
+          if (name && name !== '_GoBack' && state.block) addBookmark(state.block, name);
+          break;
+        }
+        case 'oMath': case 'oMathPara':
+          out.append(mathSpan(node));
           break;
         case 'hyperlink': {
           const id = attr(node, 'id');
@@ -945,12 +977,14 @@ class DocxReader {
         case 'drawing': case 'pict': case 'object': {
           const img = await this.picture(node);
           if (img) out.append(img);
+          else await this.textBoxes(node, state);
           break;
         }
         case 'AlternateContent': {
           const choice = child(node, 'Choice') || child(node, 'Fallback');
           const img = choice ? await this.picture(choice) : null;
           if (img) out.append(img);
+          else if (choice) await this.textBoxes(choice, state);
           break;
         }
         case 'footnoteReference': case 'endnoteReference': {
@@ -962,6 +996,17 @@ class DocxReader {
         }
         default: break;  // footnoteRef (the number inside a note), lastRenderedPageBreak, ...
       }
+    }
+  }
+
+  // The paragraphs of text boxes (DrawingML wps:txbx or VML v:textbox): Words has no text boxes, so
+  // their text becomes paragraphs after the paragraph that anchors them.
+  async textBoxes(node, state) {
+    if (state.context.inTextBox) return;
+    for (const box of node.getElementsByTagNameNS('*', 'txbxContent')) {
+      const holder = document_createElement('div');
+      await this.blocks(box, holder, 1, { ...state.context, inTextBox: true });
+      state.after.push(...holder.childNodes);
     }
   }
 
@@ -1260,6 +1305,15 @@ function styledSpan(p, base, reader) {
   if (p.spacing) s.letterSpacing = `${p.spacing}pt`;
   if (differs('features')) s.fontFeatureSettings = p.features;
   return span.getAttribute('style') ? span : null;
+}
+
+// An equation (Office Math): its text in a line, in italics as in Word.
+function mathSpan(node) {
+  const span = document_createElement('span');
+  span.style.fontFamily = "'Cambria Math', 'STIX Two Math', serif";
+  span.style.fontStyle = 'italic';
+  span.textContent = [...node.getElementsByTagNameNS('*', 't')].map((t) => t.textContent).join('');
+  return span;
 }
 
 function base64(bytes) {

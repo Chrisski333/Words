@@ -63,6 +63,16 @@ function color(value) {
 
 export class FormatError extends Error {}
 
+// Document properties (File > Properties): title, author, subject, keywords. They are read from and
+// written to DOCX (docProps/core.xml), ODT (meta.xml), RTF (\\info) and PDF.
+export const PROPERTY_KEYS = ['title', 'author', 'subject', 'keywords'];
+
+export function cleanProperties(p) {
+  const out = {};
+  for (const k of PROPERTY_KEYS) out[k] = String(p?.[k] ?? '').replace(/[\u0000-\u001f]+/g, ' ').trim().slice(0, 1000);
+  return out;
+}
+
 // Parses the text of a file. Returns {html, page, hf, styles, extras}.
 export function parseTxtp(text) {
   const xml = new DOMParser().parseFromString(text, 'application/xml');
@@ -101,6 +111,9 @@ export function parseTxtp(text) {
         break;
       case 'library': result.library = libraryFromElement(child); break;
       case 'media': result.media = MediaStore.fromElement(child); break;
+      case 'properties':
+        result.properties = cleanProperties(Object.fromEntries(PROPERTY_KEYS.map((k) => [k, child.getAttribute(k) || ''])));
+        break;
       default: break;
     }
   }
@@ -285,6 +298,9 @@ function paragraph(node, depth) {
   if (flag(node, 'bibliography')) block.dataset.bibliography = '1';
   if (flag(node, 'toc')) block.dataset.toc = '1';
   if (node.getAttribute('columns')) block.dataset.columns = node.getAttribute('columns').slice(0, 200);
+  if (node.getAttribute('bookmark')) block.dataset.bookmark = node.getAttribute('bookmark').slice(0, 2000);
+  const lang = node.getAttribute('lang');
+  if (lang && /^[a-zA-Z]{2,3}(-[a-zA-Z0-9]{2,8})*$/.test(lang)) block.setAttribute('lang', lang);
   for (const child of node.children) {
     if (child.nodeName === 'r') block.append(run(child));
     else if (child.nodeName === 'img') {
@@ -561,6 +577,8 @@ export async function writeTxtp(doc, rootName, appVersion) {
     }
     w.close('styles');
   }
+  const props = cleanProperties(doc.properties);
+  if (PROPERTY_KEYS.some((k) => props[k])) w.open('properties', Object.fromEntries(PROPERTY_KEYS.map((k) => [k, props[k] || undefined])), true);
   // the library and media belong before the body, the others after it
   if (doc.library && (!doc.library.isEmpty || doc.library.style !== 'author-year')) w.raw(libraryToXml(doc.library));
   else for (const extra of doc.extras || []) if (/^<library\b/.test(extra)) w.raw(extra);
@@ -708,6 +726,9 @@ async function writeParagraph(w, block, list) {
   if (block.dataset.bibliography) attrs.bibliography = 1;
   if (block.dataset.toc) attrs.toc = 1;
   if (block.dataset.columns) attrs.columns = block.dataset.columns;
+  if (block.dataset.bookmark) attrs.bookmark = block.dataset.bookmark;
+  const lang = block.getAttribute('lang') || (list ? block.closest('li')?.getAttribute('lang') : null);
+  if (lang) attrs.lang = lang;
   if (list) {
     attrs.listStyle = list.style;
     attrs.listIndent = list.indent;

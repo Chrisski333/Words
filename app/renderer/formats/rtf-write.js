@@ -8,7 +8,8 @@
 // setup. Text outside ASCII is written as \uN with a "?" for old readers.
 
 import { sectionGroups } from '../columns.js';
-import { imageToPngBase64, tableGrid, cssColorToHex } from './txtp.js';
+import { imageToPngBase64, tableGrid, cssColorToHex, cleanProperties } from './txtp.js';
+import { LANG_IDS } from './rtf-read.js';
 import { mergeFormat, points } from './docx-write.js';
 import { WORD_STYLE_NAMES, isBuiltIn } from '../styles.js';
 import { pageSizeMm } from '../pages.js';
@@ -63,6 +64,7 @@ function signed(code) {
 class RtfWriter {
   constructor(doc) {
     this.doc = doc;
+    this.lang = /^[a-zA-Z]{2,3}(-[a-zA-Z0-9]{2,8})*$/.test(doc.lang || '') ? doc.lang : 'de-DE';
     this.fonts = ['Calibri'];
     this.colors = [];
     this.lists = [];       // list table entries (RTF)
@@ -237,8 +239,18 @@ class RtfWriter {
 
   async paragraph(block, context, extra = {}) {
     const props = this.paragraphProps(block, { ...extra, inTable: extra.inTable || context.inTable });
-    const runs = await this.inline(block, {}, context, 0);
-    return `${props} ${runs}\\par\n`;
+    // the language of the paragraph, if it is not the document's
+    const lang = block.closest?.('[lang]')?.getAttribute('lang');
+    const format = lang && lang !== this.lang && LANG_IDS[lang] ? { lang: LANG_IDS[lang] } : {};
+    const runs = await this.inline(block, format, context, 0);
+    return `${props} ${this.bookmarks(block)}${runs}\\par\n`;
+  }
+
+  // Bookmarks of a block (data-bookmark), as targets of internal links.
+  bookmarks(block) {
+    const own = block.dataset?.bookmark ? block : block.nodeName === 'P' && block.parentElement?.nodeName === 'LI' && !block.previousElementSibling ? block.parentElement : null;
+    return (own?.dataset.bookmark || '').split(' ').filter(Boolean)
+      .map((n) => `{\\*\\bkmkstart ${rtfText(n)}}{\\*\\bkmkend ${rtfText(n)}}`).join('');
   }
 
   async inline(node, format, context, depth) {
@@ -268,7 +280,7 @@ class RtfWriter {
       }
       if (tag === 'A' && child.getAttribute('href')) {
         const href = child.getAttribute('href');
-        const instr = href.startsWith('#') ? `HYPERLINK \\\\l "${href.slice(1)}"` : `HYPERLINK "${href}"`;
+        const instr = href.startsWith('#') ? `HYPERLINK \\l "${href.slice(1)}"` : `HYPERLINK "${href}"`;
         const inner = await this.inline(child, { ...mergeFormat(format, child), link: true }, context, depth + 1);
         out += `{\\field{\\*\\fldinst {${rtfText(instr)}}}{\\fldrslt {${inner}}}}`;
         continue;
@@ -308,6 +320,8 @@ class RtfWriter {
     if (f.caps) p += '\\caps';
     if (f.smallCaps) p += '\\scaps';
     if (f.spacing) p += `\\expndtw${Math.round(f.spacing * 20)}`;
+    if (typeof f.lang === 'number') p += `\\lang${f.lang}`;
+    else if (f.lang && LANG_IDS[f.lang] && f.lang !== this.lang) p += `\\lang${LANG_IDS[f.lang]}`;
     let body = rtfText(text);
     if (context.fields) {
       body = body.replace(/\{PAGE\}|\\\{PAGE\\\}/g, '{\\field{\\*\\fldinst { PAGE }}{\\fldrslt {1}}}')
@@ -621,11 +635,13 @@ class RtfWriter {
     const colors = `{\\colortbl ;${this.colors.map((c) => `\\red${parseInt(c.slice(1, 3), 16)}\\green${parseInt(c.slice(3, 5), 16)}\\blue${parseInt(c.slice(5, 7), 16)};`).join('')}}`;
     const pictures = this.listPictures?.length ? `{\\*\\listpicture${this.listPictures.join('')}}` : '';
     const lists = this.lists.length ? `{\\*\\listtable${pictures}${this.lists.join('')}}{\\*\\listoverridetable${this.lists.map((_, i) => `{\\listoverride\\listid${i + 1}\\listoverridecount0\\ls${i + 1}}`).join('')}}` : '';
-    const info = `{\\info${doc.title ? `{\\title ${rtfText(doc.title)}}` : ''}{\\*\\generator AUTEVICO Bureau Words;}}`;
+    const props = cleanProperties(doc.properties);
+    const info = `{\\info${['title', 'subject', 'author', 'keywords'].map((k) => (props[k] ? `{\\${k} ${rtfText(props[k])}}` : '')).join('')}` +
+      '{\\*\\generator AUTEVICO Bureau Words;}}';
     const cols = (def) => (def && def.count > 1
       ? `\\cols${def.count}\\colsx${Math.round(def.gap * MM_TWIPS)}${def.separator ? '\\linebetcol' : ''}` : '');
     body = body.replace(/\u0000SECT(\d+)\u0000/g, (_, i) => section + cols(groups[Number(i)].def));
-    const rtf = `{\\rtf1\\ansi\\ansicpg1252\\deff0\\uc1\n${fonts}\n${colors}\n${sheet}\n${lists}\n${info}\n${page}\n${section}${cols(groups[0].def)}\n${headers}${body}}\n`;
+    const rtf = `{\\rtf1\\ansi\\ansicpg1252\\deff0${LANG_IDS[this.lang] ? `\\deflang${LANG_IDS[this.lang]}` : ''}\\uc1\n${fonts}\n${colors}\n${sheet}\n${lists}\n${info}\n${page}\n${section}${cols(groups[0].def)}\n${headers}${body}}\n`;
     return new TextEncoder().encode(rtf);
   }
 }

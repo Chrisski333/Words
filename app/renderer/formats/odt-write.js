@@ -9,7 +9,7 @@
 
 import { isSection, odtSectionProps, parseColumns } from '../columns.js';
 import { ZipWriter } from './zip.js';
-import { imageToPngBase64, tableGrid, cssColorToHex } from './txtp.js';
+import { imageToPngBase64, tableGrid, cssColorToHex, cleanProperties } from './txtp.js';
 import { mergeFormat, points } from './docx-write.js';
 import { pageSizeMm } from '../pages.js';
 import { sanitizeFragment } from '../sanitize.js';
@@ -161,7 +161,15 @@ function textPropsXml(f, fonts) {
   if (f.smallCaps) a += ' fo:font-variant="small-caps"';
   if (f.caps) a += ' fo:text-transform="uppercase"';
   if (f.spacing) a += ` fo:letter-spacing="${pt(f.spacing)}"`;
+  if (f.lang) a += langAttrs(f.lang);
   return a ? `<style:text-properties${a}/>` : '';
+}
+
+// fo:language and fo:country of a language tag ("de-DE").
+function langAttrs(lang) {
+  const [language, country] = String(lang).split('-');
+  if (!/^[a-zA-Z]{2,3}$/.test(language || '')) return '';
+  return ` fo:language="${language.toLowerCase()}"${country && /^[a-zA-Z0-9]{2,3}$/.test(country) ? ` fo:country="${country.toUpperCase()}"` : ' fo:country="none"'}`;
 }
 
 // The names of the built-in styles in LibreOffice
@@ -190,6 +198,7 @@ export function styleName(id) {
 class OdtWriter {
   constructor(doc) {
     this.doc = doc;
+    this.lang = /^[a-zA-Z]{2,3}(-[a-zA-Z0-9]{2,8})*$/.test(doc.lang || '') ? doc.lang : 'de-DE';
     this.fonts = new Set();
     this.media = [];
     this.pictureCount = 0;
@@ -270,6 +279,12 @@ class OdtWriter {
     return out;
   }
 
+  // Bookmarks of a block (data-bookmark), as targets of internal links.
+  bookmarks(block) {
+    const own = block.dataset?.bookmark ? block : block.nodeName === 'P' && block.parentElement?.nodeName === 'LI' && !block.previousElementSibling ? block.parentElement : null;
+    return (own?.dataset.bookmark || '').split(' ').filter(Boolean).map((n) => `<text:bookmark text:name="${esc(n)}"/>`).join('');
+  }
+
   paragraphStyle(block, extra = {}) {
     let id = 'normal';
     if (/^H[1-6]$/.test(block.nodeName)) id = `heading${block.nodeName[1]}`;
@@ -292,14 +307,17 @@ class OdtWriter {
       attrs += ' style:master-page-name="Standard"';
       if (this.doc.hf.firstNumber !== 1) props.pageNumber = this.doc.hf.firstNumber;
     }
-    const inner = paraPropsXml(props);
+    let inner = paraPropsXml(props);
+    // the language of the paragraph, if it is not the document's
+    const lang = block.closest?.('[lang]')?.getAttribute('lang');
+    if (lang && lang !== this.lang) inner += `<style:text-properties${langAttrs(lang)}/>`;
     const name = inner || attrs.includes('master-page') ? this.auto('paragraph', 'P', inner, attrs) : named;
     return { name, id };
   }
 
   async paragraph(block, context, extra = {}) {
     const { name, id } = this.paragraphStyle(block, extra);
-    const runs = await this.inline(block, {}, { ...context, space: { space: true } }, 0);
+    const runs = this.bookmarks(block) + await this.inline(block, {}, { ...context, space: { space: true } }, 0);
     const level = /^heading([1-6])$/.exec(id);
     if (level && !extra.inList) return `<text:h text:style-name="${name}" text:outline-level="${level[1]}">${runs}</text:h>`;
     return `<text:p text:style-name="${name}">${runs}</text:p>`;
@@ -613,7 +631,7 @@ class OdtWriter {
   namedStyles() {
     const normal = this.doc.styles.get('normal');
     let xml = '<style:default-style style:family="paragraph"><style:paragraph-properties style:tab-stop-distance="1.25cm"/>' +
-      textPropsXml({ font: normal.family || 'Calibri', size: normal.size || 11 }, this.fonts) + '</style:default-style>' +
+      textPropsXml({ font: normal.family || 'Calibri', size: normal.size || 11, lang: this.lang }, this.fonts) + '</style:default-style>' +
       '<style:default-style style:family="graphic"><style:graphic-properties style:wrap="none"/></style:default-style>';
     for (const s of this.doc.styles.styles) {
       const name = styleName(s.id);
@@ -678,8 +696,12 @@ class OdtWriter {
       `<office:automatic-styles>${this.pageLayout(hasHeader, hasFooter)}${this.scopes.styles.xml.join('')}</office:automatic-styles>` +
       `<office:master-styles><style:master-page style:name="Standard" style:page-layout-name="pm1">${master}</style:master-page></office:master-styles></office:document-styles>`;
     const now = new Date().toISOString().replace(/\.\d+Z$/, '');
+    const props = cleanProperties(doc.properties);
     const meta = `<?xml version="1.0" encoding="UTF-8"?>\n<office:document-meta ${NS}><office:meta><meta:generator>AUTEVICO Bureau Words</meta:generator>` +
-      `${doc.title ? `<dc:title>${esc(doc.title)}</dc:title>` : ''}<meta:creation-date>${now}</meta:creation-date><dc:date>${now}</dc:date></office:meta></office:document-meta>`;
+      `${props.title ? `<dc:title>${esc(props.title)}</dc:title>` : ''}${props.subject ? `<dc:subject>${esc(props.subject)}</dc:subject>` : ''}` +
+      props.keywords.split(/\s*[,;]\s*/).filter(Boolean).map((k) => `<meta:keyword>${esc(k)}</meta:keyword>`).join('') +
+      `${props.author ? `<meta:initial-creator>${esc(props.author)}</meta:initial-creator><dc:creator>${esc(props.author)}</dc:creator>` : ''}` +
+      `<dc:language>${esc(this.lang)}</dc:language><meta:creation-date>${now}</meta:creation-date><dc:date>${now}</dc:date></office:meta></office:document-meta>`;
     const manifest = '<?xml version="1.0" encoding="UTF-8"?>\n<manifest:manifest xmlns:manifest="urn:oasis:names:tc:opendocument:xmlns:manifest:1.0" manifest:version="1.3">' +
       '<manifest:file-entry manifest:full-path="/" manifest:version="1.3" manifest:media-type="application/vnd.oasis.opendocument.text"/>' +
       '<manifest:file-entry manifest:full-path="content.xml" manifest:media-type="text/xml"/>' +

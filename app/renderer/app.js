@@ -7,12 +7,13 @@
 import { chooseLanguage, language, loadLanguage, t, plain } from './i18n.js';
 import { el, icon, dialog, message, confirm, prompt, popupMenu, runFromMenu, toast, okCancel } from './ui.js';
 import { Editor, placeCaret } from './editor.js';
+import { bookmarkTarget } from './bookmarks.js';
 import { PAGE_GAP, PageView, PAPER_SIZES, defaultHeaderFooter, defaultPage } from './pages.js';
 import { Ribbon, matchesShortcut } from './ribbon.js';
 import { colorPalette, normalizeColor } from './colors.js';
 import { DEFAULT_FONT, StyleSet, isBuiltIn, quoteFamily, SINGLE_LINE } from './styles.js';
 import { CONTENT_CSS } from './content-css.js';
-import { FormatError, parseTxtp, writeTxtp } from './formats/txtp.js';
+import { FormatError, PROPERTY_KEYS, cleanProperties, parseTxtp, writeTxtp } from './formats/txtp.js';
 import { Comments, CommentsPane, markSelection } from './comments.js';
 import { GrammarChecker } from './grammar.js';
 import { SpellChecker } from './spelling.js';
@@ -70,7 +71,7 @@ const comments = new Comments();
 let styleElement;
 let fonts = COMMON_FONTS;
 const doc = {
-  path: null, name: '', format: 'wsd', styles: new StyleSet(), extras: [], library: new Library(), media: new MediaStore(), lineEnding: null, kind: 'rich', language: null,
+  path: null, name: '', format: 'wsd', styles: new StyleSet(), extras: [], properties: cleanProperties({}), library: new Library(), media: new MediaStore(), lineEnding: null, kind: 'rich', language: null,
   codeModified: false,
 };
 
@@ -340,6 +341,7 @@ function buildCommands() {
       { enabled: () => pdfView.currentPage() < (pdfView.info?.pages.length || 0) - 1 }),
     pdfForm: cmd(t('Fill in form'), 'form', () => pdfView.setFormMode(!pdfView.formMode), { checked: () => pdfView.formMode, enabled: () => !!pdfView.info?.hasForm }),
     pdfProperties: cmd(t('Properties...'), 'properties', () => pdfAction(() => pdfView.properties())),
+    properties: cmd(t('Properties...'), 'properties', () => documentProperties()),
     pdfOutline: cmd(t('Bookmarks'), 'outline', () => togglePdfOutline(), { checked: () => !document.getElementById('outline-pane').hidden }),
     pdfToText: cmd(t('Edit as text'), 'totext', () => pdfToText(), { tip: t('Converts the PDF file into a text document') }),
     pdfCheck: cmd(t('PDF/A check'), 'pdfacheck', () => pdfCheck(), { tip: t('Checks whether the file meets the PDF/A requirements') }),
@@ -1204,7 +1206,7 @@ const PDF_COMMANDS = new Set(['newDoc', 'open', 'save', 'saveAs', 'print', 'sett
 
 function commandAllowed(id) {
   if (doc.kind === 'code') return CODE_COMMANDS.has(id);
-  if (doc.kind === 'pdf') return PDF_COMMANDS.has(id) || id.startsWith('pdf');
+  if (doc.kind === 'pdf') return PDF_COMMANDS.has(id) || id.startsWith('pdf') || id === 'properties';
   return !id.startsWith('pdf');
 }
 
@@ -2382,7 +2384,7 @@ function buildBackstage() {
   const stage = document.getElementById('backstage');
   const nav = el('nav', { class: 'bs-nav' },
     el('button', { type: 'button', class: 'bs-back', onclick: () => showBackstage(false) }, icon('back', 24), t('Back')),
-    ...['newDoc', 'open', 'save', 'saveAs', 'exportPdf', 'print'].map((id) => bsItem(id)),
+    ...['newDoc', 'open', 'save', 'saveAs', 'exportPdf', 'print', 'properties'].map((id) => bsItem(id)),
     el('div', { class: 'bs-gap' }),
     ...['settings', 'about', ...(info.mobile ? [] : ['quit'])].map((id) => bsItem(id)));
   const pane = el('div', { class: 'bs-pane' });
@@ -2466,6 +2468,7 @@ function newDocument() {
   doc.format = settings.defaultFormat === 'html' ? 'html' : settings.defaultFormat === 'txtp' ? 'txtp' : 'wsd';
   doc.styles = new StyleSet();
   doc.extras = [];
+  doc.properties = cleanProperties({});
   doc.library = new Library();
   doc.media = new MediaStore();
   mediaPlayer.close();
@@ -2527,7 +2530,7 @@ function extensionOf(p) {
 function documentState() {
   return {
     html: editor.html(), page: view.page, hf: view.hf, noteFormats: view.noteFormats, styles: doc.styles, extras: doc.extras,
-    comments: comments.used(editor.root), library: doc.library, media: doc.media,
+    comments: comments.used(editor.root), library: doc.library, media: doc.media, properties: doc.properties,
     lang: (settings.spellLanguages || [])[0] || language(),
   };
 }
@@ -2630,6 +2633,7 @@ async function loadFile(file) {
     doc.format = format;
     doc.styles = parsed.styles || new StyleSet();
     doc.extras = parsed.extras || [];
+    doc.properties = cleanProperties(parsed.properties);
     doc.library = parsed.library || new Library();
     doc.media = parsed.media || new MediaStore();
     doc.settingsModified = false;
@@ -2833,7 +2837,7 @@ function printStructure() {
     const href = a.getAttribute('href');
     let target = null;
     if (href.startsWith('#')) {
-      const node = document.getElementById(decodeURIComponent(href.slice(1)));
+      const node = bookmarkTarget(editor.root, href.slice(1));
       if (!node || !editor.root.contains(node)) continue;
       target = place(node.getBoundingClientRect());
     } else if (!/^(https?:|mailto:)/i.test(href)) continue;
@@ -2897,6 +2901,26 @@ async function pdfVersionDialog(title, choice, current) {
   return { version: pdfa.value ? '' : version.value, pdfa: pdfa.value };
 }
 
+// File > Properties: title, author, subject and keywords of the document (or of the open PDF).
+async function documentProperties() {
+  if (doc.kind === 'pdf') {
+    await pdfAction(() => pdfView.properties());
+    return;
+  }
+  const fields = {};
+  const row = (key, label) => {
+    fields[key] = el('input', { value: doc.properties[key] || '' });
+    return el('label', { class: 'field' }, el('span', null, label), fields[key]);
+  };
+  const ok = await dialog(t('Document properties'), el('div', { class: 'pdf-form' },
+    row('title', t('Title')), row('author', t('Author')), row('subject', t('Subject')), row('keywords', t('Keywords'))), okCancel());
+  if (!ok) return;
+  const values = cleanProperties(Object.fromEntries(Object.entries(fields).map(([k, v]) => [k, v.value])));
+  if (PROPERTY_KEYS.every((k) => values[k] === doc.properties[k])) return;
+  doc.properties = values;
+  markModified(true);
+}
+
 async function exportPdf() {
   if (info.platform === 'android') {
     message(t('Export as PDF'), t('This function is not available on this system yet.'));
@@ -2917,7 +2941,7 @@ async function exportPdf() {
     const state = documentState();
     const lang = (settings.spellLanguages || [])[0] || language();
     const options = {
-      version: choice.version, pdfa: choice.pdfa, title: doc.name.replace(/\.[^.]+$/, ''), author: '', subject: '', keywords: '',
+      version: choice.version, pdfa: choice.pdfa, ...doc.properties, title: doc.properties.title || doc.name.replace(/\.[^.]+$/, ''),
       lang, ...structure, sourceName: '', source: '',
     };
     if (/^3|^4f/.test(choice.pdfa)) {

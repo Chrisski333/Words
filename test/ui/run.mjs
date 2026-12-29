@@ -3,7 +3,7 @@
 //
 // UI test of the program in WebKitGTK (Linux) through tauri-driver and WebKitWebDriver:
 //   xvfb-run node test/ui/run.mjs src-tauri/target/debug/words
-// Needs tauri-driver (cargo install tauri-driver) and WebKitWebDriver (webkit2gtk-driver) and
+// Needs tauri-driver (cargo install tauri-driver) and WebKitWebDriver (package webkitgtk-webdriver, before Ubuntu 26.04 webkit2gtk-driver) and
 // Hunspell dictionaries (src-tauri/dictionaries or /usr/share/hunspell) for en-US.
 
 import { spawn } from 'node:child_process';
@@ -157,6 +157,66 @@ try {
     await s.exec("[...document.querySelectorAll('.popup-menu .popup-item')].find((b) => b.textContent === 'test').click()");
     await wait(1500);
     assert.match(await s.exec("return document.getElementById('editor').innerText"), /a test and/);
+  });
+  await test('DOCX, ODT and RTF: bookmarks, languages, properties', async () => {
+    const r = await s.run(`
+      const [dw, dr, ow, or, rw, rr, st, pg, nt] = await Promise.all(['formats/docx-write.js', 'formats/docx-read.js',
+        'formats/odt-write.js', 'formats/odt-read.js', 'formats/rtf-write.js', 'formats/rtf-read.js', 'styles.js', 'pages.js', 'notes.js']
+        .map((f) => import(new URL(f, location.href).href)));
+      const doc = {
+        html: '<p data-bookmark="ziel">Ziel</p><p lang="en-US">English text</p><ul><li data-bookmark="punkt">Punkt</li></ul><p><a href="#ziel">Sprung</a></p>',
+        page: pg.defaultPage(), hf: pg.defaultHeaderFooter(), styles: new st.StyleSet(), noteFormats: nt.defaultNoteFormats(),
+        extras: [], comments: [], lang: 'de-DE',
+        properties: { title: 'Titel', author: 'Autorin', subject: 'Thema', keywords: 'eins, zwei' },
+      };
+      const out = { files: {} };
+      for (const [name, write, read] of [['docx', dw.writeDocx, dr.parseDocx], ['odt', ow.writeOdt, or.parseOdt], ['rtf', rw.writeRtf, rr.parseRtf]]) {
+        let bytes = await write(doc);
+        if (typeof bytes === 'string') bytes = new TextEncoder().encode(bytes);
+        out.files[name] = btoa(Array.from(bytes, (b) => String.fromCharCode(b)).join(''));
+        const back = await read(bytes);
+        const holder = document.createElement('div');
+        holder.innerHTML = back.html;
+        out[name] = {
+          bookmarks: [...holder.querySelectorAll('[data-bookmark]')].map((e) => e.dataset.bookmark).join(','),
+          lang: [...holder.querySelectorAll('[lang]')].map((e) => e.getAttribute('lang')).join(','),
+          link: holder.querySelector('a')?.getAttribute('href'),
+          props: Object.values(back.properties || {}).join('|'),
+        };
+      }
+      return out;
+    `);
+    assert.ok(!r.error, r.error);
+    // WORDS_FORMATS_OUT=<dir>: keep the written files (to check them with other programs)
+    if (process.env.WORDS_FORMATS_OUT) for (const [f, b64] of Object.entries(r.files)) fs.writeFileSync(path.join(process.env.WORDS_FORMATS_OUT, `test.${f}`), Buffer.from(b64, 'base64'));
+    for (const f of ['docx', 'odt', 'rtf']) {
+      assert.deepEqual(r[f], { bookmarks: 'ziel,punkt', lang: 'en-US', link: '#ziel', props: 'Titel|Autorin|Thema|eins, zwei' }, f);
+    }
+  });
+  await test('tracked changes and text boxes are read', async () => {
+    const r = await s.run(`
+      const [zip, dr, or, rr] = await Promise.all(['formats/zip.js', 'formats/docx-read.js', 'formats/odt-read.js', 'formats/rtf-read.js']
+        .map((f) => import(new URL(f, location.href).href)));
+      const text = async (html) => { const d = document.createElement('div'); d.innerHTML = html; return [...d.children].map((c) => c.textContent).join(' ').replace(/\\s+/g, ' ').trim(); };
+      const W = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:wps="http://schemas.microsoft.com/office/word/2010/wordprocessingShape" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"';
+      const dz = new zip.ZipWriter();
+      dz.add('[Content_Types].xml', '<?xml version="1.0"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>');
+      dz.add('_rels/.rels', '<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>');
+      dz.add('word/document.xml', '<?xml version="1.0"?><w:document ' + W + '><w:body><w:p><w:r><w:t xml:space="preserve">Alt </w:t></w:r><w:del w:id="1"><w:r><w:delText>weg</w:delText></w:r></w:del><w:ins w:id="2"><w:r><w:t>Neu</w:t></w:r></w:ins>' +
+        '<w:r><w:drawing><wp:anchor><a:graphic><a:graphicData><wps:wsp><wps:txbx><w:txbxContent><w:p><w:r><w:t>Box text</w:t></w:r></w:p></w:txbxContent></wps:txbx></wps:wsp></a:graphicData></a:graphic></wp:anchor></w:drawing></w:r></w:p></w:body></w:document>');
+      const docx = await text((await dr.parseDocx(await dz.finish())).html);
+      const T = 'xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0" xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0" xmlns:dc="http://purl.org/dc/elements/1.1/"';
+      const oz = new zip.ZipWriter();
+      oz.add('mimetype', 'application/vnd.oasis.opendocument.text', false);
+      oz.add('content.xml', '<?xml version="1.0"?><office:document-content ' + T + '><office:body><office:text><text:tracked-changes><text:changed-region text:id="c1"><text:deletion><text:p>weg</text:p></text:deletion></text:changed-region></text:tracked-changes>' +
+        '<text:p>Alt <text:change text:change-id="c1"/>Neu<draw:frame><draw:text-box><text:p>Box text</text:p></draw:text-box></draw:frame></text:p></office:text></office:body></office:document-content>');
+      const odt = await text((await or.parseOdt(await oz.finish())).html);
+      const rtfSource = '{\\\\rtf1\\\\ansi{\\\\info{\\\\title T}}Alt {\\\\deleted weg}Neu{\\\\shp{\\\\*\\\\shpinst{\\\\sp{\\\\sn shapeType}{\\\\sv 202}}{\\\\shptxt Box text\\\\par}}{\\\\shprslt Fallback}}\\\\par}';
+      const rtf = await text((await rr.parseRtf(new TextEncoder().encode(rtfSource))).html);
+      return { docx, odt, rtf };
+    `);
+    assert.ok(!r.error, r.error);
+    for (const f of ['docx', 'odt', 'rtf']) assert.equal(r[f], 'Alt Neu Box text', f);
   });
   await test('no script errors', async () => {
     assert.deepEqual(await s.exec('return window.__errs || []'), []);

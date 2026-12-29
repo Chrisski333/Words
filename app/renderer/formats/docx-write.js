@@ -10,7 +10,7 @@
 import { docxCols, sectionGroups } from '../columns.js';
 import { cssToFeatures, ligatureChoice } from '../typography.js';
 import { ZipWriter } from './zip.js';
-import { imageToPngBase64, tableGrid, cssColorToHex } from './txtp.js';
+import { imageToPngBase64, tableGrid, cssColorToHex, cleanProperties } from './txtp.js';
 import { pageSizeMm } from '../pages.js';
 import { sanitizeFragment } from '../sanitize.js';
 import { DOCX_FORMATS, definitionOf } from '../lists.js';
@@ -65,6 +65,7 @@ export function points(value) {
 class DocxWriter {
   constructor(doc) {
     this.doc = doc;
+    this.lang = /^[a-zA-Z]{2,3}(-[a-zA-Z0-9]{2,8})*$/.test(doc.lang || '') ? doc.lang : 'de-DE';
     this.rels = [];          // {id, type, target, external}
     this.media = [];         // {name, data}
     this.abstracts = [];     // numbering definitions (XML)
@@ -167,8 +168,25 @@ class DocxWriter {
   }
 
   async paragraph(block, context, extra = {}) {
-    const runs = await this.inline(block, {}, context, 0);
-    return `<w:p>${this.paragraphProps(block, extra)}${runs}</w:p>`;
+    const runs = await this.inline(block, this.langFormat(block), context, 0);
+    return `<w:p>${this.paragraphProps(block, extra)}${this.bookmarks(block)}${runs}</w:p>`;
+  }
+
+  // The language of a block that differs from the document's: on every run.
+  langFormat(block) {
+    const lang = block.closest?.('[lang]')?.getAttribute('lang');
+    return lang && lang !== this.lang ? { lang } : {};
+  }
+
+  // Bookmarks of a block (data-bookmark), as targets of internal links.
+  bookmarks(block) {
+    const names = (block.dataset?.bookmark || '').split(' ').filter(Boolean);
+    let out = '';
+    for (const name of names) {
+      this.bookmarkId = (this.bookmarkId || 0) + 1;
+      out += `<w:bookmarkStart w:id="${this.bookmarkId}" w:name="${esc(name.slice(0, 40))}"/><w:bookmarkEnd w:id="${this.bookmarkId}"/>`;
+    }
+    return out;
   }
 
   // The runs of a paragraph; "format" is the inherited character format.
@@ -298,7 +316,7 @@ class DocxWriter {
               c.remove();
             }
           }
-          out += `<w:p>${this.paragraphProps(li, { numId, level, pageBreakBefore: pageBreak, styleId: 'ListParagraph' })}${await this.inline(own, {}, context, 0)}</w:p>`;
+          out += `<w:p>${this.paragraphProps(li, { numId, level, pageBreakBefore: pageBreak, styleId: 'ListParagraph' })}${this.bookmarks(li)}${await this.inline(own, this.langFormat(li), context, 0)}</w:p>`;
           for (const p of extra) {
             out += await this.paragraph(p, context, { indentOnly: this.listIndent(numId, level) });
           }
@@ -677,7 +695,7 @@ class DocxWriter {
     zip.add('docProps/app.xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/extended-properties"><Application>Words</Application></Properties>');
     zip.add('word/document.xml', documentXml);
     zip.add('word/_rels/document.xml.rels', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${rels}</Relationships>`);
-    zip.add('word/styles.xml', stylesXml(doc.styles));
+    zip.add('word/styles.xml', stylesXml(doc.styles, this.lang));
     zip.add('word/settings.xml', settingsXml(hf, formats));
     zip.add('word/numbering.xml', this.numberingXml());
     if (this.picBullets?.length) {
@@ -713,6 +731,7 @@ export function mergeFormat(format, element) {
   if (tag === 'SUP') f.vertAlign = 'superscript';
   if (tag === 'CODE') f.font = 'Consolas';
   if (tag === 'SPAN' && element.dataset.style) f.charStyle = element.dataset.style;
+  if (element.lang && /^[a-zA-Z]{2,3}(-[a-zA-Z0-9]{2,8})*$/.test(element.lang)) f.lang = element.lang;
   const s = element.style;
   if (!s) return f;
   if (s.fontWeight) f.bold = s.fontWeight === 'bold' || parseInt(s.fontWeight, 10) >= 600;
@@ -786,6 +805,7 @@ function runProps(f) {
   if (f.underline) p += `<w:u w:val="${f.underline}"/>`;
   if (f.background) p += `<w:shd w:val="clear" w:color="auto" w:fill="${f.background.slice(1)}"/>`;
   if (f.vertAlign) p += `<w:vertAlign w:val="${f.vertAlign}"/>`;
+  if (f.lang) p += `<w:lang w:val="${esc(f.lang)}"/>`;
   p += featureProps(f.features);
   return p ? `<w:rPr>${p}</w:rPr>` : '';
 }
@@ -863,12 +883,12 @@ function styleXml(s) {
     `${quick}<w:pPr>${pPr}</w:pPr><w:rPr>${rPr}</w:rPr></w:style>`;
 }
 
-function stylesXml(styles) {
+function stylesXml(styles, lang) {
   const normal = styles.get('normal');
   const font = esc(normal.family || 'Calibri');
   let xml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<w:styles ${NS}>` +
     `<w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="${font}" w:eastAsia="${font}" w:hAnsi="${font}" w:cs="${font}"/>` +
-    `<w:sz w:val="${Math.round(normal.size * 2)}"/><w:szCs w:val="${Math.round(normal.size * 2)}"/><w:lang w:val="de-DE"/></w:rPr></w:rPrDefault>` +
+    `<w:sz w:val="${Math.round(normal.size * 2)}"/><w:szCs w:val="${Math.round(normal.size * 2)}"/><w:lang w:val="${esc(lang)}"/></w:rPr></w:rPrDefault>` +
     '<w:pPrDefault><w:pPr><w:spacing w:after="160" w:line="259" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults>';
   for (const s of styles.styles) xml += styleXml(s);
   xml += '<w:style w:type="character" w:default="1" w:styleId="DefaultParagraphFont"><w:name w:val="Default Paragraph Font"/><w:uiPriority w:val="1"/><w:semiHidden/></w:style>' +
@@ -904,14 +924,16 @@ function contentTypes(parts) {
 }
 
 function coreXml(doc) {
+  const p = cleanProperties(doc.properties);
   const now = new Date().toISOString().replace(/\.\d+Z$/, 'Z');
   return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" ' +
     'xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">' +
-    `${doc.title ? `<dc:title>${esc(doc.title)}</dc:title>` : ''}${doc.author ? `<dc:creator>${esc(doc.author)}</dc:creator>` : ''}` +
+    `${p.title ? `<dc:title>${esc(p.title)}</dc:title>` : ''}${p.subject ? `<dc:subject>${esc(p.subject)}</dc:subject>` : ''}` +
+    `${p.author ? `<dc:creator>${esc(p.author)}</dc:creator>` : ''}${p.keywords ? `<cp:keywords>${esc(p.keywords)}</cp:keywords>` : ''}` +
     `<dcterms:created xsi:type="dcterms:W3CDTF">${now}</dcterms:created><dcterms:modified xsi:type="dcterms:W3CDTF">${now}</dcterms:modified></cp:coreProperties>`;
 }
 
-// doc: {html, page, hf, styles, noteFormats, title, author}. Returns the bytes of the file.
+// doc: {html, page, hf, styles, noteFormats, properties, lang}. Returns the bytes of the file.
 export async function writeDocx(doc) {
   return new DocxWriter(doc).write();
 }
