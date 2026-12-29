@@ -579,7 +579,7 @@ export class Editor extends EventTarget {
       const r = this.range() || this.lastRange;
       let block = r ? this.blockOf(r.startContainer) : null;
       while (block && block.parentElement !== this.root && !['TD', 'TH'].includes(block.parentElement?.nodeName) &&
-             !block.parentElement.classList.contains('ws-columns')) {
+             !block.parentElement.classList.contains('ws-columns') && !block.parentElement.classList.contains('ws-col')) {
         block = block.parentElement;
       }
       if (!block) {

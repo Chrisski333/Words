@@ -318,6 +318,10 @@ export function cleanForSave(root) {
     }
   }
   for (const div of clone.querySelectorAll('div.ws-columns')) {
+    // the column containers of columns of different widths (columns.js)
+    for (const col of [...div.children]) if (col.classList.contains('ws-col')) col.replaceWith(...col.childNodes);
+    div.classList.remove('ws-unequal', 'ws-col-sep');
+    for (const prop of ['grid-template-columns', '--ws-col-gap', 'column-count', 'column-gap', 'column-rule']) div.style.removeProperty(prop);
     div.style.removeProperty('height');
     div.style.removeProperty('column-fill');
     if (!div.getAttribute('style')) div.removeAttribute('style');

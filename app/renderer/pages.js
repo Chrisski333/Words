@@ -12,7 +12,7 @@
 // Headers and footers are drawn into the margins of every sheet, with {PAGE} and {PAGES}
 // replaced by the page number and the number of pages.
 
-import { COLUMN_WRAP, isSection, mergeContinuations, splitSections, styleSections } from './columns.js';
+import { COLUMN_WRAP, flowColumns, isSection, mergeContinuations, splitSections, styleSections } from './columns.js';
 import { el } from './ui.js';
 import { formatNumber } from './numbering.js';
 import { defaultNoteFormats, kindOf, noteLabels, noteMarks } from './notes.js';
@@ -140,8 +140,11 @@ export class PageView extends EventTarget {
       this.paginate(g);
     } else {
       this.clearHelpers();
-      if (!COLUMN_WRAP) this.editor.keepSelection(() => mergeContinuations(root));
-      styleSections(root);
+      this.editor.keepSelection(() => {
+        mergeContinuations(root);
+        styleSections(root);
+        flowColumns(root, 0);  // columns of different widths, balanced
+      });
       root.style.width = '';
       root.style.left = '';
       root.style.top = '';
@@ -224,12 +227,12 @@ export class PageView extends EventTarget {
   paginate(g) {
     this.clearHelpers();
     const root = this.editor.root;
-    if (!COLUMN_WRAP) {
-      this.editor.keepSelection(() => {
-        mergeContinuations(root);
-        splitSections(root, g.contentH);
-      });
-    }
+    this.editor.keepSelection(() => {
+      mergeContinuations(root);
+      // columns of different widths: a grid per page; equal columns in WebKit: a container per page
+      flowColumns(root, g.contentH);
+      if (!COLUMN_WRAP) splitSections(root, g.contentH);
+    });
     const z = this.zoom;
     const base = root.getBoundingClientRect();
     const step = g.H + PAGE_GAP;

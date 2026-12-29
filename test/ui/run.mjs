@@ -94,7 +94,8 @@ const paragraphs = Array.from({ length: 60 }, (_, i) => `<p>Absatz ${i + 1}: Lor
   pdf += `trailer\n<</Size ${objects.length + 1}/Root 1 0 R>>\nstartxref\n${xref}\n%%EOF\n`;
   fs.writeFileSync(path.join(files, 'test.pdf'), pdf, 'latin1');
 }
-fs.writeFileSync(path.join(files, 'cols.html'), `<!DOCTYPE html><html><body><p>Before</p><div class="ws-columns" data-columns="TPCOL1|2|50.00,50.00|12.50|1|1">${paragraphs}</div><p>After</p></body></html>`);
+fs.writeFileSync(path.join(files, 'cols.html'), `<!DOCTYPE html><html><body><p>Before</p><div class="ws-columns" data-columns="TPCOL1|2|50.00,50.00|12.50|1|1">${paragraphs}</div><p>After</p>` +
+  `<div class="ws-columns" data-columns="TPCOL1|2|30.00,70.00|12.50|1|1">${paragraphs.replace(/Absatz/g, 'Spalte')}</div><p>End</p></body></html>`);
 
 try {
   let s = await session([path.join(files, 'a.txt'), path.join(files, 'out.pdf')]);
@@ -365,9 +366,27 @@ try {
     await s.keys('#editor', '\uE009s\uE000'); // Ctrl+S
     await wait(2500);
     const saved = fs.readFileSync(path.join(files, 'cols.html'), 'utf8');
-    assert.equal((saved.match(/class="ws-columns"/g) || []).length, 1);
+    assert.equal((saved.match(/class="ws-columns"/g) || []).length, 2);
     assert.equal((saved.match(/Absatz \d+/g) || []).length, 60);
-    assert.ok(!saved.includes('data-ws-cont'));
+    assert.equal((saved.match(/Spalte \d+/g) || []).length, 60);
+    const body = saved.slice(saved.indexOf('<body'));  // (the style sheet names the classes)
+    assert.ok(!body.includes('data-ws-cont') && !body.includes('ws-col"') && !body.includes('ws-unequal'),
+      (body.match(/.{0,120}(data-ws-cont|ws-col"|ws-unequal).{0,80}/) || [''])[0]);
+  });
+  await test('columns of different widths', async () => {
+    const r = await s.exec(`const secs = [...document.querySelectorAll('#editor .ws-columns.ws-unequal')];
+      return secs.map((sec) => [...sec.querySelectorAll(':scope > .ws-col')].map((c) => Math.round(c.getBoundingClientRect().width) + ':' + c.children.length).join('/')).join(' ')`);
+    const pages = r.split(' ').filter(Boolean);
+    assert.ok(pages.length >= 2, r);
+    for (const page of pages) {
+      const [a, b] = page.split('/').map((x) => x.split(':').map(Number));
+      assert.ok(b[0] > a[0] * 2 && b[0] < a[0] * 2.7, `widths ${page}`);
+      assert.ok(a[1] > 0 && b[1] > 0, `both columns have text: ${page}`);
+    }
+    // the text follows in order: column 1, column 2, next page
+    const order = await s.exec("return [...document.querySelectorAll('#editor .ws-unequal .ws-col > p')].map((p) => Number(p.textContent.match(/\\d+/)[0]))");
+    assert.deepEqual(order, order.slice().sort((x, y) => x - y));
+    assert.equal(order.length, 60);
   });
   await test('unsaved changes are asked about before closing', async () => {
     await s.keys('#editor', 'Y');

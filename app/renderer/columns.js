@@ -9,8 +9,9 @@
 // (the definition is TextPAD's text: tag|count|widths in percent|distance in mm|line|balance).
 // The paragraphs outside of such containers have one column. A section starts on a new page,
 // and the text after it too. In the page layout every page of a section is one row of a CSS
-// multi-column container (column-height, column-wrap); different widths are kept in the file
-// but shown as equal columns.
+// multi-column container (column-height, column-wrap). Columns of different widths cannot be made
+// with CSS columns: such a section is a grid of column containers (div.ws-col) instead, and its
+// paragraphs are distributed over them (flowColumns); a paragraph does not break between columns.
 //
 // TextPAD stores the definition on the first paragraph of a section instead; groupSections and
 // flattenSections convert between the two.
@@ -67,8 +68,27 @@ export function styleSections(root) {
   for (const div of root.querySelectorAll('div.ws-columns')) styleSection(div);
 }
 
+export function isUnequal(def) {
+  return def.count > 1 && def.widths.some((w) => Math.abs(w - 100 / def.count) > 0.5);
+}
+
 function styleSection(div) {
   const def = parseColumns(div.dataset.columns);
+  if (isUnequal(def)) {
+    // a grid of column containers (flowColumns)
+    for (const prop of ['column-count', 'column-gap', 'column-rule', 'column-fill', 'height']) div.style.removeProperty(prop);
+    div.classList.add('ws-unequal');
+    div.classList.toggle('ws-col-sep', def.separator);
+    div.style.gridTemplateColumns = def.widths.map((w) => `minmax(0, ${w.toFixed(2)}fr)`).join(' ');
+    div.style.setProperty('--ws-col-gap', `${(def.gap * MM).toFixed(2)}px`);
+    return def;
+  }
+  if (div.classList.contains('ws-unequal')) {
+    unwrapColumns(div);
+    div.classList.remove('ws-unequal', 'ws-col-sep');
+    div.style.removeProperty('grid-template-columns');
+    div.style.removeProperty('--ws-col-gap');
+  }
   div.style.columnCount = String(def.count);
   div.style.columnGap = `${(def.gap * MM).toFixed(2)}px`;
   div.style.columnRule = def.separator ? '1px solid #808080' : '';
@@ -83,7 +103,13 @@ function styleSection(div) {
 // are marked data-ws-cont and joined again before saving (mergeContinuations).
 export const COLUMN_WRAP = typeof CSS !== 'undefined' && CSS.supports('column-wrap', 'wrap') && CSS.supports('column-height', '10px');
 
+// The paragraphs of the column containers of a section go back into the section.
+export function unwrapColumns(section) {
+  for (const col of [...section.children]) if (col.classList.contains('ws-col')) col.replaceWith(...col.childNodes);
+}
+
 export function mergeContinuations(root) {
+  for (const section of root.querySelectorAll('div.ws-columns.ws-unequal')) unwrapColumns(section);
   for (const cont of [...root.querySelectorAll('div.ws-columns[data-ws-cont]')]) {
     const prev = cont.previousElementSibling;
     if (isSection(prev)) {
@@ -100,7 +126,7 @@ export function mergeContinuations(root) {
 // are placed to the right of the container; the first paragraph that reaches them begins the
 // container of the next page.
 export function splitSections(root, height) {
-  for (const head of [...root.querySelectorAll('div.ws-columns:not([data-ws-cont])')]) {
+  for (const head of [...root.querySelectorAll('div.ws-columns:not([data-ws-cont]):not(.ws-unequal)')]) {
     let current = head;
     for (let guard = 0; guard < 1000; guard++) {
       const def = styleSection(current);
@@ -145,6 +171,109 @@ export function splitSections(root, height) {
   }
 }
 
+// Distributes the paragraphs of the sections with columns of different widths over their column
+// containers. height: the height of the text area of a page (page layout), or 0 (web view: the
+// columns are balanced). In the page layout a section that is longer than a page continues in a
+// container per page (data-ws-cont), like splitSections; the last page is balanced if set.
+export function flowColumns(root, height) {
+  for (const head of [...root.querySelectorAll('div.ws-columns.ws-unequal:not([data-ws-cont])')]) {
+    let current = head;
+    for (let guard = 0; guard < 1000 && current; guard++) {
+      const def = styleSection(current);
+      const units = [...current.children].flatMap((c) => (c.classList.contains('ws-col') ? [...c.children] : [c]));
+      const cols = [];
+      for (let i = 0; i < def.count; i++) {
+        const col = document.createElement('div');
+        col.className = 'ws-col';
+        cols.push(col);
+      }
+      current.replaceChildren(...cols);
+      cols[0].append(...units);
+      if (!cols[0].getBoundingClientRect().width) break;  // not shown (yet)
+      if (height > 0) {
+        // fill the columns of this page one after the other
+        for (let i = 0; i < def.count; i++) {
+          const rest = cutAt(cols[i], height);
+          if (!rest.length) break;
+          if (i + 1 < def.count) cols[i + 1].prepend(...rest);
+          else {
+            // the rest continues on the next page
+            const next = document.createElement('div');
+            next.className = 'ws-columns';
+            next.dataset.columns = current.dataset.columns;
+            next.dataset.wsCont = '1';
+            next.append(...rest);
+            current.after(next);
+          }
+        }
+        const last = current.nextElementSibling?.dataset.wsCont ? null : current;
+        if (last && def.balance) balance(cols, def);
+        current = last ? null : current.nextElementSibling;
+      } else {
+        balance(cols, def);
+        current = null;
+      }
+    }
+  }
+}
+
+// The children of a column from the first one that does not fit into the height (at least one stays).
+function cutAt(col, height) {
+  const top = col.getBoundingClientRect().top;
+  const zoom = col.offsetHeight ? col.getBoundingClientRect().height / col.offsetHeight : 1;
+  const children = [...col.children];
+  for (let i = 1; i < children.length; i++) {
+    if ((children[i].getBoundingClientRect().bottom - top) / (zoom || 1) > height + 0.5) return children.slice(i);
+  }
+  return [];
+}
+
+// Balanced columns: the paragraphs of the section are put into the columns so that the longest
+// column is as short as possible (heights measured in the first column, scaled by the widths).
+function balance(cols, def) {
+  const units = cols.flatMap((c) => [...c.children]);
+  if (units.length < 2) return;
+  cols[0].append(...units);
+  const heights = units.map((u) => {
+    const r = u.getBoundingClientRect();
+    const style = getComputedStyle(u);
+    return r.height + (parseFloat(style.marginTop) || 0) + (parseFloat(style.marginBottom) || 0);
+  });
+  const scale = def.widths.map((w) => def.widths[0] / w);
+  const fits = (limit) => {
+    const plan = [];
+    let col = 0;
+    let used = 0;
+    for (let i = 0; i < units.length; i++) {
+      const h = heights[i] * scale[col];
+      if (used > 0 && used + h > limit) {
+        col++;
+        if (col >= cols.length) return null;
+        used = 0;
+      }
+      used += heights[i] * scale[col];
+      plan.push(col);
+    }
+    return plan;
+  };
+  const total = heights.reduce((a, b) => a + b, 0);
+  let lo = Math.max(...heights.map((h, i) => h * Math.min(...scale))) || 1;
+  let hi = total * Math.max(...scale) + 1;
+  let best = fits(hi);
+  for (let step = 0; step < 30 && hi - lo > 1; step++) {
+    const mid = (lo + hi) / 2;
+    const plan = fits(mid);
+    if (plan) {
+      best = plan;
+      hi = mid;
+    } else {
+      lo = mid;
+    }
+  }
+  if (!best) return;
+  units.forEach((u, i) => cols[best[i]].append(u));
+}
+
 function makeSection(def, nodes) {
   const div = document.createElement('div');
   div.className = 'ws-columns';
@@ -159,6 +288,7 @@ function makeSection(def, nodes) {
 }
 
 function unwrap(div) {
+  unwrapColumns(div);
   div.replaceWith(...div.childNodes);
 }
 
@@ -166,21 +296,29 @@ function unwrap(div) {
 export function unitOf(root, node) {
   let n = node?.nodeType === Node.ELEMENT_NODE ? node : node?.parentElement;
   while (n && n !== root) {
-    if (n.parentElement === root || isSection(n.parentElement)) return n;
+    if (n.parentElement === root || isSection(n.parentElement) || isColumn(n.parentElement)) return n;
     n = n.parentElement;
   }
   return null;
 }
 
+// a column container of a section with columns of different widths
+export function isColumn(node) {
+  return node?.nodeType === Node.ELEMENT_NODE && node.nodeName === 'DIV' && node.classList.contains('ws-col');
+}
+
 export function sectionOf(root, node) {
   const unit = unitOf(root, node);
-  return unit && isSection(unit.parentElement) ? unit.parentElement : null;
+  if (!unit) return null;
+  if (isSection(unit.parentElement)) return unit.parentElement;
+  return isColumn(unit.parentElement) ? unit.parentElement.parentElement : null;
 }
 
 // Sets the columns. scope: 'document' (the whole text), 'section' (the section of the cursor,
 // or the whole text when it has no sections) or 'here' (from the paragraph of the cursor to the
 // end of its section). node: the node of the cursor.
 export function applyColumns(root, def, scope, node) {
+  mergeContinuations(root);  // the sections as they are saved
   const sections = [...root.children].filter(isSection);
   if (scope === 'section' && !sectionOf(root, node) && !sections.length) scope = 'document';
   if (scope === 'section' && !sectionOf(root, node)) scope = 'here';
