@@ -443,5 +443,10 @@ try {
 for (const [state, name, detail] of results) console.log(`${state.padEnd(4)} ${name}${detail ? `\n     ${detail}` : ''}`);
 const failed = results.filter((r) => r[0] !== 'ok').length;
 console.log(failed ? `${failed} of ${results.length} failed` : `all ${results.length} passed`);
-fs.rmSync(work, { recursive: true, force: true });
+// programs started by the test (the stand-ins for the speech programs) may still write for a moment
+try {
+  fs.rmSync(work, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
+} catch (err) {
+  console.log(`(the test folder ${work} could not be removed: ${err.code})`);
+}
 process.exit(failed ? 1 : 0);
