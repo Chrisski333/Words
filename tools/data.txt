@@ -983,3 +983,12 @@ Sort Text|Text sortieren|Trier le texte|Ordina testo|Tekst sorteren|Ordenar text
 Sort by:|Sortieren nach:|Trier par :|Ordina per:|Sorteren op:|Ordenar por:|Ordenar por:
 Sort...|Sortieren...|Trier...|Ordina...|Sorteren...|Ordenar...|Ordenar...
 Tables with vertically merged cells cannot be sorted.|Tabellen mit vertikal verbundenen Zellen können nicht sortiert werden.|Les tableaux contenant des cellules fusionnées verticalement ne peuvent pas être triés.|Le tabelle con celle unite verticalmente non possono essere ordinate.|Tabellen met verticaal samengevoegde cellen kunnen niet worden gesorteerd.|Não é possível ordenar tabelas com células unidas verticalmente.|No se pueden ordenar tablas con celdas combinadas verticalmente.
+Capitalize Each Word|Jedes Wort Großschreiben|Mettre En Majuscule Chaque Mot|Iniziali Maiuscole|Elk Woord Met Hoofdletter|Colocar Cada Palavra Em Maiúscula|Poner En Mayúsculas Cada Palabra
+Change Case|Groß-/Kleinschreibung|Modifier la casse|Maiuscole/minuscole|Hoofdlettergebruik wijzigen|Alterar maiúsculas/minúsculas|Cambiar mayúsculas y minúsculas
+Clear Formatting|Formatierung löschen|Effacer la mise en forme|Cancella formattazione|Opmaak wissen|Limpar formatação|Borrar formato
+Grow Font|Schriftgrad vergrößern|Augmenter la taille de police|Aumenta dimensione carattere|Tekengrootte vergroten|Aumentar tamanho do tipo de letra|Aumentar tamaño de fuente
+Sentence case.|Ersten Buchstaben im Satz großschreiben.|Majuscule en début de phrase.|Normale.|Zoals in een zin.|Primeira letra da frase em maiúscula.|Tipo oración.
+Shrink Font|Schriftgrad verkleinern|Réduire la taille de police|Riduci dimensione carattere|Tekengrootte verkleinen|Diminuir tamanho do tipo de letra|Disminuir tamaño de fuente
+UPPERCASE|GROSSBUCHSTABEN|MAJUSCULES|MAIUSCOLE|HOOFDLETTERS|MAIÚSCULAS|MAYÚSCULAS
+lowercase|kleinbuchstaben|minuscules|minuscole|kleine letters|minúsculas|minúsculas
+tOGGLE cASE|gROSS-/kLEINSCHREIBUNG umkehren|iNVERSER lA cASSE|iNVERTI mAIUSCOLE/mINUSCOLE|hOOFDLETTERS wISSELEN|aLTERNAR mAIÚSC./mINÚSC.|aLTERNAR mAY./mIN.

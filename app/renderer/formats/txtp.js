@@ -868,6 +868,7 @@ function mergeFormat(format, el) {
   if (s.color && s.color !== 'transparent') f.color = cssColorToHex(s.color);
   if (s.backgroundColor) f.background = cssColorToHex(s.backgroundColor);
   if (s.fontVariant === 'small-caps' || s.fontVariantCaps === 'small-caps') f.smallCaps = true;
+  else if (s.fontVariantCaps === 'normal') f.smallCaps = false;
   if (s.textTransform) f.caps = { uppercase: 1, lowercase: 2, capitalize: 4 }[s.textTransform];
   if (s.verticalAlign === 'super' || s.verticalAlign === 'sub') f.valign = s.verticalAlign;
   else if (s.verticalAlign && s.verticalAlign.endsWith('em')) f.baseline = Math.round(parseFloat(s.verticalAlign) * 100);

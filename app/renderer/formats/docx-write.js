@@ -860,6 +860,7 @@ export function mergeFormat(format, element) {
   if (s.letterSpacing) f.spacing = points(s.letterSpacing);
   if (s.textTransform === 'uppercase') f.caps = true;
   if (s.fontVariant === 'small-caps' || s.fontVariantCaps === 'small-caps') f.smallCaps = true;
+  else if (s.fontVariantCaps === 'normal') f.smallCaps = false;
   if (s.fontFeatureSettings) f.features = cssToFeatures(s.fontFeatureSettings);
   return f;
 }

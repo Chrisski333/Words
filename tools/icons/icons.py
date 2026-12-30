@@ -62,6 +62,12 @@ I['numbers'] = (txt(4, 7, '1', 5.5, 'bold', col='{ac}') + txt(4, 12, '2', 5.5, '
                 + '<path d="M8 5h9M8 10h9M8 15h9" ' + S + '/>')
 I['indentmore'] = '<path d="M3 4h14M9 8h8M9 12h8M3 16h14" ' + S + '/><path d="M3 7.5l3 2.5-3 2.5" ' + A + '/>'
 I['indentless'] = '<path d="M3 4h14M9 8h8M9 12h8M3 16h14" ' + S + '/><path d="M6 7.5L3 10l3 2.5" ' + A + '/>'
+I['growfont'] = txt(7, 17, 'A', 15, 'bold') + '<path d="M13.5 6.5L16 3.5l2.5 3" ' + A + '/>'
+I['shrinkfont'] = txt(7, 17, 'A', 11, 'bold') + '<path d="M13.5 3.5L16 6.5l2.5-3" ' + A + '/>'
+I['changecase'] = txt(6.5, 16, 'A', 13, 'bold') + txt(14.5, 16, 'a', 10, 'bold', col='{ac}')
+I['clearformat'] = (txt(7, 15, 'A', 13, 'bold')
+                    + '<path d="M11 17.5l5.5-5.5 2 2-3.5 3.5z" fill="{rd}" fill-opacity=".85" stroke="{rd}" stroke-width="1" stroke-linejoin="round"/>'
+                    + '<path d="M10.5 17.5h7" ' + S + '/>')
 I['sort'] = (txt(6.5, 8.5, 'A', 7, 'bold') + txt(6.5, 17.5, 'Z', 7, 'bold')
              + '<path d="M14 3v13.5M11.5 14l2.5 2.8 2.5-2.8" ' + A + '/>')
 I['linespacing'] = '<path d="M9 5h8M9 10h8M9 15h8" ' + S + '/><path d="M4.5 3v14M2.8 4.8L4.5 3l1.7 1.8M2.8 15.2l1.7 1.8 1.7-1.8" ' + A + '/>'

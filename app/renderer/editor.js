@@ -24,7 +24,6 @@ import { definitionOf, definitionToString, demoteItem, fragmentItems, insertItem
   listsNeedRepair, removeNumber, renumberLists, repairLists, shiftDefinition, topList } from './lists.js';
 
 export const BLOCK_TAGS = new Set(['P', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'LI', 'PRE', 'BLOCKQUOTE', 'DIV']);
-const INLINE_MARKER = 'ws-marker-font';
 
 export class Editor extends EventTarget {
   constructor(root) {
@@ -61,6 +60,17 @@ export class Editor extends EventTarget {
         this.dispatchEvent(new Event('selection'));
       }
     });
+    // While the focus is elsewhere (the font box, a menu, a dialog), the selection stays visible
+    // in grey, as in Word.
+    document.addEventListener('focusin', (e) => this.showInactiveSelection(!root.contains(e.target)));
+    window.addEventListener('blur', () => this.showInactiveSelection(false));
+  }
+
+  showInactiveSelection(show) {
+    if (!window.Highlight || !window.CSS?.highlights) return;
+    const r = this.lastRange;
+    if (show && r && !r.collapsed && this.root.contains(r.commonAncestorContainer)) CSS.highlights.set('ws-inactive-selection', new Highlight(r.cloneRange()));
+    else CSS.highlights.delete('ws-inactive-selection');
   }
 
   // ---------------------------------------------------------------------------
@@ -399,28 +409,28 @@ export class Editor extends EventTarget {
         sel.addRange(nr);
         return;
       }
-      // The browser wraps the selection in <font face="marker">; those become formatted spans.
-      document.execCommand('styleWithCSS', false, false);
-      document.execCommand('fontName', false, INLINE_MARKER);
-      const fonts = [...(this.currentArea() || this.root).querySelectorAll(`font[face="${INLINE_MARKER}"], span[style*="${INLINE_MARKER}"]`)];
+      // The selection as runs of whole inline nodes (the inline elements at its ends are split),
+      // each run in one span. (The browser's own commands, such as fontName, also change the
+      // format around the selection: they remove the font of the paragraph and of the spans.)
       let first = null;
       let last = null;
-      for (const font of fonts) {
-        const span = document.createElement('span');
-        if (font.nodeName === 'SPAN') {
-          span.setAttribute('style', font.getAttribute('style'));
-          span.style.removeProperty('font-family');
-          if (font.dataset.style) span.dataset.style = font.dataset.style;
+      for (const run of this.selectedRuns(current)) {
+        let span;
+        if (run.length === 1 && isPlainSpan(run[0])) {
+          span = run[0];
+          apply(span);
+        } else {
+          span = document.createElement('span');
+          apply(span);
+          run[0].before(span);
+          span.append(...run);
         }
-        apply(span);
-        while (font.firstChild) span.append(font.firstChild);
         for (const inner of span.querySelectorAll('[style], span[data-style]')) clear(inner);
-        font.replaceWith(span);
         first = first || span;
         last = span;
         // A span directly inside another span with only this child: merge them.
         const parent = span.parentElement;
-        if (parent && parent.nodeName === 'SPAN' && parent.childNodes.length === 1 && !parent.classList.length) {
+        if (parent && parent.nodeName === 'SPAN' && parent.childNodes.length === 1 && isPlainSpan(parent)) {
           merge(parent, span);
           if (!parent.getAttribute('style')) parent.removeAttribute('style');
           while (span.firstChild) parent.insertBefore(span.firstChild, span);
@@ -438,6 +448,201 @@ export class Editor extends EventTarget {
         sel.addRange(nr);
       }
     });
+  }
+
+  // Word's "Grow Font" / "Shrink Font": every part of the selection gets the next larger or
+  // smaller size of the size list (above 72 pt in steps of 10, below 8 pt in steps of 1), so
+  // that different sizes stay different.
+  stepFontSize(up) {
+    const r = this.range() || this.lastRange;
+    if (!r) return;
+    this.focus();
+    if (this.range()?.collapsed) this.selectWordAtCursor();
+    const current = this.range();
+    if (!current || current.collapsed) {
+      const size = nextFontSize(parseFloat(getComputedStyle(this.styleAtCursor()?.element || this.root).fontSize) * 0.75, up);
+      this.setInlineStyle('font-size', `${size}pt`);
+      return;
+    }
+    this.edit(() => {
+      const runs = this.selectedRuns(current);
+      if (!runs.length) return;
+      const startMark = document.createComment('');
+      const endMark = document.createComment('');
+      runs[0][0].before(startMark);
+      runs[runs.length - 1][runs[runs.length - 1].length - 1].after(endMark);
+      for (const run of runs) {
+        for (const node of run) {
+          const texts = node.nodeType === Node.TEXT_NODE ? [node] : textNodesOf(node);
+          for (const text of texts) {
+            if (!text.data.replace(/\u200b/g, '') || text.parentElement?.closest('[contenteditable="false"]')) continue;
+            const parent = text.parentElement;
+            const size = `${nextFontSize(parseFloat(getComputedStyle(parent).fontSize) * 0.75, up)}pt`;
+            if (isPlainSpan(parent) && parent.childNodes.length === 1) {
+              parent.style.setProperty('font-size', size);
+            } else {
+              const span = document.createElement('span');
+              span.style.setProperty('font-size', size);
+              text.before(span);
+              span.append(text);
+            }
+          }
+        }
+      }
+      const sel = window.getSelection();
+      const nr = document.createRange();
+      nr.setStartAfter(startMark);
+      nr.setEndBefore(endMark);
+      sel.removeAllRanges();
+      sel.addRange(nr);
+      startMark.remove();
+      endMark.remove();
+    });
+  }
+
+  // Word's "Change Case": 'sentence' (first letter of a sentence upper case), 'lower', 'upper',
+  // 'title' (every word capitalized), 'toggle' (swaps), 'cycle' (Shift+F3: lower case → upper
+  // case → capitalized → lower case). Without a selection, the word at the cursor.
+  changeCase(mode) {
+    this.focus();
+    if (this.range()?.collapsed) this.selectWordAtCursor();
+    const r = this.range();
+    if (!r || r.collapsed) return;
+    this.edit(() => {
+      const parts = [];
+      const root = r.commonAncestorContainer;
+      const texts = root.nodeType === Node.TEXT_NODE ? [root] : textNodesOf(root).filter((t) => r.intersectsNode(t));
+      for (const t of texts) {
+        if (t.parentElement?.closest('[contenteditable="false"]')) continue;
+        const start = t === r.startContainer ? r.startOffset : 0;
+        const end = t === r.endContainer ? r.endOffset : t.length;
+        if (end > start) parts.push({ t, start, end });
+      }
+      if (!parts.length) return;
+      const lang = (parts[0].t.parentElement?.closest('[lang]')?.lang || document.documentElement.lang || 'en');
+      let how = mode;
+      if (mode === 'cycle') {
+        const all = parts.map((p) => p.t.data.slice(p.start, p.end)).join('');
+        const lower = all.toLocaleLowerCase(lang);
+        const upper = all.toLocaleUpperCase(lang);
+        how = all === upper && all !== lower ? 'title' : all === lower ? 'upper' : all === caseText(all, 'title', lang, '') ? 'lower' : 'upper';
+      }
+      // the text of the paragraph before the selection (for sentences and words)
+      const block = this.blockOf(parts[0].t);
+      let before = '';
+      if (block) {
+        const pre = document.createRange();
+        pre.setStart(block, 0);
+        pre.setEnd(parts[0].t, parts[0].start);
+        before = pre.toString().slice(-40);
+      }
+      let startNode = null;
+      let startOffset = 0;
+      let endNode = null;
+      let endOffset = 0;
+      for (const p of parts) {
+        const old = p.t.data.slice(p.start, p.end);
+        const text = caseText(old, how, lang, before);
+        before = (before + old).slice(-40);
+        p.t.data = p.t.data.slice(0, p.start) + text + p.t.data.slice(p.end);
+        if (!startNode) {
+          startNode = p.t;
+          startOffset = p.start;
+        }
+        endNode = p.t;
+        endOffset = p.start + text.length;
+      }
+      const sel = window.getSelection();
+      const nr = document.createRange();
+      nr.setStart(startNode, startOffset);
+      nr.setEnd(endNode, endOffset);
+      sel.removeAllRanges();
+      sel.addRange(nr);
+    });
+  }
+
+  // Word's "Clear Formatting" for characters (Ctrl+Space): bold, italic, underline, fonts,
+  // sizes, colours and character styles of the selection are removed; links, comments,
+  // citations and tracked changes stay.
+  clearCharacterFormat() {
+    this.focus();
+    if (this.range()?.collapsed) this.selectWordAtCursor();
+    const current = this.range();
+    if (!current || current.collapsed) return;
+    this.edit(() => {
+      const runs = this.selectedRuns(current);
+      if (!runs.length) return;
+      const startMark = document.createComment('');
+      const endMark = document.createComment('');
+      runs[0][0].before(startMark);
+      runs[runs.length - 1][runs[runs.length - 1].length - 1].after(endMark);
+      const clean = (node) => {
+        if (node.nodeType !== Node.ELEMENT_NODE || node.getAttribute('contenteditable') === 'false') return;
+        for (const child of [...node.childNodes]) clean(child);
+        if (FORMAT_TAGS.has(node.nodeName) || isPlainSpan(node)) {
+          node.replaceWith(...node.childNodes);
+        } else if (node.nodeName === 'SPAN' || node.nodeName === 'A' || node.nodeName === 'INS' || node.nodeName === 'DEL') {
+          node.removeAttribute('style');
+          if (node.nodeName === 'SPAN') delete node.dataset.style;
+        }
+      };
+      for (const run of runs) for (const node of run) clean(node);
+      const sel = window.getSelection();
+      const nr = document.createRange();
+      nr.setStartAfter(startMark);
+      nr.setEndBefore(endMark);
+      sel.removeAllRanges();
+      sel.addRange(nr);
+      startMark.remove();
+      endMark.remove();
+    });
+  }
+
+  // The selected content as runs of adjacent inline nodes (text and inline elements). The inline
+  // elements at both ends of the range are split, so that every node of a run lies wholly in the
+  // selection; blocks (paragraphs, list items, cells) are never split. Non-editable elements
+  // (equations, citations) are whole nodes.
+  selectedRuns(range) {
+    const area = this.areaOf(range.startContainer) || this.root;
+    const startMark = document.createComment('s');
+    const endMark = document.createComment('e');
+    const end = range.cloneRange();
+    end.collapse(false);
+    end.insertNode(endMark);
+    const start = range.cloneRange();
+    start.collapse(true);
+    start.insertNode(startMark);
+    liftMark(startMark, area, true);
+    liftMark(endMark, area, false);
+    const runs = [];
+    let run = null;
+    const walker = document.createTreeWalker(area, NodeFilter.SHOW_ALL);
+    walker.currentNode = startMark;
+    let n = walker.nextNode();
+    while (n && n !== endMark) {
+      if (n.nodeType === Node.COMMENT_NODE || isContainer(n)) {
+        if (n.nodeType === Node.ELEMENT_NODE) run = null;
+        n = walker.nextNode();
+        continue;
+      }
+      // an inline node: one node of a run; its content is not visited
+      const usable = n.nodeType === Node.ELEMENT_NODE ? n.nodeName !== 'BR'
+        : n.nodeType === Node.TEXT_NODE && n.data !== '' && !(STRUCTURE.has(n.parentNode?.nodeName) && !n.data.trim());
+      if (usable) {
+        if (run && run[run.length - 1].nextSibling === n) run.push(n);
+        else runs.push(run = [n]);
+      } else {
+        run = null;
+      }
+      let skip = n;
+      while (skip.lastChild) skip = skip.lastChild;
+      walker.currentNode = skip;
+      if (skip.contains(endMark) || n.contains(endMark)) break;
+      n = walker.nextNode();
+    }
+    startMark.remove();
+    endMark.remove();
+    return runs;
   }
 
   selectWordAtCursor() {
@@ -1048,6 +1253,105 @@ export function isBlockElement(n) {
 
 function inSpacer(textNode) {
   return !!textNode.parentElement?.closest('.ws-push');
+}
+
+// Elements that hold blocks or inline content but are never split or wrapped by character formats.
+const CONTAINERS = new Set([...BLOCK_TAGS, 'UL', 'OL', 'TABLE', 'THEAD', 'TBODY', 'TFOOT', 'TR', 'TD', 'TH', 'CAPTION',
+  'FIGURE', 'FIGCAPTION', 'SECTION', 'ARTICLE', 'ASIDE', 'HEADER', 'FOOTER', 'NAV', 'DL', 'DT', 'DD', 'HR', 'BODY']);
+const STRUCTURE = new Set(['UL', 'OL', 'TABLE', 'THEAD', 'TBODY', 'TFOOT', 'TR', 'DL']);
+
+function isContainer(n) {
+  return n.nodeType === Node.ELEMENT_NODE && CONTAINERS.has(n.nodeName);
+}
+
+// A span that only carries a format (no comment, citation, revision or other marking).
+function isPlainSpan(n) {
+  if (n.nodeName !== 'SPAN' || n.classList.length || n.getAttribute('contenteditable') === 'false') return false;
+  for (const a of n.attributes) if (a.name !== 'style' && a.name !== 'data-style' && a.name !== 'lang') return false;
+  return true;
+}
+
+// Moves a marker (comment) up to its block: the inline elements around it are split, so that
+// the marker sits between whole inline nodes. A marker in a non-editable element goes before it
+// (start) or after it (end).
+function liftMark(mark, area, atStart) {
+  for (let p = mark.parentNode; p && p !== area; p = p.parentNode) {
+    if (p.nodeType === Node.ELEMENT_NODE && p.getAttribute('contenteditable') === 'false') {
+      if (atStart) p.before(mark);
+      else p.after(mark);
+    }
+  }
+  let parent = mark.parentNode;
+  while (parent && parent !== area && !isContainer(parent)) {
+    // empty text beside the marker (left by splitting a text node) does not count
+    const before = [...parent.childNodes].slice(0, [...parent.childNodes].indexOf(mark)).some((c) => c.nodeType !== Node.TEXT_NODE || c.data !== '');
+    const after = [...parent.childNodes].slice([...parent.childNodes].indexOf(mark) + 1).some((c) => c.nodeType !== Node.TEXT_NODE || c.data !== '');
+    if (!before) parent.before(mark);
+    else if (!after) parent.after(mark);
+    else {
+      const clone = parent.cloneNode(false);
+      clone.removeAttribute('id');
+      while (mark.nextSibling) clone.append(mark.nextSibling);
+      parent.after(clone);
+      parent.after(mark);
+    }
+    parent = mark.parentNode;
+  }
+}
+
+const FORMAT_TAGS = new Set(['B', 'STRONG', 'I', 'EM', 'U', 'S', 'STRIKE', 'SUB', 'SUP', 'FONT', 'SMALL', 'BIG', 'MARK', 'CODE', 'KBD', 'TT']);
+const FONT_SIZES = [8, 9, 10, 10.5, 11, 12, 14, 16, 18, 20, 22, 24, 26, 28, 36, 48, 72];
+
+// The next size of Word's "Grow Font" (up) or "Shrink Font".
+export function nextFontSize(pt, up) {
+  const size = Math.round(pt * 2) / 2;
+  if (up) {
+    const next = FONT_SIZES.find((s) => s > size);
+    return Math.min(1638, next ?? (Math.floor(size / 10) + 1) * 10);
+  }
+  if (size <= FONT_SIZES[0]) return Math.max(1, Math.ceil(size) - 1);
+  if (size > 72) return Math.max(72, Math.ceil(size / 10) * 10 - 10);
+  return [...FONT_SIZES].reverse().find((s) => s < size);
+}
+
+// Text in another case; before: the character before the text (for sentences and words).
+export function caseText(text, how, lang = 'en', before = '') {
+  if (how === 'upper') return text.toLocaleUpperCase(lang);
+  if (how === 'lower') return text.toLocaleLowerCase(lang);
+  const letter = /[\p{L}\p{N}]/u;
+  let out = '';
+  let prev = before.slice(-1);
+  // sentence: the first letter after the start or after . ! ? (and spaces) is a capital
+  let sentenceStart = !before.trim() || /[.!?]\s*$/.test(before);
+  let lastNonSpace = before.trim() ? before.trim().slice(-1) : '';
+  for (const ch of text) {
+    let c = ch;
+    if (how === 'toggle') {
+      const up = ch.toLocaleUpperCase(lang);
+      c = ch === up ? ch.toLocaleLowerCase(lang) : up;
+    } else if (how === 'title') {
+      const wordStart = !letter.test(prev) && prev !== "'" && prev !== '’';
+      c = wordStart ? ch.toLocaleUpperCase(lang) : ch.toLocaleLowerCase(lang);
+    } else if (how === 'sentence') {
+      if (letter.test(ch)) {
+        c = sentenceStart ? ch.toLocaleUpperCase(lang) : ch.toLocaleLowerCase(lang);
+        sentenceStart = false;
+      } else if (/\s/.test(ch) && /[.!?]/.test(lastNonSpace)) {
+        sentenceStart = true;
+      }
+      if (!/\s/.test(ch)) lastNonSpace = ch;
+    }
+    out += c;
+    prev = ch;
+  }
+  return out;
+}
+
+function textNodesOf(node) {
+  const out = [];
+  const walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
+  for (let t = walker.nextNode(); t; t = walker.nextNode()) out.push(t);
+  return out;
 }
 
 function hasBlockChild(n) {

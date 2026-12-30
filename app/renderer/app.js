@@ -297,13 +297,17 @@ function buildCommands() {
     strike: cmd(t('Strikethrough'), 'strike', () => toggleLine('strikeThrough'), { checked: state('strikeThrough') }),
     subscript: cmd(t('Subscript'), 'subscript', edit('subscript'), { checked: state('subscript') }),
     superscript: cmd(t('Superscript'), 'superscript', edit('superscript'), { checked: state('superscript') }),
-    smallCaps: cmd(t('Small caps'), 'smallcaps', () => toggleInline('font-variant', 'small-caps', 'normal'),
+    smallCaps: cmd(t('Small caps'), 'smallcaps', () => toggleInline('font-variant-caps', 'small-caps', 'normal'),
       { checked: () => currentStyle()?.fontVariantCaps === 'small-caps' }),
     kerning: cmd(t('Kerning'), 'kerning', () => toggleInline('font-kerning', 'none', 'auto', true),
       { checked: () => currentStyle()?.fontKerning !== 'none' }),
     spacing: cmd(t('Character spacing...'), 'spacing', () => characterSpacing()),
     fontDialog: cmd(t('Font...'), 'fontdialog', () => openFontDialog(), { shortcut: 'Mod+D' }),
     sort: cmd(t('Sort...'), 'sort', () => sortCommand()),
+    growFont: cmd(t('Grow Font'), 'growfont', () => { editor.stepFontSize(true); syncRibbon(); }, { shortcut: 'Mod+Shift+>' }),
+    shrinkFont: cmd(t('Shrink Font'), 'shrinkfont', () => { editor.stepFontSize(false); syncRibbon(); }, { shortcut: 'Mod+Shift+<' }),
+    changeCase: cmd(t('Change Case'), 'changecase', () => { editor.changeCase('cycle'); syncRibbon(); }, { shortcut: 'Shift+F3' }),
+    clearFormat: cmd(t('Clear Formatting'), 'clearformat', () => { editor.clearCharacterFormat(); syncRibbon(); }, { shortcut: 'Mod+Space' }),
     textColor: cmd(t('Font color'), 'textcolor', () => editor.setInlineStyle('color', lastTextColor)),
     highlight: cmd(t('Highlight'), 'highlight', () => editor.setInlineStyle('background-color', lastHighlight)),
 
@@ -468,7 +472,7 @@ function currentStyle() {
 function toggleInline(property, on, off, inverted = false) {
   const style = currentStyle();
   const value = style?.getPropertyValue(property);
-  const active = inverted ? value !== on : value === on || (property === 'font-variant' && style?.fontVariantCaps === on);
+  const active = inverted ? value !== on : value === on || (property === 'font-variant-caps' && style?.fontVariantCaps === on);
   editor.setInlineStyle(property, inverted ? (active ? on : off) : (active ? off : on));
 }
 
@@ -527,6 +531,15 @@ function buildRibbon() {
   const moreStyles = el('button', { type: 'button', class: 'rb-button rb-small style-more', title: t('More styles'),
     onmousedown: (e) => e.preventDefault(), onclick: () => popupMenu(moreStyles, styleMenu()) }, icon('chevrondown', 16));
 
+  // Change Case (Aa) as in Word: a button with a menu
+  const caseButton = el('button', {
+    type: 'button', class: 'rb-button rb-small rb-menu rb-case', title: t('Change Case'), 'aria-label': t('Change Case'),
+    onmousedown: (e) => e.preventDefault(),
+    onclick: () => popupMenu(caseButton, [
+      ['sentence', t('Sentence case.')], ['lower', t('lowercase')], ['upper', t('UPPERCASE')],
+      ['title', t('Capitalize Each Word')], ['toggle', t('tOGGLE cASE')],
+    ].map(([how, label]) => ({ label, run: () => { editor.changeCase(how); syncRibbon(); } }))),
+  }, icon('changecase', 16), el('span', { class: 'rb-arrow' }, '▾'));
   textColorButton = ribbon.colorButton('textColor', (anchor) => chooseTextColor(anchor));
   textColorButton.setColor(lastTextColor);
   highlightButton = ribbon.colorButton('highlight', (anchor) => chooseHighlight(anchor));
@@ -534,7 +547,7 @@ function buildRibbon() {
   ribbon.addTab('home', t('Home'), [
     { label: t('Undo'), items: [{ rows: [['undo'], ['redo']] }] },
     { label: t('Clipboard'), items: ['paste', { small: ['cut', 'copy', 'selectAll'] }] },
-    { label: t('Font'), items: [{ rows: [[fontBox.element, sizeBox.element, 'spacing', 'fontDialog'],
+    { label: t('Font'), items: [{ rows: [[fontBox.element, sizeBox.element, 'growFont', 'shrinkFont', caseButton, 'clearFormat', 'spacing', 'fontDialog'],
       ['bold', 'italic', ribbon.splitButton('underline', () => lineMenu('underline')), ribbon.splitButton('strike', () => lineMenu('strikeThrough')), 'subscript', 'superscript', 'smallCaps', 'kerning', textColorButton.node, highlightButton.node]] }] },
     { label: t('Paragraph'), items: [{ rows: [[ribbon.splitButton('bullets', () => bulletMenu()), ribbon.splitButton('numbers', () => numberMenu()), ribbon.item(multiLevel), 'indentLess', 'indentMore', lineSpacingIcon, lineSpacingBox],
       ['alignLeft', 'alignCenter', 'alignRight', 'alignJustify', 'sort']] }] },
@@ -1595,7 +1608,7 @@ function fontProps(r) {
     'font-family': r.family ? quoteFamily(r.family) : '', 'font-size': `${r.size}pt`,
     'font-weight': r.bold ? 'bold' : 'normal', 'font-style': r.italic ? 'italic' : 'normal',
     'text-decoration-line': r.overline ? 'overline' : 'none',
-    color: r.color || '', 'font-variant': r.caps === 'small-caps' ? 'small-caps' : 'normal',
+    color: r.color || '', 'font-variant-caps': r.caps === 'small-caps' ? 'small-caps' : 'normal',
     'text-transform': ['uppercase', 'lowercase', 'capitalize'].includes(r.caps) ? r.caps : 'none',
     'vertical-align': r.position, 'letter-spacing': r.spacing ? `${r.spacing / 100}em` : 'normal',
     'font-stretch': `${r.scale}%`, 'font-kerning': r.kerning ? 'auto' : 'none',

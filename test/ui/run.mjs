@@ -378,6 +378,55 @@ try {
     await wait(300);
     assert.deepEqual(await s.exec("return [...document.querySelectorAll('#editor tr')].map((r) => r.cells[0].textContent)"), ['Name', 'a', 'b', 'c']);
   });
+  await test('character formats keep the font; grow, shrink, change case, clear', async () => {
+    const select = "const e = document.getElementById('editor'); e.focus(); getSelection().selectAllChildren(e.firstChild);";
+    const html = (h) => s.exec(`document.getElementById('editor').innerHTML = ${JSON.stringify(h)}; ${select}`);
+    const fontOf = "return getComputedStyle(document.evaluate('//*[@id=\"editor\"]//text()[contains(., \"schöne\")]', document, null, 9, null).singleNodeValue.parentElement)";
+    // the size and small caps do not change the font (WebKit's fontName removed it)
+    await html('<p style="font-family: serif">Hallo <span style="font-family: monospace">schöne</span> Welt</p>');
+    await s.exec("const b = document.querySelector('.rb-combo.rb-size input'); b.focus(); b.value = '20'; b.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));");
+    await wait(300);
+    assert.match(await s.exec(fontOf + '.fontFamily'), /monospace/);
+    assert.ok(Math.abs(parseFloat(await s.exec(fontOf + '.fontSize')) * 0.75 - 20) < 0.01);
+    assert.equal(await s.exec("return document.querySelector('#editor p').style.fontFamily"), 'serif');
+    await s.exec(select + "document.querySelector('button.rb-button[aria-label=\"Small caps\"]').click()");
+    await wait(300);
+    assert.match(await s.exec(fontOf + '.fontFamily'), /monospace/);
+    assert.equal(await s.exec(fontOf + '.fontVariantCaps'), 'small-caps');
+    // the selection stays visible while the size box has the focus
+    await s.exec(select + "document.querySelector('.rb-combo.rb-size input').focus()");
+    await wait(100);
+    assert.equal(await s.exec("return !window.CSS?.highlights || CSS.highlights.has('ws-inactive-selection')"), true);
+    await s.exec("document.getElementById('editor').focus()");
+    // grow and shrink: every part gets its own next size
+    await html('<p>klein <span style="font-size: 28pt">gross</span></p>');
+    await s.exec("document.querySelector('button.rb-button[aria-label=\"Grow Font\"]').click()");
+    await wait(300);
+    const sizes = () => s.exec("return [...document.querySelectorAll('#editor p *')].filter((x) => x.firstChild?.nodeType === 3).map((x) => x.textContent + ':' + Math.round(parseFloat(getComputedStyle(x).fontSize) * 0.75 * 2) / 2)");
+    assert.deepEqual(await sizes(), ['klein :12', 'gross:36']);
+    await s.exec("document.querySelector('button.rb-button[aria-label=\"Shrink Font\"]').click()");
+    await s.exec("document.querySelector('button.rb-button[aria-label=\"Shrink Font\"]').click()");
+    await wait(300);
+    assert.deepEqual(await sizes(), ['klein :10.5', 'gross:26']);
+    // change case: menu and Shift+F3
+    await html('<p>hallo <b>schöne</b> welt. noch was</p>');
+    await s.exec("document.querySelector('button.rb-case').click()");
+    await wait(200);
+    await s.exec("document.querySelectorAll('.popup-menu .popup-item')[0].click()");
+    await wait(300);
+    assert.equal(await s.exec("return document.querySelector('#editor p').innerHTML"), 'Hallo <b>schöne</b> welt. Noch was');
+    await s.exec("document.querySelector('button.rb-case').click()");
+    await wait(200);
+    await s.exec("document.querySelectorAll('.popup-menu .popup-item')[2].click()");
+    await wait(300);
+    assert.equal(await s.exec("return document.querySelector('#editor p').textContent"), 'HALLO SCHÖNE WELT. NOCH WAS');
+    assert.equal(await s.exec("return getSelection().toString()"), 'HALLO SCHÖNE WELT. NOCH WAS');
+    // clear formatting keeps links and comments
+    await html('<p><b>fett</b> <a href="https://example.org"><i>link</i></a> <span data-comment="c1" style="color: red">notiz</span></p>');
+    await s.exec("document.querySelector('button.rb-button[aria-label=\"Clear Formatting\"]').click()");
+    await wait(300);
+    assert.equal(await s.exec("return document.querySelector('#editor p').innerHTML"), 'fett <a href="https://example.org">link</a> <span data-comment="c1">notiz</span>');
+  });
   await test('read aloud and dictation with the programs of the system', async () => {
     const log = () => (fs.existsSync(path.join(work, 'speech.log')) ? fs.readFileSync(path.join(work, 'speech.log'), 'utf8') : '');
     const info = await s.run('return await ws.speechInfo()');

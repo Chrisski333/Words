@@ -211,6 +211,8 @@ export function matchesShortcut(event, shortcut) {
   const mod = parts.includes('Mod');
   const shift = parts.includes('Shift');
   const alt = parts.includes('Alt');
+  // < and > lie on different keys with and without Shift depending on the keyboard layout
+  if ((key === '<' || key === '>') && (event.ctrlKey || event.metaKey) === mod && event.altKey === alt) return event.key === key;
   if ((event.ctrlKey || event.metaKey) !== mod || event.shiftKey !== shift || event.altKey !== alt) return false;
   const k = event.key.length === 1 ? event.key.toUpperCase() : event.key;
   if (key === 'Space') return event.code === 'Space';
