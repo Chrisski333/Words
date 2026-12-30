@@ -108,6 +108,12 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .rb-small { height: 24px; min-width: 24px; }
 .rb-with-text { justify-content: flex-start; padding: 2px 6px 2px 4px; white-space: nowrap; }
 .rb-large { flex-direction: column; width: auto; min-width: 54px; max-width: 112px; height: 76px; padding: 4px 4px 2px; }
+.rb-large-split { display: inline-flex; flex-direction: column; }
+.rb-large-split > .rb-large { height: 60px; border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
+.rb-large-arrow { height: 16px; min-width: 54px; padding: 0; font-size: 12px; border-top-left-radius: 0; border-top-right-radius: 0; }
+.paste-options { position: fixed; z-index: 150; display: inline-flex; align-items: center; gap: 3px; height: 24px; padding: 0 5px;
+  border: 1px solid var(--border); border-radius: 4px; background: var(--surface); color: var(--text); font-size: 12px; box-shadow: 0 2px 8px rgba(0,0,0,.2); }
+.paste-options:hover { background: var(--hover); }
 .rb-large .rb-label { font-size: 12px; text-align: center; line-height: 1.15; white-space: normal; }
 .rb-menu .rb-arrow { font-size: 9px; margin-left: 3px; }
 .rb-case { display: inline-flex; align-items: center; padding: 0 3px; }
@@ -416,7 +422,7 @@ table.stats td:last-child { text-align: right; font-variant-numeric: tabular-num
 #toast[hidden] { display: none; }
 
 @media print {
-  #ribbon, #statusbar, #outline-pane, #comments-pane { display: none; }
+  #ribbon, #statusbar, #outline-pane, #comments-pane, #thesaurus-pane { display: none; }
 }
 
 @media (prefers-color-scheme: dark) {
@@ -552,3 +558,39 @@ body[data-view="print"] #editor .ws-columns, body[data-view="outline"] #editor .
 .equation-button { min-width: 34px; height: 28px; padding: 0 6px; }
 .equation-input { font-family: Consolas, "DejaVu Sans Mono", Menlo, monospace; font-size: 13px; width: 100%; box-sizing: border-box; }
 .equation-preview { min-height: 48px; padding: 6px; border: 1px solid var(--border, #c8c8c8); background: #fff; color: #000; overflow: auto; }
+
+/* moving text with the mouse (textdrag.js) */
+.ws-drop-caret { position: fixed; width: 2px; margin-left: -1px; background: var(--text, #222); z-index: 300; pointer-events: none; }
+.ws-text-dragging, .ws-text-dragging * { cursor: default !important; }
+.ws-text-copying, .ws-text-copying * { cursor: copy !important; }
+
+/* the language of the text in the status bar and its dialog (textlang.js) */
+.sb-lang.sb-noproof { text-decoration: line-through; text-decoration-thickness: 1px; }
+.lang-dialog { display: flex; flex-direction: column; gap: 6px; min-width: 320px; }
+.lang-dialog .lang-list { width: 100%; min-height: 220px; }
+.lang-dialog .check { display: flex; align-items: center; gap: 6px; }
+.lang-dialog .hint { margin: 0; opacity: .75; font-size: 12px; }
+
+/* the thesaurus pane (thesaurus-ui.js) */
+#thesaurus-pane { width: 260px; flex: none; display: flex; flex-direction: column; gap: 6px; padding: 8px; overflow: hidden;
+  background: var(--bg, transparent); border-left: 1px solid var(--border); }
+#thesaurus-pane[hidden] { display: none; }
+.th-head { display: flex; align-items: center; justify-content: space-between; font-weight: 600; }
+.th-search { display: flex; gap: 4px; align-items: center; }
+.th-input { flex: 1; min-width: 0; }
+.th-icon { border: 0; background: none; padding: 3px; border-radius: 3px; display: inline-flex; align-items: center; }
+.th-icon:hover:not(:disabled) { background: var(--hover); }
+.th-icon:disabled { opacity: .4; }
+.th-lang { width: 100%; }
+.th-status { color: var(--text-2); }
+.th-status:empty { display: none; }
+.th-results { flex: 1; overflow: auto; }
+.th-group { margin-bottom: 8px; }
+.th-pos { font-weight: 600; padding: 4px 2px; border-bottom: 1px solid var(--border); margin-bottom: 2px; }
+.th-term { display: flex; align-items: center; gap: 4px; }
+.th-word { flex: 1; text-align: left; border: 0; background: none; padding: 3px 6px; border-radius: 3px; overflow: hidden; text-overflow: ellipsis; }
+.th-word:hover { background: var(--hover); }
+.th-note { color: var(--text-2); }
+.th-insert { border: 1px solid var(--border); background: var(--surface); border-radius: 3px; padding: 1px 6px; font-size: 11px; visibility: hidden; }
+.th-term:hover .th-insert, .th-insert:focus { visibility: visible; }
+@media (hover: none) { .th-insert { visibility: visible; } }

@@ -817,6 +817,7 @@ export function mergeFormat(format, element) {
   if (tag === 'CODE') f.font = 'Consolas';
   if (tag === 'SPAN' && element.dataset.style) f.charStyle = element.dataset.style;
   if (element.lang && /^[a-zA-Z]{2,3}(-[a-zA-Z0-9]{2,8})*$/.test(element.lang)) f.lang = element.lang;
+  if (element.getAttribute?.('spellcheck') === 'false') f.noProof = true;
   const s = element.style;
   if (!s) return f;
   if (s.fontWeight) f.bold = s.fontWeight === 'bold' || parseInt(s.fontWeight, 10) >= 600;
@@ -895,6 +896,7 @@ function runProps(f) {
   if (f.caps) p += '<w:caps/>';
   if (f.smallCaps) p += '<w:smallCaps/>';
   if (f.strike) p += f.dstrike ? '<w:dstrike/>' : '<w:strike/>';
+  if (f.noProof) p += '<w:noProof/>';
   if (f.color) p += `<w:color w:val="${f.color.slice(1)}"/>`;
   if (f.spacing) p += `<w:spacing w:val="${Math.round(f.spacing * 20)}"/>`;
   if (f.size) p += `<w:sz w:val="${Math.round(f.size * 2)}"/><w:szCs w:val="${Math.round(f.size * 2)}"/>`;

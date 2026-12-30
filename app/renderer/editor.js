@@ -19,6 +19,7 @@
 import { bookmarkTarget } from './bookmarks.js';
 import { insertTracked, markDeleted, markInserted, mergeAdjacent, revisionOf } from './revisions.js';
 import { History } from './history.js';
+import { installTextDrag } from './textdrag.js';
 import { sanitizeFragment, cleanForSave } from './sanitize.js';
 import { definitionOf, definitionToString, demoteItem, fragmentItems, insertItems, isList, levelOf, MAX_LEVELS, promoteItem,
   listsNeedRepair, removeNumber, renumberLists, repairLists, shiftDefinition, topList } from './lists.js';
@@ -34,6 +35,7 @@ export class Editor extends EventTarget {
     this.autoList = true;
     // Track changes: typed text is marked as inserted, deleted text stays as a deletion.
     this.trackChanges = false;
+    this.pasteMode = 'keep';   // the default of pasting: keep, merge or text (settings)
     this.revisionAuthor = () => '';
     // Further editable areas outside the text (notes, headers and footers): the formatting
     // commands work there too. A change in an area is reported as an 'areachange' event.
@@ -50,6 +52,7 @@ export class Editor extends EventTarget {
     root.addEventListener('copy', (e) => this.onCopy(e, false));
     root.addEventListener('cut', (e) => this.onCopy(e, true));
     root.addEventListener('drop', (e) => this.onDrop(e));
+    installTextDrag(this);
     root.addEventListener('click', (e) => this.onClick(e));
     document.addEventListener('selectionchange', () => {
       // a dialog or menu with the focus keeps the last selection of the text (to be formatted)
@@ -371,6 +374,26 @@ export class Editor extends EventTarget {
     return { style: '', thickness: '', color: '' };
   }
 
+  // The language of the selected text (or the word at the cursor), as Word's "Language": lang
+  // on spans; noProof: spelling and grammar are not checked (spellcheck="false").
+  setLanguage(lang, noProof = false) {
+    const set = (span) => {
+      if (lang) span.setAttribute('lang', lang);
+      else span.removeAttribute('lang');
+      if (noProof) span.setAttribute('spellcheck', 'false');
+      else span.removeAttribute('spellcheck');
+    };
+    this.formatInline(set, (inner) => {
+      if (inner.nodeName === 'SPAN' || inner.nodeName === 'B' || inner.nodeName === 'I' || inner.nodeName === 'U' || inner.nodeName === 'A') {
+        inner.removeAttribute('lang');
+        inner.removeAttribute('spellcheck');
+      }
+    }, set, (parent, span) => {
+      set(parent);
+      for (const p of span.style) parent.style.setProperty(p, span.style.getPropertyValue(p));
+    }, '[lang], [spellcheck]');
+  }
+
   // Applies a character style (span data-style); an empty id removes the character styles.
   applyCharacterStyle(id) {
     this.formatInline((span) => {
@@ -389,7 +412,7 @@ export class Editor extends EventTarget {
   // Formats the selection (or the word at the cursor) with spans: apply(span) formats a new
   // span, clear(inner) removes the format from formatted text inside it, empty(span) formats the
   // empty span at a collapsed cursor, merge(parent, span) moves the format into a parent span.
-  formatInline(apply, clear, empty, merge) {
+  formatInline(apply, clear, empty, merge, innerSelector = '[style], span[data-style]') {
     this.edit(() => {
       const r = this.range();
       if (!r) return;
@@ -425,7 +448,7 @@ export class Editor extends EventTarget {
           run[0].before(span);
           span.append(...run);
         }
-        for (const inner of span.querySelectorAll('[style], span[data-style]')) clear(inner);
+        for (const inner of span.querySelectorAll(innerSelector)) clear(inner);
         first = first || span;
         last = span;
         // A span directly inside another span with only this child: merge them.
@@ -765,10 +788,60 @@ export class Editor extends EventTarget {
 
   // Inserts HTML at the cursor (sanitized first).
   insertHtml(html) {
+    this.edit(() => this.insertHtmlHere(html));
+  }
+
+  // Pastes clipboard content ({html, text}) as one undo step, as in Word: 'keep' keeps the
+  // formatting of the source, 'merge' takes the format of the text where it is pasted (bold,
+  // italic, underline, links, lists and tables stay), 'text' inserts the text only. Fires
+  // 'pasted' with {clip, mode} afterwards (for the paste options button).
+  paste(clip, mode = 'keep') {
+    if (this.readOnly || (!clip.html && !clip.text)) return;
+    if (!clip.html && mode !== 'text') mode = 'text';
+    this.focus();
+    this.lastPaste = { selection: this.saveSelection() };
     this.edit(() => {
+      if (mode === 'text') this.insertTextHere(clip.text || htmlToText(clip.html));
+      else this.insertHtmlHere(mode === 'merge' ? mergeFormatting(clip.html) : clip.html);
+    });
+    this.dispatchEvent(new CustomEvent('pasted', { detail: { clip, mode } }));
+  }
+
+  // The paste options after pasting: the paste is undone and done again in another way.
+  repaste(clip, mode) {
+    const before = this.lastPaste?.selection;
+    this.undo();
+    if (before) this.restoreSelection(before);
+    this.paste(clip, mode);
+  }
+
+  // Plain text at the cursor: lines become paragraphs (line breaks in tracked changes).
+  insertTextHere(text) {
+    if (this.trackChanges) {
+      const holder = document.createElement('div');
+      holder.textContent = text;
+      this.insertHtmlHere(holder.innerHTML.replace(/\r?\n/g, '<br>'));
+    } else if (!/[\r\n]/.test(text) && this.range()) {
+      // one line: a text node at the cursor (insertText of WebKit removes spaces before it)
+      const r = this.range();
+      r.deleteContents();
+      const node = document.createTextNode(text);
+      r.insertNode(node);
+      const caret = document.createRange();
+      caret.setStart(node, node.length);
+      caret.collapse(true);
+      const sel = window.getSelection();
+      sel.removeAllRanges();
+      sel.addRange(caret);
+    } else document.execCommand('insertText', false, text);
+  }
+
+  insertHtmlHere(html) {
+    {
       const fragment = sanitizeFragment(html);
       const holder = document.createElement('div');
       holder.append(fragment);
+      unwrapInline(holder, html);
       repairLists(holder);
       const r = this.range();
       const startNode = r && (r.startContainer.nodeType === 1 ? r.startContainer : r.startContainer.parentElement);
@@ -799,9 +872,26 @@ export class Editor extends EventTarget {
         }
         afterDeletion(r);
       }
+      if (!hasBlocks && !this.trackChanges && r) {
+        // text without paragraphs: inserted as it is (insertHTML of WebKit adds the computed
+        // font size and family of the place to every piece)
+        r.deleteContents();
+        const nodes = [...holder.childNodes];
+        if (!nodes.length) return;
+        const fragment = document.createDocumentFragment();
+        fragment.append(...nodes);
+        r.insertNode(fragment);
+        const caret = document.createRange();
+        caret.setStartAfter(nodes[nodes.length - 1]);
+        caret.collapse(true);
+        const sel = window.getSelection();
+        sel.removeAllRanges();
+        sel.addRange(caret);
+        return;
+      }
       document.execCommand('insertHTML', false, holder.innerHTML);
       if (area) repairLists(area);
-    });
+    }
   }
 
   // The list items of the selection (those with text of their own).
@@ -1098,17 +1188,7 @@ export class Editor extends EventTarget {
       for (const file of files) this.insertImageFile(file);
       return;
     }
-    const html = data.getData('text/html');
-    if (html) {
-      this.insertHtml(html);
-    } else {
-      const text = data.getData('text/plain');
-      if (this.trackChanges) {
-        const holder = document.createElement('div');
-        holder.textContent = text;
-        this.insertHtml(holder.innerHTML.replace(/\r?\n/g, '<br>'));
-      } else this.edit(() => document.execCommand('insertText', false, text));
-    }
+    this.paste({ html: data.getData('text/html'), text: data.getData('text/plain') }, this.pasteMode);
   }
 
   onCopy(e, cut) {
@@ -1141,7 +1221,21 @@ export class Editor extends EventTarget {
 
   onDrop(e) {
     const files = [...(e.dataTransfer?.files || [])].filter((f) => f.type.startsWith('image/'));
-    if (!files.length) return;
+    if (!files.length) {
+      // text from another program: sanitized, at the place of the drop
+      const html = e.dataTransfer?.getData('text/html') || '';
+      const text = e.dataTransfer?.getData('text/plain') || '';
+      if (this.readOnly || (!html && !text)) return;
+      e.preventDefault();
+      const at = document.caretRangeFromPoint(e.clientX, e.clientY);
+      if (!at || !this.areaOf(at.startContainer)) return;
+      const sel = window.getSelection();
+      sel.removeAllRanges();
+      sel.addRange(at);
+      this.lastRange = at.cloneRange();
+      this.paste({ html, text }, this.pasteMode);
+      return;
+    }
     e.preventDefault();
     const pos = document.caretRangeFromPoint(e.clientX, e.clientY);
     if (pos) {
@@ -1267,7 +1361,7 @@ function isContainer(n) {
 // A span that only carries a format (no comment, citation, revision or other marking).
 function isPlainSpan(n) {
   if (n.nodeName !== 'SPAN' || n.classList.length || n.getAttribute('contenteditable') === 'false') return false;
-  for (const a of n.attributes) if (a.name !== 'style' && a.name !== 'data-style' && a.name !== 'lang') return false;
+  for (const a of n.attributes) if (a.name !== 'style' && a.name !== 'data-style' && a.name !== 'lang' && a.name !== 'spellcheck') return false;
   return true;
 }
 
@@ -1352,6 +1446,46 @@ function textNodesOf(node) {
   const walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
   for (let t = walker.nextNode(); t; t = walker.nextNode()) out.push(t);
   return out;
+}
+
+// Word's "Merge Formatting" for pasted HTML: fonts, sizes, colours, spacing and styles of the
+// source go; bold, italic, underline, links, lists and tables stay.
+const MERGE_DROP = /^(font|color|background|letter-spacing|word-spacing|line-height|margin|padding|text-indent|text-transform|text-shadow|font-variant|font-feature|font-kerning|font-stretch)/;
+// Text without paragraphs (part of a paragraph) stays text: the sanitizer wraps it in one.
+function unwrapInline(holder, html) {
+  if (holder.childNodes.length === 1 && holder.firstChild.nodeName === 'P' && !holder.firstChild.attributes.length &&
+      !/<(p|div|h[1-6]|li|ul|ol|table|blockquote|pre|section|article)\b/i.test(html)) {
+    holder.firstChild.replaceWith(...holder.firstChild.childNodes);
+  }
+}
+
+export function mergeFormatting(html) {
+  const holder = document.createElement('div');
+  holder.append(sanitizeFragment(html));
+  unwrapInline(holder, html);
+  for (const n of holder.querySelectorAll('*')) {
+    for (const p of [...n.style]) if (MERGE_DROP.test(p)) n.style.removeProperty(p);
+    if (!n.getAttribute('style')) n.removeAttribute('style');
+    if (n.nodeName !== 'OL' && n.nodeName !== 'UL') delete n.dataset.style;
+    if (/^H[1-6]$/.test(n.nodeName)) {
+      const p = document.createElement('p');
+      for (const a of n.attributes) p.setAttribute(a.name, a.value);
+      p.append(...n.childNodes);
+      n.replaceWith(p);
+    }
+  }
+  for (const span of holder.querySelectorAll('span:not([class]):not([data-comment]):not([data-cite]):not([lang])')) {
+    if (!span.attributes.length) span.replaceWith(...span.childNodes);
+  }
+  return holder.innerHTML;
+}
+
+function htmlToText(html) {
+  const holder = document.createElement('div');
+  holder.append(sanitizeFragment(html));
+  for (const b of holder.querySelectorAll('p, h1, h2, h3, h4, h5, h6, li, tr, div')) b.append('\n');
+  for (const c of holder.querySelectorAll('td, th')) c.append('\t');
+  return holder.textContent.replace(/\t\n/g, '\n').replace(/\n+$/, '');
 }
 
 function hasBlockChild(n) {

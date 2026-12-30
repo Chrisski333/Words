@@ -56,6 +56,11 @@ async function session(args) {
           return req('POST', `/session/${id}/element/${Object.values(e)[0]}/value`, { text });
         },
         shot: () => req('GET', `/session/${id}/screenshot`),
+        // mouse actions: [[x, y, 'down' | 'up' | 'move', duration]]
+        mouse: (steps) => req('POST', `/session/${id}/actions`, { actions: [{ type: 'pointer', id: 'mouse', parameters: { pointerType: 'mouse' }, actions: steps.flatMap(([x, y, kind, duration = 0]) => [
+          { type: 'pointerMove', x: Math.round(x), y: Math.round(y), origin: 'viewport', duration },
+          ...(kind === 'down' ? [{ type: 'pointerDown', button: 0 }] : kind === 'up' ? [{ type: 'pointerUp', button: 0 }] : []),
+        ]) }] }),
         end: () => req('DELETE', `/session/${id}`).catch(() => {}),
       };
       await s.run("while (document.getElementById('app').hidden) await new Promise((r) => setTimeout(r, 100));");
@@ -181,7 +186,7 @@ try {
         'formats/odt-write.js', 'formats/odt-read.js', 'formats/rtf-write.js', 'formats/rtf-read.js', 'styles.js', 'pages.js', 'notes.js']
         .map((f) => import(new URL(f, location.href).href)));
       const doc = {
-        html: '<p data-bookmark="ziel">Ziel</p><p lang="en-US">English text</p><ul><li data-bookmark="punkt">Punkt</li></ul><p><a href="#ziel">Sprung</a></p>' +
+        html: '<p data-bookmark="ziel">Ziel</p><p lang="en-US">English text</p><p>Deutsch <span lang="fr-FR">bonjour</span> und <span spellcheck="false">XYZ</span></p><ul><li data-bookmark="punkt">Punkt</li></ul><p><a href="#ziel">Sprung</a></p>' +
           '<p>Rev <ins class="ws-rev" data-author="Anna" data-date="2026-01-02T03:04:00Z">neu</ins><del class="ws-rev" data-author="Ben" data-date="2026-01-02T03:04:00Z">alt</del></p>' +
           '<div class="ws-textbox" data-wrap="right" style="width: 200px; border: 1px solid #ff0000; background-color: #ffff00"><p>Im Kasten</p><p>Zweiter</p></div><p>Daneben</p>' +
           '<div class="ws-textbox" data-wrap="front" style="width: 150px; height: 80px; margin-left: 30px; margin-top: 40px; border: none"><p>Frei</p></div><p>Ende</p>' +
@@ -207,6 +212,8 @@ try {
         out[name] = {
           bookmarks: [...holder.querySelectorAll('[data-bookmark]')].map((e) => e.dataset.bookmark).join(','),
           lang: [...holder.querySelectorAll('[lang]')].map((e) => e.getAttribute('lang')).join(','),
+          noProof: [...holder.querySelectorAll('[spellcheck="false"]')].map((e) => e.textContent).join(','),
+          docLang: back.lang,
           link: holder.querySelector('a')?.getAttribute('href'),
           props: Object.values(back.properties || {}).join('|'),
           revisions: [...holder.querySelectorAll('ins, del')].map((e) => [e.nodeName, e.dataset.author, e.textContent, (e.dataset.date || '').slice(0, 10)].join(':')).join(','),
@@ -224,7 +231,7 @@ try {
     // WORDS_FORMATS_OUT=<dir>: keep the written files (to check them with other programs)
     if (process.env.WORDS_FORMATS_OUT) for (const [f, b64] of Object.entries(r.files)) fs.writeFileSync(path.join(process.env.WORDS_FORMATS_OUT, `test.${f}`), Buffer.from(b64, 'base64'));
     for (const f of ['docx', 'odt', 'rtf', 'wsd']) {
-      assert.deepEqual(r[f], { bookmarks: 'ziel,punkt', lang: 'en-US', link: '#ziel', props: 'Titel|Autorin|Thema|eins, zwei',
+      assert.deepEqual(r[f], { bookmarks: 'ziel,punkt', lang: 'en-US,fr-FR', noProof: 'XYZ', docLang: 'de-DE', link: '#ziel', props: 'Titel|Autorin|Thema|eins, zwei',
         revisions: 'INS:Anna:neu:2026-01-02,DEL:Ben:alt:2026-01-02', track: true,
         boxes: 'right:200:0:0:0:#ff0000:#ffff00:Im KastenZweiter:Daneben,front:150:80:30:40:-:-:Frei:Ende',
         math: 'inline:\\frac{a+b}{2}+x^2-\\sqrt[3]{y},block:\\sum_{i=1}^ni^2=\\left(\\alpha\\le\\beta\\right)' }, f);
@@ -426,6 +433,156 @@ try {
     await s.exec("document.querySelector('button.rb-button[aria-label=\"Clear Formatting\"]').click()");
     await wait(300);
     assert.equal(await s.exec("return document.querySelector('#editor p').innerHTML"), 'fett <a href="https://example.org">link</a> <span data-comment="c1">notiz</span>');
+  });
+  await test('move text with the mouse; paste options', async () => {
+    // dialogs left open by earlier tests would take the mouse
+    await s.exec("for (const d of document.querySelectorAll('.dialog-backdrop')) (d.querySelector('button.primary') || d.querySelector('button'))?.click();");
+    await wait(200);
+    await s.exec("const e = document.getElementById('editor'); e.innerHTML = '<p>Erstes Wort hier.</p><p>Zweiter Absatz ganz unten.</p>'; e.focus(); const t = e.firstChild.firstChild; const r = document.createRange(); r.setStart(t, 0); r.setEnd(t, 7); getSelection().removeAllRanges(); getSelection().addRange(r);");
+    await wait(200);
+    const pos = await s.exec("const e = document.getElementById('editor'); const a = getSelection().getRangeAt(0).getBoundingClientRect(); const t = e.children[1].firstChild; const r = document.createRange(); r.setStart(t, 15); r.setEnd(t, 16); const b = r.getBoundingClientRect(); return [a.left + 12, a.top + a.height / 2, b.left + 1, b.top + b.height / 2]");
+    await s.mouse([[pos[0], pos[1], 'down'], [pos[0] + 8, pos[1] + 4, 'move', 100], [pos[2], pos[3], 'move', 300], [pos[2], pos[3], 'up']]);
+    await wait(400);
+    assert.deepEqual(await s.exec("return [...document.querySelectorAll('#editor p')].map((p) => p.textContent)"), ['Wort hier.', 'Zweiter Absatz Erstes ganz unten.']);
+    assert.equal(await s.exec("return getSelection().toString()"), 'Erstes ');
+    // a click into the selection puts the cursor there
+    await s.exec("const e = document.getElementById('editor'); getSelection().selectAllChildren(e.firstChild);");
+    const p = await s.exec("const b = document.querySelector('#editor p').getBoundingClientRect(); return [b.left + 20, b.top + b.height / 2]");
+    await s.mouse([[p[0], p[1], 'down'], [p[0], p[1], 'up']]);
+    await wait(200);
+    assert.equal(await s.exec("return getSelection().isCollapsed"), true);
+    // paste: keep the source format, then merge formatting and text only from the options button
+    await s.exec("const e = document.getElementById('editor'); e.innerHTML = '<p style=\"font-family: monospace\">Ziel: </p>'; e.focus(); const r = document.createRange(); r.selectNodeContents(e.firstChild); r.collapse(false); getSelection().removeAllRanges(); getSelection().addRange(r); const dt = new DataTransfer(); dt.setData('text/html', '<span style=\"font-family: serif; color: red; font-size: 20pt\"><b>fett</b> rot</span>'); dt.setData('text/plain', 'fett rot'); e.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));");
+    await wait(400);
+    assert.match(await s.exec("return document.querySelector('#editor p').innerHTML"), /color: red/);
+    assert.ok(await s.exec("return !!document.querySelector('.paste-options')"));
+    await s.exec("document.querySelector('.paste-options').click()");
+    await wait(200);
+    await s.exec("document.querySelectorAll('.popup-menu .popup-item')[1].click()");
+    await wait(400);
+    const merged = await s.exec("return document.querySelector('#editor p').innerHTML");
+    assert.ok(!/color|serif|20pt/.test(merged) && /<b>fett<\/b>/.test(merged), merged);
+    await s.exec("document.querySelector('.paste-options').click()");
+    await wait(200);
+    await s.exec("document.querySelectorAll('.popup-menu .popup-item')[2].click()");
+    await wait(400);
+    assert.equal(await s.exec("return document.querySelector('#editor p').innerHTML"), 'Ziel: fett rot');
+    await s.keys('#editor', 'x');
+    await wait(100);
+    assert.equal(await s.exec("return !!document.querySelector('.paste-options')"), false);
+  });
+  await test('language of the text in the status bar and the language dialog', async () => {
+    await s.exec("const e = document.getElementById('editor'); e.innerHTML = '<p>Hallo world und mehr</p>'; e.focus(); const t = e.firstChild.firstChild; const r = document.createRange(); r.setStart(t, 6); r.setEnd(t, 11); getSelection().removeAllRanges(); getSelection().addRange(r);");
+    await wait(300);
+    const label = () => s.exec("return document.querySelector('.sb-lang').textContent");
+    const before = await label();
+    assert.ok(before.length > 1, before);
+    await s.exec("document.querySelector('.sb-lang').click()");
+    await wait(300);
+    await s.exec("const list = document.querySelector('.lang-list'); list.value = 'en-GB'; document.querySelector('.dialog-backdrop button.primary').click();");
+    await wait(400);
+    assert.equal(await s.exec("return [...document.querySelectorAll('#editor span[lang]')].map((e) => e.lang + ':' + e.textContent).join()"), 'en-GB:world');
+    const english = await s.exec("return new Intl.DisplayNames([document.documentElement.lang || 'en'], { type: 'language' }).of('en-GB')");
+    assert.equal((await label()).toLowerCase(), english.toLowerCase());
+    // the cursor in other text shows its language; a selection over both: several languages
+    await s.exec("const p = document.querySelector('#editor p'); const r = document.createRange(); r.setStart(p.firstChild, 2); r.collapse(true); getSelection().removeAllRanges(); getSelection().addRange(r);");
+    await wait(300);
+    assert.equal(await label(), before);
+    await s.exec("getSelection().selectAllChildren(document.querySelector('#editor p'));");
+    await wait(300);
+    assert.notEqual(await label(), before);
+    assert.notEqual((await label()).toLowerCase(), english.toLowerCase());
+    // do not check spelling
+    await s.exec("const sp = document.querySelector('#editor span[lang]'); getSelection().selectAllChildren(sp); document.querySelector('.sb-lang').click()");
+    await wait(300);
+    await s.exec("const d = document.querySelector('.dialog-backdrop'); d.querySelector('input[type=checkbox]').click(); d.querySelector('button.primary').click();");
+    await wait(300);
+    assert.equal(await s.exec("return document.querySelector('#editor span[spellcheck=\"false\"]')?.textContent"), 'world');
+    assert.ok(await s.exec("return document.querySelector('.sb-lang').classList.contains('sb-noproof')"));
+  });
+  await test('export as HTML', async () => {
+    const r = await s.run(`
+      const [h, st, pg, nt, md] = await Promise.all(['formats/html.js', 'styles.js', 'pages.js', 'notes.js', 'media.js'].map((f) => import(new URL(f, location.href).href)));
+      const media = new md.MediaStore();
+      const id = media.add({ name: 'klang.mp3', video: false, data: new Uint8Array([1, 2, 3]) });
+      const hf = pg.defaultHeaderFooter();
+      hf.header.primary = '<p>Kopf {PAGE}</p>';
+      const doc = {
+        html: '<p lang="fr-FR" spellcheck="false">Bonjour <span data-comment="1">kommentiert</span> <img src="data:image/png;base64,AA==" data-media="' + id + '"></p><p>Note<sup class="ws-note" data-note="Text der Note" contenteditable="false"></sup></p>',
+        page: pg.defaultPage(), hf, styles: new st.StyleSet(), noteFormats: nt.defaultNoteFormats(), media, lang: 'de-DE',
+        comments: [{ id: 1, author: 'Anna', date: '2026-01-02T03:04:00Z', text: 'Prüfen', parent: 0 }, { id: 2, author: 'Ben', date: '', text: 'Erledigt', parent: 1 }],
+      };
+      const html = h.exportHtml(doc, { title: 'Titel <1>', layout: 'page', media: true, headers: true, comments: true, properties: { author: 'Autorin' } });
+      const parsed = new DOMParser().parseFromString(html, 'text/html');
+      return {
+        lang: parsed.documentElement.lang, title: parsed.title, author: parsed.querySelector('meta[name=author]')?.content,
+        audio: parsed.querySelector('audio')?.getAttribute('src'), header: parsed.querySelector('header')?.textContent,
+        comment: parsed.querySelector('.ws-comments-list')?.textContent, ref: parsed.querySelector('.ws-comment-ref a')?.getAttribute('href'),
+        note: parsed.querySelector('.ws-notes-list')?.textContent, editable: parsed.querySelectorAll('[contenteditable], [spellcheck], [data-media], [data-comment]').length,
+        pageWidth: /width: 210mm/.test(html), frLang: parsed.querySelector('p[lang]')?.lang,
+      };
+    `);
+    assert.ok(!r.error, r.error);
+    assert.equal(r.lang, 'de-DE');
+    assert.equal(r.title, 'Titel <1>');
+    assert.equal(r.author, 'Autorin');
+    assert.equal(r.audio, 'data:audio/mpeg;base64,AQID');
+    assert.equal(r.header.trim(), 'Kopf');
+    assert.match(r.comment, /Anna.*Prüfen.*Ben.*Erledigt/s);
+    assert.equal(r.ref, '#ws-comment-1');
+    assert.match(r.note, /Text der Note/);
+    assert.equal(r.editable, 0);
+    assert.ok(r.pageWidth);
+    assert.equal(r.frLang, 'fr-FR');
+  });
+  await test('thesaurus: lookup, pane, insert, context menu', async () => {
+    const langs = await s.run("return await ws.thesaurusLanguages()");
+    assert.ok(Array.isArray(langs), JSON.stringify(langs));
+    if (!langs.includes('de-DE') || !langs.includes('en-US')) {
+      console.error('skipped: no thesauri (npm run dictionaries)');
+      return;
+    }
+    const de = await s.run("return await ws.thesaurusLookup('de-AT', 'schnell')");
+    assert.equal(de.lang, 'de-DE');
+    assert.ok(de.meanings.some((m) => m.terms.some((t) => /^rasch/.test(t))), JSON.stringify(de.meanings).slice(0, 300));
+    const en = await s.run("return await ws.thesaurusLookup('en-GB', 'happy')");
+    assert.ok(en.meanings.some((m) => m.terms.includes('glad')), JSON.stringify(en.meanings).slice(0, 300));
+    const none = await s.run("return await ws.thesaurusLookup('de-DE', 'Xyzzyquux')");
+    assert.equal(none.meanings.length, 0);
+    assert.ok(none.nearby.length > 0);
+    // the pane: Shift+F7 on a word, then insert a synonym in its place (capital first letter kept)
+    await s.exec("const e = document.getElementById('editor'); e.innerHTML = '<p lang=\"de-DE\">Das ging Schnell vorbei.</p>'; e.focus(); const t = e.firstChild.firstChild; const r = document.createRange(); r.setStart(t, 11); r.collapse(true); getSelection().removeAllRanges(); getSelection().addRange(r);");
+    await s.keys('#editor', '\uE008\uE037\uE008');
+    await wait(1000);
+    assert.equal(await s.exec("return document.getElementById('thesaurus-pane').hidden"), false);
+    assert.equal(await s.exec("return document.querySelector('.th-input').value"), 'Schnell');
+    const words = await s.exec("return [...document.querySelectorAll('.th-word')].map((b) => b.firstChild.textContent)");
+    assert.ok(words.includes('rasch'), words.join());
+    await s.exec("[...document.querySelectorAll('.th-term')].find((r) => r.querySelector('.th-word').firstChild.textContent === 'rasch').querySelector('.th-insert').click()");
+    await wait(300);
+    assert.equal(await s.exec("return document.querySelector('#editor p').textContent"), 'Das ging Rasch vorbei.');
+    // a click on a synonym looks it up; back returns
+    await s.exec("document.querySelector('.th-word').click()");
+    await wait(500);
+    assert.notEqual(await s.exec("return document.querySelector('.th-input').value"), 'Schnell');
+    await s.exec("document.querySelector('.th-search .th-icon').click()");
+    await wait(500);
+    assert.equal(await s.exec("return document.querySelector('.th-input').value"), 'Schnell');
+    await s.exec("document.querySelector('.th-close').click()");
+    assert.equal(await s.exec("return document.getElementById('thesaurus-pane').hidden"), true);
+    // English text in the document: its own thesaurus
+    await s.exec("const e = document.getElementById('editor'); e.innerHTML = '<p>Sie war <span lang=\"en-US\">happy</span>.</p>'; const t = e.querySelector('span').firstChild; const r = document.createRange(); r.setStart(t, 2); r.collapse(true); getSelection().removeAllRanges(); getSelection().addRange(r);");
+    const b = await s.exec("const r = document.querySelector('#editor span').getBoundingClientRect(); return [r.left + 5, r.top + r.height / 2]");
+    await s.exec(`document.querySelector('#editor span').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: ${b[0]}, clientY: ${b[1]} }))`);
+    await wait(800);
+    const items = await s.exec("return [...document.querySelectorAll('.popup-menu .popup-item')].map((i) => i.textContent)");
+    assert.equal(items[0], 'Synonyms');
+    assert.ok(items.includes('Thesaurus...'), items.join('|'));
+    const first = items[1];
+    assert.ok(en.meanings.some((m) => m.terms.some((t) => t.replace(/\s*\([^)]*\)/g, '').trim() === first)), items.join('|'));
+    await s.exec("document.querySelectorAll('.popup-menu .popup-item')[1].click()");
+    await wait(300);
+    assert.equal(await s.exec("return document.querySelector('#editor p').textContent"), `Sie war ${first}.`);
   });
   await test('read aloud and dictation with the programs of the system', async () => {
     const log = () => (fs.existsSync(path.join(work, 'speech.log')) ? fs.readFileSync(path.join(work, 'speech.log'), 'utf8') : '');

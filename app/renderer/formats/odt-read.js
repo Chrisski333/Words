@@ -110,6 +110,7 @@ function textProps(tp, fonts) {
   const family = attr(tp, 'font-family') || (fontName && fonts.get(fontName)) || fontName;
   if (family) p.font = family.replace(/^['"]|['"]$/g, '');
   const language = attr(tp, 'language');
+  if (language === 'zxx') p.noProof = true;
   if (language && language !== 'zxx' && /^[a-zA-Z]{2,3}$/.test(language)) {
     const country = attr(tp, 'country');
     p.lang = country && /^[a-zA-Z0-9]{2,3}$/.test(country) ? `${language}-${country}` : language;
@@ -316,7 +317,7 @@ class OdtReader {
     const keywords = meta ? [...meta.getElementsByTagNameNS('*', 'keyword')].map((k) => k.textContent.trim()).filter(Boolean).join(', ') : '';
     return {
       html: clean.innerHTML || '<p><br></p>', page, hf, styles: this.styleSet, noteFormats: this.noteFormats, extras: [],
-      comments: this.comments, trackChanges: this.trackChanges,
+      comments: this.comments, trackChanges: this.trackChanges, lang: this.defaultLang || '',
       properties: cleanProperties({ title: text('title'), author: text('initial-creator') || text('creator'), subject: text('subject'), keywords }),
     };
   }
@@ -681,6 +682,13 @@ class OdtReader {
           if (charStyle) {
             span ||= el('span');
             span.dataset.style = charStyle;
+          }
+          // the language of the text, if it is not the paragraph's; "zxx": not checked
+          const own = (para?.closest?.('[lang]')?.getAttribute('lang') || this.defaultLang || '').toLowerCase();
+          if (props.noProof || (props.lang && props.lang.toLowerCase() !== own)) {
+            span ||= el('span');
+            if (props.noProof) span.setAttribute('spellcheck', 'false');
+            else span.setAttribute('lang', props.lang);
           }
           if (span) {
             out.append(span);

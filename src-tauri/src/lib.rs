@@ -13,6 +13,7 @@ mod printing;
 mod settings;
 mod speech;
 mod spell;
+mod thesaurus;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -25,6 +26,7 @@ use tauri_plugin_opener::OpenerExt;
 use files::{Access, Chosen, Filter};
 use settings::Settings;
 use spell::Spelling;
+use thesaurus::Thesaurus;
 
 #[derive(Default)]
 struct Shared {
@@ -332,6 +334,17 @@ fn spell_add(spelling: State<'_, Arc<Spelling>>, word: String) {
 }
 
 #[tauri::command]
+fn thesaurus_languages(thesaurus: State<'_, Arc<Thesaurus>>) -> Vec<String> {
+    thesaurus.languages()
+}
+
+#[tauri::command]
+async fn thesaurus_lookup(thesaurus: State<'_, Arc<Thesaurus>>, lang: String, word: String) -> Result<thesaurus::Lookup> {
+    let t = Arc::clone(&thesaurus);
+    blocking(move || t.lookup(&lang, &word)).await
+}
+
+#[tauri::command]
 async fn font_families() -> Result<Vec<String>> {
     blocking(fonts::families).await
 }
@@ -464,6 +477,7 @@ pub fn run() {
                 Some(Settings::load(config_dir.map(|d| d.join("settings.json"))));
             let folders = spell::dictionary_folders(resource_dir, data_dir.clone());
             handle.manage(Arc::new(Spelling::new(&folders, data_dir.map(|d| d.join("words.dic")))));
+            handle.manage(Arc::new(Thesaurus::new(&folders)));
             fonts::preload();
             #[cfg(desktop)]
             {
@@ -523,6 +537,8 @@ pub fn run() {
             spell_check,
             spell_suggest,
             spell_add,
+            thesaurus_languages,
+            thesaurus_lookup,
             font_families,
             clipboard_read,
             speech::speech_info,

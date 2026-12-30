@@ -40,6 +40,8 @@
     "allow-spell-check",
     "allow-spell-suggest",
     "allow-spell-add",
+    "allow-thesaurus-languages",
+    "allow-thesaurus-lookup",
     "allow-font-families",
     "allow-clipboard-read",
     "allow-speech-info",

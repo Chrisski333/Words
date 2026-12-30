@@ -253,7 +253,7 @@ pub fn dictionary_folders(resource_dir: Option<PathBuf>, data_dir: Option<PathBu
         folders.push(d.join("dictionaries"));
     }
     if cfg!(target_os = "linux") {
-        for f in ["/usr/share/hunspell", "/usr/share/myspell/dicts", "/usr/share/myspell"] {
+        for f in ["/usr/share/hunspell", "/usr/share/myspell/dicts", "/usr/share/myspell", "/usr/share/mythes"] {
             folders.push(PathBuf::from(f));
         }
     }

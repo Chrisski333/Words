@@ -43,6 +43,12 @@ Vorgänger: WordSpace (Electron) und TextPAD (C++/Qt). Stand und offene Punkte i
 - `spell.rs` – Hunspell-Wörterbücher mit `spellbook` (Kodierung aus `SET` per `encoding_rs`), Ordner:
   Ressourcen `dictionaries/` (von `npm run dictionaries`, nicht im Repository), Datenordner, Linux-System;
   eigene Wörter in `<Datenordner>/words.dic`. Die Oberfläche markiert über `::highlight(ws-spell)`.
+  Die Sprache eines Wortes ist das nächste `lang` (Span oder Absatz), sonst `doc.lang`
+  (`documentLanguage()` in `app.js`); `spellcheck="false"` heißt „nicht prüfen“.
+- `thesaurus.rs` – MyThes-Thesauri (`th_*.dat`, auch `.dat.gz`, `thes_*.dat`) aus denselben Ordnern
+  (Linux zusätzlich `/usr/share/mythes`); beim ersten Nachschlagen einer Sprache gelesen und indiziert
+  (Wort → Einträge, sortierte Liste für „alphabetische Liste“). `npm run dictionaries` lädt sie und
+  komprimiert sie mit gzip. Befehle `thesaurus_languages`, `thesaurus_lookup`.
 - `fonts.rs` (Schriften mit `fontdb`), `clipboard.rs` (HTML/Text mit `arboard`, nur Desktop).
 - `speech.rs` – Vorlesen über `spd-say`/`espeak-ng`/`espeak`, wenn WebKitGTK keine Stimmen hat;
   Diktieren: Windows Win+H (`SendInput`), macOS `startDictation:`, Linux `nerd-dictation`. Der UI-Test
@@ -107,11 +113,22 @@ Vorgänger: WordSpace (Electron) und TextPAD (C++/Qt). Stand und offene Punkte i
   für die Fußnoten jeder Seite und stellt die Noten zum Bearbeiten dar (`Editor.areas`).
 - `print.js` – Druck und PDF: jede Seite genau wie in der Seitenansicht (Absätze an den Hilfs-Abständen geteilt).
 - `formats/` – `txtp.js` (WordSpace `.wsd` und TextPAD `.txtp`, gleiches XML; unbekannte Abschnitte bleiben
-  roh erhalten), `html.js`, `text.js`, `zip.js` (ZIP lesen/schreiben mit `CompressionStream`, Grenzen gegen
+  roh erhalten; `doc.lang` als Attribut `lang` der Wurzel), `html.js` (Speichern als HTML; `exportHtml` für
+  „Als HTML exportieren“: Audio/Video als Data-URI, Kopf-/Fußzeile, Kommentare, Seitenbreite), `text.js`, `zip.js` (ZIP lesen/schreiben mit `CompressionStream`, Grenzen gegen
   ZIP-Bomben), `docx-read.js` und `docx-write.js` (Word), `odt-read.js` und `odt-write.js` (OpenDocument), `rtf-read.js` und `rtf-write.js` (RTF), `epub.js` (EPUB), `doc-read.js` (Word 97–2003: Compound File, Piece Table, CHPX/PAPX, SEPX, Kopf-/Fußzeilen, Bilder aus PICF und OfficeArt), `sheet.js` (Tabellen-Export XLSX/ODS/XLS/CSV). Maße: Längen in px (96 dpi), Schriftgrößen in pt,
   Seiten in mm; in DOCX Twips (1/1440 Zoll, px = Twips/15), halbe Punkte für Schriftgrößen, EMU für Bilder.
 - `code.js` (Codeansicht: Scanner für die Syntaxhervorhebung, `CodeView` mit Textfeld über eingefärbtem `<pre>`; `doc.kind` 'rich' oder 'code'),
   `comments.js` (Kommentare: Markierung `<span data-comment="id">`, Speicher `Comments`, Bereich `CommentsPane`), `bibliography.js` (Literaturverwaltung: `Library`, BibTeX/RIS, Zitat `<span data-cite="schlüssel;…|seite|id" class="ws-cite" contenteditable="false">`, Verzeichnis `<p data-bibliography>`; Dialoge in `bibliography-ui.js`), `columns.js` (Textspalten: Abschnitt `<div class="ws-columns" data-columns="TPCOL1|…">`, in der Seitenansicht CSS-Mehrspaltensatz mit `column-height`/`column-wrap`, eine Zeile je Seite, in WebKit `splitSections`; Umwandlung für .txtp, DOCX, ODT, RTF), `media.js` (Audio und Video: `MediaStore`, Bild `<img data-media="id">`, Abspieler `MediaPlayer`), `grammar.js` (Grammatikregeln, Markierung über die CSS Custom Highlight API `::highlight(ws-grammar)`, eigenes Kontextmenü), `typography.js` (OpenType-Funktionen: `font-feature-settings` ↔ Attribut `features` „liga=0,tnum=1“), `styles.js` (Formatvorlagen wie in Word: Absatz- und Zeichenvorlagen, eingebaute Vorlagen mit Word-IDs/-Namen `WORD_STYLE_IDS`/`WORD_STYLE_NAMES`, `builtInIdOf` erkennt Word- und LibreOffice-Namen; Absatzvorlage `data-style` am Block, Zeichenvorlage `<span data-style>`), `colors.js` (Farbauswahl wie in Word: `colorPalette`, `colorButton`, `moreColorsDialog`), `sort.js` (Sortieren wie Words „Text sortieren“: `sortTarget` für Liste, Absätze oder Tabelle, `sortOrder` nach Text/Zahl/Datum; Dialog `sortDialog`), `combobox.js` (`ComboBox`: Feld mit Pfeil und vollständiger Liste für Schriftart und -größe; nur die sichtbaren Zeilen werden erzeugt), Zeichenformate setzt `editor.formatInline` selbst (`selectedRuns` teilt die Inline-Elemente an den Rändern der Markierung und liefert Läufe ganzer Knoten; nicht `execCommand('fontName')`, das in WebKit die Schrift von Absatz und Spans entfernt), `stepFontSize`/`nextFontSize`, `changeCase`/`caseText`, `clearCharacterFormat`; inaktive Markierung als `::highlight(ws-inactive-selection)`; Unterstreichen/Durchstreichen als `<u>`/`<s>` mit `text-decoration-style`/`-thickness`/`-color` (`editor.setLine`, `editor.lineAtCursor`; dick = `0.14em`, in DOCX `thick`/`…Heavy`), `numwords.js` (Zahlwörter und Ordnungszahlen für Listenformate in sieben Sprachen), `tables.js`, `images.js`, `find.js`, `dialogs.js`, `ribbon.js`, `ui.js`.
+- `textdrag.js` – Text mit der Maus verschieben/kopieren (eigene Maus-Ereignisse statt HTML5-Drag-and-Drop,
+  das WebKitGTK per WebDriver nicht auslöst): `moveText(editor, range, ziel, kopieren)` in einem Rückgängig-Schritt.
+  Einfügen: `editor.paste(clip, mode)` mit `mode` 'keep' | 'merge' (`mergeFormatting`) | 'text', Ereignis `pasted`,
+  `editor.repaste` für die Schaltfläche „Einfügeoptionen“ (`app.js`), Standard in `settings.pasteMode`.
+- `textlang.js` – Sprache des Textes: `languageAt(range, fallback)` → `{lang, mixed, noProof}` für die Statusleiste,
+  `languageName`, `TEXT_LANGUAGES`; gesetzt mit `editor.setLanguage(lang, noProof)` (`lang`/`spellcheck` an Spans).
+  DOCX `w:lang`/`w:noProof`, ODT `fo:language` (`zxx` = nicht prüfen), RTF `\lang`/`\noproof`; Leser liefern `lang`
+  (Standardsprache des Dokuments → `doc.lang`).
+- `thesaurus-ui.js` – Thesaurus-Bereich (`ThesaurusPane`), `wordAt(range)`, `termText` (ohne Anmerkungen, Großschreibung
+  wie das ersetzte Wort); Kontextmenü „Synonyme“ in `app.js` (`synonymMenu`).
 - `lists.js` – Listen wie in Word: `<ol>/<ul>/<li>` bleiben, die oberste Liste trägt die Definition (9 Ebenen, JSON) in `data-list`,
   `data-continue` setzt die vorige Liste fort, `li[value]` setzt einen Nummerierungswert. `renumberLists` berechnet die Nummern
   (`li[data-marker]`, gezeichnet über `::before`, CSS-Variablen `--wsl-*`), `repairLists` räumt ungültige Verschachtelung auf

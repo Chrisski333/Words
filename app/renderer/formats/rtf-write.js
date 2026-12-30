@@ -347,6 +347,7 @@ class RtfWriter {
     if (f.spacing) p += `\\expndtw${Math.round(f.spacing * 20)}`;
     if (f.rev === 'ins') p += `\\revised\\revauth${f.revAuthor}${f.revDate ? `\\revdttm${f.revDate}` : ''}`;
     else if (f.rev === 'del') p += `\\deleted\\revauthdel${f.revAuthor}${f.revDate ? `\\revdttmdel${f.revDate}` : ''}`;
+    if (f.noProof) p += '\\noproof';
     if (typeof f.lang === 'number') p += `\\lang${f.lang}`;
     else if (f.lang && LANG_IDS[f.lang] && f.lang !== this.lang) p += `\\lang${LANG_IDS[f.lang]}`;
     let body = rtfText(text);

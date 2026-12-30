@@ -158,6 +158,10 @@ function runProps(rPr) {
   if (spacing) p.spacing = spacing / 20;
   const vanish = toggle(rPr, 'vanish');
   if (vanish !== undefined) p.hidden = vanish;
+  const lang = attr(child(rPr, 'lang'), 'val');
+  if (lang && /^[a-zA-Z]{2,3}(-[a-zA-Z0-9]{2,8})*$/.test(lang)) p.lang = lang;
+  const noProof = toggle(rPr, 'noProof');
+  if (noProof !== undefined) p.noProof = noProof;
   const rStyle = val(rPr, 'rStyle');
   if (rStyle) p.rStyle = rStyle;
   // OpenType features (Word 2010)
@@ -432,6 +436,7 @@ class DocxReader {
     return {
       html: clean.innerHTML || '<p><br></p>', page, hf, styles: this.styleSet, noteFormats: this.noteFormats, extras: [],
       comments: [...this.comments.values()], properties: cleanProperties(properties), trackChanges: this.trackChanges,
+      lang: this.defaultLang || '',
     };
   }
 
@@ -813,6 +818,12 @@ class DocxReader {
     const lang = attr(child(child(child(node, 'pPr'), 'rPr'), 'lang'), 'val') ||
       attr(node.getElementsByTagNameNS('*', 'lang')[0], 'val');
     if (lang && /^[a-zA-Z]{2,3}(-[a-zA-Z0-9]{2,8})*$/.test(lang) && lang.toLowerCase() !== this.defaultLang.toLowerCase()) element.setAttribute('lang', lang);
+    const own = (element.getAttribute('lang') || this.defaultLang || '').toLowerCase();
+    for (const span of element.querySelectorAll('span[lang]')) {
+      if (span.getAttribute('lang').toLowerCase() !== own) continue;
+      span.removeAttribute('lang');
+      if (!span.attributes.length) span.replaceWith(...span.childNodes);
+    }
     // A page break inside the paragraph: the text after it starts a new paragraph on the next page.
     const elements = [element];
     let marker = element.querySelector('[data-ws-break]');
@@ -946,6 +957,12 @@ class DocxReader {
       if (charStyle) {
         span ||= document_createElement('span');
         span.dataset.style = charStyle;
+      }
+      // the language of the run (removed again where it is the paragraph's) and "do not check"
+      if (props.lang || props.noProof) {
+        span ||= document_createElement('span');
+        if (props.lang) span.setAttribute('lang', props.lang);
+        if (props.noProof) span.setAttribute('spellcheck', 'false');
       }
       if (span) out.append(span);
       return span || out;

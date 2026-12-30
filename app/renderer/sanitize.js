@@ -226,6 +226,8 @@ function copyAttributes(from, to, tag, depth = 0) {
       to.setAttribute(name, value.slice(0, 2000));
     } else if (name === 'lang' && /^[a-zA-Z]{2,3}(-[a-zA-Z0-9]{2,8})*$/.test(value)) {
       to.setAttribute('lang', value);
+    } else if (name === 'spellcheck' && value === 'false') {
+      to.setAttribute('spellcheck', 'false');  // "do not check spelling or grammar" (textlang.js)
     } else if (name === 'alt' && tag === 'IMG') {
       to.setAttribute('alt', value.slice(0, 2000));
     } else if (name === 'align' && /^(left|right|center|justify)$/i.test(value)) {

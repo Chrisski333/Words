@@ -80,7 +80,10 @@ const LCID = {
   1050: 'hr-HR', 1051: 'sk-SK', 1053: 'sv-SE', 1055: 'tr-TR', 1058: 'uk-UA', 1060: 'sl-SI', 1061: 'et-EE', 1062: 'lv-LV',
   1063: 'lt-LT', 2052: 'zh-CN', 2055: 'de-CH', 2057: 'en-GB', 2058: 'es-MX', 2060: 'fr-BE', 2064: 'it-CH', 2067: 'nl-BE',
   2070: 'pt-PT', 3079: 'de-AT', 3081: 'en-AU', 3082: 'es-ES', 3084: 'fr-CA', 4105: 'en-CA', 4108: 'fr-CH', 5127: 'de-LI',
-  4103: 'de-LU', 1024: '',
+  4103: 'de-LU', 6153: 'en-IE', 5129: 'en-NZ', 7177: 'en-ZA', 16393: 'en-IN', 5132: 'fr-LU', 11274: 'es-AR', 9226: 'es-CO',
+  21514: 'es-US', 1110: 'gl-ES', 1069: 'eu-ES', 2068: 'nn-NO', 9242: 'sr-RS', 5146: 'bs-BA', 1059: 'be-BY', 2108: 'ga-IE',
+  1106: 'cy-GB', 1082: 'mt-MT', 1052: 'sq-AL', 1071: 'mk-MK', 1065: 'fa-IR', 1081: 'hi-IN', 1093: 'bn-IN', 1056: 'ur-PK',
+  1054: 'th-TH', 1066: 'vi-VN', 1057: 'id-ID', 1086: 'ms-MY', 1089: 'sw-KE', 1078: 'af-ZA', 1024: '',
 };
 export const LANG_IDS = Object.fromEntries(Object.entries(LCID).filter(([k, v]) => v && Number.isInteger(Number(k))).map(([k, v]) => [v, Number(k)]).reverse());
 
@@ -105,7 +108,7 @@ function el(tag) {
 
 function newChar() {
   return { bold: false, italic: false, underline: false, ulKind: '', ulColor: 0, strike: false, dstrike: false, size: 24, font: -1, color: 0, background: 0,
-    vert: '', caps: false, smallCaps: false, hidden: false, rev: '', revAuthor: 0, revDate: 0, lang: '', spacing: 0, charStyle: -1 };
+    vert: '', caps: false, smallCaps: false, hidden: false, rev: '', revAuthor: 0, revDate: 0, lang: '', noProof: false, spacing: 0, charStyle: -1 };
 }
 
 function newPara() {
@@ -400,6 +403,7 @@ class RtfReader {
       case 'revdttm': case 'revdttmdel': ch.revDate = param || 0; break;
       case 'revisions': this.trackChanges = true; break;
       case 'lang': case 'langnp': ch.lang = LCID[param] || ''; break;
+      case 'noproof': ch.noProof = on; break;
       case 'deflang': this.defaultLang = LCID[param] || this.defaultLang; break;
       case 'expnd': ch.spacing = (param || 0) / 4; break;
       case 'expndtw': ch.spacing = (param || 0) / 20; break;
@@ -983,6 +987,12 @@ class RtfReader {
         span ||= el('span');
         span.dataset.style = charStyle;
       }
+      // the language of the run (removed at the end of the paragraph where it is the paragraph's)
+      if (this.state.char.lang || this.state.char.noProof) {
+        span ||= el('span');
+        if (this.state.char.lang) span.setAttribute('lang', this.state.char.lang);
+        if (this.state.char.noProof) span.setAttribute('spellcheck', 'false');
+      }
       let parent = target.link && target.link.isConnected !== undefined ? target.link : target.para;
       if (comment) {
         const mark = el('span');
@@ -1070,6 +1080,12 @@ class RtfReader {
     if (st.id !== 'normal' && !/^heading\d$/.test(st.id)) element.dataset.style = st.id;
     this.applyParagraph(element, pa, st);
     if (lang && lang !== this.defaultLang) element.setAttribute('lang', lang);
+    const own = (element.getAttribute('lang') || this.defaultLang || '').toLowerCase();
+    for (const span of element.querySelectorAll('span[lang]')) {
+      if (span.getAttribute('lang').toLowerCase() !== own) continue;
+      span.removeAttribute('lang');
+      if (!span.attributes.length) span.replaceWith(...span.childNodes);
+    }
     for (const name of target.pendingBookmarks || []) addBookmark(element, name);
     target.pendingBookmarks = [];
     // where it goes: a table cell, a list or the container
@@ -1534,6 +1550,7 @@ class RtfReader {
     return {
       html: clean.innerHTML || '<p><br></p>', page: this.page, hf: this.hf, styles: this.styleSet, noteFormats: this.noteFormats,
       extras: [], comments: this.comments, properties: cleanProperties(this.properties), trackChanges: !!this.trackChanges,
+      lang: this.defaultLang || '',
     };
   }
 }

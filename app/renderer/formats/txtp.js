@@ -89,6 +89,7 @@ export function parseTxtp(text) {
   const result = {
     html: '', page: defaultPage(), hf: defaultHeaderFooter(), styles: new StyleSet(), extras: [],
     noteFormats: defaultNoteFormats(), trackChanges: root.getAttribute('trackChanges') === '1',
+    lang: /^[a-zA-Z]{2,3}(-[a-zA-Z0-9]{2,8})*$/.test(root.getAttribute('lang') || '') ? root.getAttribute('lang') : '',
   };
   let notes = null;
   for (const child of root.children) {
@@ -385,6 +386,7 @@ function run(node) {
   if (baseline) s.verticalAlign = `${baseline / 100}em`;
   const lang = node.getAttribute('lang');
   if (lang && /^[a-zA-Z]{2,3}(-[a-zA-Z0-9]{2,8})*$/.test(lang)) span.lang = lang;
+  if (node.getAttribute('noProof') === '1') span.setAttribute('spellcheck', 'false');
   const comment = node.getAttribute('comment');
   if (comment && /^\d+$/.test(comment)) span.dataset.comment = comment;
   const charStyle = node.getAttribute('charStyle');
@@ -585,7 +587,7 @@ class XmlWriter {
 export async function writeTxtp(doc, rootName, appVersion) {
   const w = new XmlWriter();
   w.wsd = rootName === 'wordspace';  // Words' own elements (text boxes, formulas)
-  w.open(rootName, { formatVersion: FORMAT_VERSION, appVersion, trackChanges: doc.trackChanges ? 1 : undefined });
+  w.open(rootName, { formatVersion: FORMAT_VERSION, appVersion, trackChanges: doc.trackChanges ? 1 : undefined, lang: doc.lang || undefined });
   const p = doc.page;
   w.open('page', {
     size: p.size === 'Legal' ? 'Custom' : p.size, width: p.width, height: p.height, orientation: p.orientation,
@@ -838,6 +840,7 @@ function mergeFormat(format, el) {
   if (tag === 'SUP') f.valign = 'super';
   if (tag === 'A' && el.getAttribute('href')) f.href = el.getAttribute('href');
   if (el.lang) f.lang = el.lang;
+  if (el.getAttribute('spellcheck') === 'false') f.noProof = true;
   if (el.nodeName === 'SPAN' && el.dataset.style) f.charStyle = el.dataset.style;
   if (el.dataset?.comment) f.comment = el.dataset.comment;
   if (el.dataset?.cite) f.cite = el.dataset.cite;
@@ -885,7 +888,7 @@ function runAttributes(f) {
   return {
     comment: f.comment, font: f.font, size: f.size, bold: f.bold ? 1 : 0, italic: f.italic ? 1 : 0,
     underline: f.underline ? 1 : 0, strike: f.strike ? 1 : 0, color: f.color, background: f.background,
-    href: f.href, cite: f.cite, lang: f.lang, charStyle: f.charStyle, smallCaps: f.smallCaps ? 1 : undefined, valign: f.valign,
+    href: f.href, cite: f.cite, lang: f.lang, noProof: f.noProof ? 1 : undefined, charStyle: f.charStyle, smallCaps: f.smallCaps ? 1 : undefined, valign: f.valign,
     kerning: f.kerning, spacing: f.spacing, caps: f.caps, ulStyle: f.ulStyle, ulColor: f.ulColor,
     overline: f.overline ? 1 : undefined, outline: f.outline, stretch: f.stretch, wordSpacing: f.wordSpacing,
     baseline: f.baseline, features: f.features, rev: f.rev, revAuthor: f.rev ? f.revAuthor : undefined, revDate: f.rev ? f.revDate : undefined,

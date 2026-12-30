@@ -68,6 +68,19 @@ export class Ribbon {
     return node;
   }
 
+  // A large button with an arrow below it that opens a menu (Paste as in Word).
+  largeSplitButton(id, items) {
+    const main = this.button(id, 'large');
+    const command = this.command(id);
+    const arrow = el('button', {
+      type: 'button', class: 'rb-button rb-large-arrow', title: command.label, 'aria-label': `${command.label} ▾`,
+      onmousedown: (e) => e.preventDefault(),
+      onclick: () => popupMenu(node, items()),
+    }, '▾');
+    const node = el('span', { class: 'rb-large-split', 'data-command': id }, main, arrow);
+    return node;
+  }
+
   // A split button for a colour (text colour, highlight): the main part applies the colour shown
   // in the bar below the icon, the arrow calls open(anchor). Returns {node, setColor(color)}.
   colorButton(id, open) {

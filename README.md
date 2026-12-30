@@ -1,4 +1,4 @@
-# AUTEVICO Bureau Words 0.4.1
+# AUTEVICO Bureau Words 0.5.0
 
 **AUTEVICO Bureau Words** (kurz **Words**) ist die Textverarbeitung von **AUTEVICO Bureau**. Die
 Oberfläche ist in HTML und JavaScript geschrieben, das Programm darum herum in Rust mit
@@ -6,7 +6,7 @@ Oberfläche ist in HTML und JavaScript geschrieben, das Programm darum herum in 
 werden vorbereitet. Words ist der Nachfolger von WordSpace (Electron) und TextPAD (C++/Qt) und
 liest deren Dateien. Lizenz: GNU General Public License v3 oder neuer.
 
-> **Status:** Version 0.4.1 (frühe Entwicklungsversion). Funktionen und Oberfläche entsprechen
+> **Status:** Version 0.5.0 (frühe Entwicklungsversion). Funktionen und Oberfläche entsprechen
 > WordSpace 0.3.2; was noch fehlt, steht unter „Noch offen“.
 
 ## Starten und bauen
@@ -17,7 +17,7 @@ Voraussetzungen: Node.js (aktuelle LTS-Version), Rust (stable, mindestens 1.92) 
 
 ```bash
 npm install
-npm run dictionaries   # Wörterbücher für die Rechtschreibprüfung (einmalig)
+npm run dictionaries   # Wörterbücher und Thesauri (einmalig)
 npm run dev            # startet Words
 ```
 
@@ -80,12 +80,12 @@ Vordergrund- und Monochrom-Ebene sowie rundem Symbol, iOS randlos ohne Transpare
 Akzentfarbe der Oberfläche ist das dunklere Grün `#00853a` (ausreichender Kontrast für weiße
 Schrift), im dunklen Design `#00cc66`.
 
-## Funktionen (Stand 0.4.1)
+## Funktionen (Stand 0.5.0)
 
 | Bereich | Stand |
 |---|---|
 | Menüband wie in TextPAD: Tabs *Start*, *Einfügen*, *Referenzen*, *Layout*, *Überprüfen*, *Ansicht*; Gruppen mit Namen, große und kleine Schaltflächen, Formatvorlagen-Galerie; Kontext-Tabs *Tabelle* und *Bild*; einklappbar | umgesetzt |
-| Datei-Ansicht (Backstage): Neu, Öffnen, Speichern, Speichern unter, PDF-Export, Drucken, Einstellungen, zuletzt verwendete Dokumente | umgesetzt |
+| Datei-Ansicht (Backstage): Neu, Öffnen, Speichern, Speichern unter, PDF-Export, HTML-Export, Drucken, Einstellungen, zuletzt verwendete Dokumente | umgesetzt |
 | Schnellzugriff (Speichern, Rückgängig, Wiederholen), Statusleiste mit Seite, Wörtern, Ansichten und Zoom-Regler | umgesetzt |
 | Eigenes Symbol-Set (SVG-Vorlagen aus TextPAD), passt sich hellem und dunklem Design an | umgesetzt |
 | Oberfläche in sieben Sprachen: Deutsch, Englisch, Französisch, Italienisch, Niederländisch, Portugiesisch, Spanisch | umgesetzt |
@@ -133,6 +133,11 @@ Schrift), im dunklen Design `#00cc66`.
 | Dokumenteigenschaften (Datei → Eigenschaften): Titel, Autor, Thema, Stichwörter; gespeichert in `.wsd`, DOCX, ODT und RTF und übernommen in den PDF-Export | umgesetzt (0.4.0) |
 | Rückgängig/Wiederholen, Nachfrage beim Schließen ungespeicherter Dokumente, Dateien per Doppelklick, „Öffnen mit“ oder Kommandozeile öffnen (eine Instanz), Fenstergröße und -position bleiben erhalten | umgesetzt |
 | Kontextmenü der Oberfläche (Ausschneiden, Kopieren, Einfügen, Alles markieren, Tabellenbefehle); Einfügen mit Formatierung aus der Zwischenablage des Systems | umgesetzt (0.4.0) |
+| Text mit der Maus verschieben (Drag-and-Drop im Dokument): markierten Text ziehen, eine Linie zeigt die Einfügestelle; mit Strg (oder Alt) gedrückt wird kopiert; ein Klick in die Markierung setzt den Cursor; ein Schritt zum Rückgängigmachen, mit Änderungsverfolgung als Löschung und Einfügung; Text aus anderen Programmen kann ins Dokument gezogen werden | umgesetzt (0.5.0) |
+| Einfügeoptionen wie in Word: „Ursprüngliche Formatierung beibehalten“, „An Zielformatierung anpassen“ (Schrift, Größe, Farben und Abstände des Ziels; fett, kursiv, Links, Listen und Tabellen bleiben) und „Nur Text übernehmen“ – im Menü unter der Schaltfläche *Einfügen*, als Schaltfläche „(Strg)“ neben dem eingefügten Text (Strg drücken öffnet sie, dann U/A/N bzw. K/M/T) und als Standard für Strg+V wählbar | umgesetzt (0.5.0) |
+| Sprache des Textes: die Statusleiste zeigt die Sprache an der Cursorposition bzw. der Markierung („Mehrere Sprachen“, wenn sie gemischt ist; durchgestrichen bei „Nicht prüfen“); ein Klick darauf oder Überprüfen → Sprache öffnet die Auswahl (über 70 Sprachen und Varianten, mit Suche), „Rechtschreibung und Grammatik nicht prüfen“, „Als Standard festlegen“ (Sprache des Dokuments); ein Dokument kann beliebig viele Sprachen enthalten; Rechtschreibung und Thesaurus folgen der Sprache jedes Wortes; gespeichert in `.wsd`/`.txtp`, DOCX (`w:lang`, `w:noProof`), ODT (`fo:language`) und RTF (`\lang`, `\noproof`) | umgesetzt (0.5.0) |
+| Thesaurus (Überprüfen → Thesaurus, Umschalt+F7): Bereich rechts mit den Bedeutungen und Synonymen des Wortes am Cursor; Klick auf ein Synonym schlägt es nach, „Einfügen“ ersetzt das Wort (Großschreibung wird übernommen), Zurück-Schaltfläche, Sprachauswahl, alphabetische Liste, wenn das Wort fehlt; im Kontextmenü eines Wortes bis zu sechs Synonyme; Thesauri von LibreOffice (MyThes) für Deutsch, Englisch, Französisch, Italienisch, Spanisch und Portugiesisch (PT, BR), dazu die Thesauri des Systems unter Linux | umgesetzt (0.5.0; für Niederländisch gibt es keinen freien Thesaurus) |
+| Export als HTML (Datei → Als HTML exportieren): eine Webseite in einer Datei, die Browser ohne weitere Dateien anzeigen – Bilder eingebettet, wahlweise Audio und Video (als Player), Kopf- und Fußzeile, Kommentare (als Liste mit Verweisen), Fuß- und Endnoten, Formatvorlagen, Sprache und Dokumenteigenschaften; Breite wie die Seite oder wie das Fenster; das Dokument behält seine Datei und sein Format | umgesetzt (0.5.0) |
 | Mobile Geräte: Oberfläche für Touch und schmale Bildschirme (Menüband scrollt, Seite in Seitenbreite, sichere Bereiche bei Notch und Home-Indikator), Dateien über die Dateiauswahl des Systems | vorbereitet (0.4.0; noch nicht auf Geräten erprobt) |
 
 ## Noch offen
@@ -147,6 +152,10 @@ Schrift), im dunklen Design `#00cc66`.
   mit voller letzter Zeile nicht zu trennen, Tabellen ohne sichtbare Lücken zwischen den Spalten
   bleiben Absätze
 - Diktieren unter Linux nur mit installiertem nerd-dictation (es gibt keine Diktierfunktion des Systems)
+- Thesaurus: kein freier Thesaurus für Niederländisch; gebeugte Formen („schnellere“) werden nicht
+  auf ihre Grundform zurückgeführt (dann erscheint die alphabetische Liste)
+- Drag-and-Drop von Text in andere Programme (Words verschiebt Text innerhalb des Dokuments mit
+  eigener Mausführung; Ziehen nach außen geht über Kopieren und Einfügen)
 - Linux-Pakete (DEB, RPM, AppImage) werden nicht signiert
 
 ## Aufbau
@@ -156,11 +165,13 @@ Schrift), im dunklen Design `#00cc66`.
   (`editor.js`, `history.js`, Textmarken in `bookmarks.js`), Seiten und Seitenumbruch (`pages.js`),
   Textspalten (`columns.js`), Änderungsverfolgung (`revisions.js`), Textfelder (`textboxes.js`),
   Formeln (`math.js`: Schreibweise, MathML, Office Math, RTF), Formatvorlagen (`styles.js`),
-  Rechtschreibung (`spelling.js`) und Grammatik (`grammar.js`), Tabellen, Bilder, Suchen, Dialoge,
+  Rechtschreibung (`spelling.js`) und Grammatik (`grammar.js`), Sprache des Textes (`textlang.js`),
+  Thesaurus-Bereich (`thesaurus-ui.js`), Verschieben mit der Maus (`textdrag.js`), Tabellen, Bilder, Suchen, Dialoge,
   Dateiformate (`formats/`), Übersetzungen (`locales/`, erzeugt). `bridge.js` verbindet die
   Oberfläche mit dem Programm (`window.ws`).
 - `src-tauri/` – Programm in Rust: Fenster, Dateizugriff (nur auf ausgewählte Dateien),
-  Einstellungen, Rechtschreibung (`spell.rs`, Hunspell-Wörterbücher mit `spellbook`), Schriften,
+  Einstellungen, Rechtschreibung (`spell.rs`, Hunspell-Wörterbücher mit `spellbook`), Thesaurus
+  (`thesaurus.rs`, MyThes-Dateien, auch gzip-komprimiert), Schriften,
   Zwischenablage, Vorlesen und Diktieren (`speech.rs`), PDF-Export und Drucken je System
   (`printing/`; Android mit dem Kotlin-Plugin in `android/`), Symbole (`icons/`, erzeugt),
   eigener PDF-Leser und -Editor (`pdf/`, u. a. ICC-Profile in `icc.rs`, Umwandeln in Text in

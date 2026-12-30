@@ -5,7 +5,7 @@
 // (backstage), the status bar and the file formats.
 
 import { chooseLanguage, language, loadLanguage, t, plain } from './i18n.js';
-import { el, icon, dialog, message, confirm, prompt, popupMenu, runFromMenu, toast, okCancel } from './ui.js';
+import { el, icon, dialog, message, confirm, prompt, popupMenu, closePopup, runFromMenu, toast, okCancel } from './ui.js';
 import { Editor, placeCaret } from './editor.js';
 import { bookmarkTarget } from './bookmarks.js';
 import { PAGE_GAP, PageView, PAPER_SIZES, defaultHeaderFooter, defaultPage } from './pages.js';
@@ -35,7 +35,7 @@ import { parseRtf } from './formats/rtf-read.js';
 import { writeRtf } from './formats/rtf-write.js';
 import { parseEpub, writeEpub } from './formats/epub.js';
 import { parseDoc } from './formats/doc-read.js';
-import { parseHtml, writeHtml } from './formats/html.js';
+import { exportHtml, parseHtml, writeHtml } from './formats/html.js';
 import { decodeText, hasFormatting, htmlToText, parseText } from './formats/text.js';
 import { printHtml } from './print.js';
 import { PdfView } from './pdf-view.js';
@@ -48,6 +48,8 @@ import {
 } from './dialogs.js';
 import { ComboBox } from './combobox.js';
 import { sortTarget } from './sort.js';
+import { TEXT_LANGUAGES, languageAt, languageName as textLanguageName } from './textlang.js';
+import { ThesaurusPane, termText, wordAt } from './thesaurus-ui.js';
 import { createMath, mathOf } from './math.js';
 import { applyTextBoxProps, createTextBox, dragTextBox, isTextBox, textBoxOf, textBoxProps } from './textboxes.js';
 import { createMark, defaultNoteFormats, noteCss } from './notes.js';
@@ -67,6 +69,7 @@ let view;
 let ribbon;
 let commands;
 let commentsPane;
+let thesaurusPane;
 let grammar;
 let spelling;
 let contextExtra = []; // the entries of the context menu for the current place (tables)
@@ -96,6 +99,32 @@ async function main() {
   editor = new Editor(editorRoot);
   editor.autoList = settings.autoList !== false;
   editor.revisionAuthor = () => commentAuthor();
+  editor.pasteMode = ['keep', 'merge', 'text'].includes(settings.pasteMode) ? settings.pasteMode : 'keep';
+  // the paste options button after pasting (as in Word); typing or clicking elsewhere hides it
+  editor.addEventListener('pasted', (e) => requestAnimationFrame(() => showPasteOptions(e.detail.clip, e.detail.mode)));
+  document.addEventListener('keydown', (e) => {
+    if (!pasteOptions) return;
+    const menu = document.querySelector('.popup-menu.paste-menu');
+    const chosen = menu && !e.ctrlKey && !e.metaKey && !e.altKey && PASTE_MODES().find((m) => m[3] === e.key.toUpperCase());
+    if (chosen) {
+      e.preventDefault();
+      e.stopPropagation();
+      const mode = chosen[0];
+      closePopup();
+      repaste(mode);
+      return;
+    }
+    pasteOptions.ctrlAlone = e.key === 'Control' || e.key === 'Meta';
+    if (!menu && !['Shift', 'Alt', 'Control', 'Meta'].includes(e.key) && !(e.ctrlKey || e.metaKey)) hidePasteOptions();
+  }, true);
+  // Ctrl pressed and released alone opens the paste options (Ctrl+Z and others work as usual)
+  document.addEventListener('keyup', (e) => {
+    if (pasteOptions?.ctrlAlone && (e.key === 'Control' || e.key === 'Meta') && !document.querySelector('.popup-menu.paste-menu')) openPasteOptions();
+    if (pasteOptions) pasteOptions.ctrlAlone = false;
+  }, true);
+  document.addEventListener('mousedown', (e) => {
+    if (pasteOptions && !pasteOptions.button.contains(e.target) && !e.target.closest?.('.paste-menu')) hidePasteOptions();
+  }, true);
   // the own spelling (spelling.js) replaces the one of the web view
   editorRoot.spellcheck = false;
   view = new PageView(document.getElementById('scroller'), editor);
@@ -126,6 +155,16 @@ async function main() {
     updateStatus();
   });
   codeView.addEventListener('selection', () => updatePageLabel());
+  thesaurusPane = new ThesaurusPane(document.getElementById('thesaurus-pane'), {
+    lookup: (lang, word) => ws.thesaurusLookup(lang, word),
+    languages: () => ws.thesaurusLanguages(),
+    languageName: (code) => textLanguageName(code, language()),
+    insert: (text, target) => insertSynonym(text, target),
+    onClose: () => {
+      ribbon?.update();
+      editor.focus();
+    },
+  });
   commentsPane = new CommentsPane(document.getElementById('comments-pane'), view.scroller, editor, comments, {
     author: commentAuthor, modified: () => markModified(true), locale: () => language(),
   });
@@ -276,6 +315,9 @@ function buildCommands() {
     save: cmd(t('Save'), 'save', () => save(false), { shortcut: 'Mod+S' }),
     saveAs: cmd(t('Save as...'), 'saveas', () => save(true), { shortcut: 'Mod+Shift+S' }),
     exportPdf: cmd(t('Export as PDF...'), 'pdf', () => exportPdf()),
+    exportHtml: cmd(t('Export as HTML...'), 'html', () => exportHtmlFile(), {
+      tip: t('Saves a copy as a web page that browsers show without other files'), enabled: () => doc.kind === 'rich',
+    }),
     print: cmd(t('Print...'), 'printer', () => (doc.kind === 'pdf' ? printPdf() : printDocument()), { shortcut: 'Mod+P' }),
     settings: cmd(t('Settings...'), 'settings', () => openSettings()),
     about: cmd(t('About AUTEVICO Bureau Words'), 'about', () => about()),
@@ -441,6 +483,13 @@ function buildCommands() {
       tip: t('Marks spelling (red) and grammar (blue) issues while you type'), checked: () => spellingOn(),
     }),
     wordCount: cmd(t('Word count'), 'properties', () => wordCount()),
+    thesaurus: cmd(t('Thesaurus'), 'thesaurus', () => openThesaurus(), {
+      tip: t('Suggests other words with a similar meaning'), shortcut: 'Shift+F7',
+      enabled: () => doc.kind === 'rich', checked: () => !!thesaurusPane?.visible,
+    }),
+    textLanguage: cmd(t('Language'), 'language', () => languageDialog(), {
+      tip: t('Sets the language of the selected text for spelling, grammar and the thesaurus'), enabled: () => doc.kind === 'rich',
+    }),
     newComment: cmd(t('New comment'), 'comment', () => newComment(), {
       tip: t('Adds a comment to the selected text'), shortcut: 'Mod+Alt+M',
     }),
@@ -546,7 +595,7 @@ function buildRibbon() {
   highlightButton.setColor(lastHighlight);
   ribbon.addTab('home', t('Home'), [
     { label: t('Undo'), items: [{ rows: [['undo'], ['redo']] }] },
-    { label: t('Clipboard'), items: ['paste', { small: ['cut', 'copy', 'selectAll'] }] },
+    { label: t('Clipboard'), items: [ribbon.largeSplitButton('paste', () => pasteMenu()), { small: ['cut', 'copy', 'selectAll'] }] },
     { label: t('Font'), items: [{ rows: [[fontBox.element, sizeBox.element, 'growFont', 'shrinkFont', caseButton, 'clearFormat', 'spacing', 'fontDialog'],
       ['bold', 'italic', ribbon.splitButton('underline', () => lineMenu('underline')), ribbon.splitButton('strike', () => lineMenu('strikeThrough')), 'subscript', 'superscript', 'smallCaps', 'kerning', textColorButton.node, highlightButton.node]] }] },
     { label: t('Paragraph'), items: [{ rows: [[ribbon.splitButton('bullets', () => bulletMenu()), ribbon.splitButton('numbers', () => numberMenu()), ribbon.item(multiLevel), 'indentLess', 'indentMore', lineSpacingIcon, lineSpacingBox],
@@ -611,7 +660,8 @@ function buildRibbon() {
   ]);
 
   ribbon.addTab('review', t('Review'), [
-    { label: t('Proofing'), items: ['spelling', 'wordCount'] },
+    { label: t('Proofing'), items: ['spelling', 'thesaurus', 'wordCount'] },
+    { label: t('Language'), items: ['textLanguage'] },
     { label: t('Comments'), items: ['newComment', { small: ['deleteComment', 'prevComment', 'nextComment'] }, 'showComments'] },
     { label: t('Tracking'), items: ['trackChanges', 'showMarkup'] },
     { label: t('Changes'), items: ['acceptChange', 'rejectChange', { small: ['prevChange', 'nextChange', 'acceptAll'] }, { small: ['rejectAll'] }] },
@@ -1132,6 +1182,7 @@ function updateContextMenu() {
 
 let pageLabel;
 let wordsLabel;
+let langLabel;
 let zoomSlider;
 let zoomLabel;
 
@@ -1139,6 +1190,7 @@ function buildStatusBar() {
   const bar = document.getElementById('statusbar');
   pageLabel = el('span', { class: 'sb-item' });
   wordsLabel = el('button', { type: 'button', class: 'sb-item sb-link', onclick: () => wordCount() });
+  langLabel = el('button', { type: 'button', class: 'sb-item sb-link sb-lang', title: t('Language'), onclick: () => languageDialog() });
   const viewButtons = el('div', { class: 'sb-views' }, ['viewRead', 'viewPrint', 'viewWeb', 'viewOutline'].map((id) => {
     const c = commands[id];
     const b = el('button', { type: 'button', class: 'sb-button', title: c.label, onclick: () => { c.run(); syncRibbon(); } }, icon(c.icon, 16));
@@ -1151,7 +1203,7 @@ function buildStatusBar() {
     const z = await prompt(t('Zoom'), t('Zoom') + ' (%)', Math.round(view.zoom * 100), { type: 'number', min: 10, max: 500 });
     if (z) setZoom(z / 100);
   } });
-  bar.append(pageLabel, wordsLabel, el('div', { class: 'sb-spacer' }), viewButtons,
+  bar.append(pageLabel, wordsLabel, langLabel, el('div', { class: 'sb-spacer' }), viewButtons,
     el('button', { type: 'button', class: 'sb-button', title: t('Zoom out'), onclick: () => stepZoom(-1) }, icon('zoomout', 16)),
     zoomSlider,
     el('button', { type: 'button', class: 'sb-button', title: t('Zoom in'), onclick: () => stepZoom(1) }, icon('zoomin', 16)),
@@ -1182,6 +1234,7 @@ function updateStatus() {
 }
 
 function updatePageLabel() {
+  updateLanguageLabel();
   if (doc.kind === 'pdf') {
     pageLabel.textContent = pdfView.info ? t('Page %1 of %2', pdfView.currentPage() + 1, pdfView.info.pages.length) : '';
     return;
@@ -1194,6 +1247,72 @@ function updatePageLabel() {
   const r = editor.range() || editor.lastRange;
   const page = editor.hasFocusInside() && r ? view.pageOf(r.startContainer) : view.visiblePage();
   pageLabel.textContent = view.printLayout ? t('Page %1 of %2', page + 1, view.pageCount) : '';
+}
+
+// ---------------------------------------------------------------------------
+// The language of the text (textlang.js): shown in the status bar, changed in a dialog
+// ---------------------------------------------------------------------------
+
+function updateLanguageLabel() {
+  if (!langLabel) return;
+  if (doc.kind !== 'rich') {
+    langLabel.hidden = true;
+    return;
+  }
+  langLabel.hidden = false;
+  const r = editor.range() || editor.lastRange;
+  const info = r && editor.root.contains(r.startContainer) ? languageAt(r, documentLanguage()) : { lang: documentLanguage(), mixed: false };
+  const text = info.mixed ? t('Several languages') : textLanguageName(info.lang, language());
+  if (langLabel.textContent !== text) langLabel.textContent = text;
+  langLabel.classList.toggle('sb-noproof', !!info.noProof && !info.mixed);
+  langLabel.title = info.noProof ? `${t('Language')}: ${t('Do not check spelling or grammar')}` : t('Language');
+}
+
+async function languageDialog() {
+  if (doc.kind !== 'rich') return;
+  const range = editor.range() || editor.lastRange;
+  const info = (range && languageAt(range, documentLanguage())) || { lang: documentLanguage() };
+  const ui = language();
+  const codes = [...new Set([...TEXT_LANGUAGES, info.lang, documentLanguage()].filter(Boolean))];
+  const names = codes.map((code) => [code, textLanguageName(code, ui)]).sort((a, b) => a[1].localeCompare(b[1], ui));
+  const current = info.mixed ? '' : codes.find((c) => c.toLowerCase() === info.lang.toLowerCase()) || '';
+  const list = el('select', { size: 12, class: 'lang-list', 'aria-label': t('Mark selected text as:') },
+    names.map(([code, name]) => el('option', { value: code, selected: code === current }, code === documentLanguage() ? `${name}  (${t('Default')})` : name)));
+  const filter = el('input', { type: 'search', placeholder: t('Search'), oninput: () => {
+    const q = filter.value.trim().toLowerCase();
+    let first = null;
+    for (const o of list.options) {
+      o.hidden = !!q && !o.textContent.toLowerCase().includes(q) && !o.value.toLowerCase().startsWith(q);
+      if (!o.hidden && !first) first = o;
+    }
+    if (first && list.selectedOptions[0]?.hidden !== false) first.selected = true;
+  } });
+  const noProof = el('input', { type: 'checkbox', checked: !!info.noProof });
+  const content = el('div', { class: 'lang-dialog' },
+    el('label', null, t('Mark selected text as:')), filter, list,
+    el('label', { class: 'check' }, noProof, t('Do not check spelling or grammar')),
+    el('p', { class: 'hint' }, t('Spelling, grammar and the thesaurus use the language of the text.')));
+  list.addEventListener('dblclick', () => content.closest('.dialog')?.querySelector('button.primary')?.click());
+  setTimeout(() => list.selectedOptions[0]?.scrollIntoView({ block: 'center' }), 0);
+  const result = await dialog(t('Language'), content, [
+    { label: t('Set as default'), value: 'default' },
+    { label: t('OK'), value: 'ok', primary: true },
+    { label: t('Cancel'), value: null },
+  ]);
+  const code = list.value;
+  if (!result || !code) return;
+  if (result === 'default') {
+    if (!await confirm(t('Language'), t('Make %1 the default language of this document? Text without a language of its own uses it.', textLanguageName(code, ui)))) return;
+    doc.lang = code;
+    markModified(true);
+  } else {
+    // the language of the document is not written on the text
+    editor.setLanguage(code.toLowerCase() === documentLanguage().toLowerCase() ? '' : code, noProof.checked);
+  }
+  spelling.reset?.();
+  spelling.check();
+  grammar.check();
+  updateLanguageLabel();
 }
 
 export function countWords(text) {
@@ -1322,7 +1441,7 @@ function connectEvents() {
     grammar.schedule(100);
     spelling.schedule(100);
   });
-  editor.root.addEventListener('contextmenu', (event) => grammarMenu(event) || spellingMenu(event) || listMenu(event) || textBoxMenu(event));
+  editor.root.addEventListener('contextmenu', (event) => grammarMenu(event) || spellingMenu(event) || listMenu(event) || textBoxMenu(event) || synonymMenu(event));
   editor.root.addEventListener('mousedown', (event) => {
     if (view.mode === 'read') return;
     if (dragTextBox(event, { zoom: view.printLayout ? view.zoom : 1, root: editor.root, done: (fn) => editor.edit(fn) })) return;
@@ -1622,7 +1741,7 @@ function codeCommand(name) {
   else document.execCommand(name);
 }
 
-async function pasteFromClipboard() {
+async function pasteFromClipboard(mode) {
   if (doc.kind === 'code') {
     codeView.focus();
     const clip = await readClipboard();
@@ -1632,8 +1751,86 @@ async function pasteFromClipboard() {
   editor.focus();
   // The web view does not let the page read the clipboard: the program reads it.
   const clip = await readClipboard();
-  if (clip.html) editor.insertHtml(clip.html);
-  else if (clip.text) editor.edit(() => document.execCommand('insertText', false, clip.text));
+  editor.paste(clip, mode || editor.pasteMode);
+}
+
+// The paste options of Word: in the menu of the Paste button and in the button that appears
+// after pasting (Ctrl opens it; K, M and T choose).
+const PASTE_MODES = () => {
+  const modes = [['keep', t('Keep Source Formatting'), 'pastekeep'], ['merge', t('Merge Formatting'), 'pastemerge'], ['text', t('Keep Text Only'), 'pastetext']];
+  // the key of each option: the first letter of its name (K, M, T; in German U, A, N), or 1-3
+  const letters = modes.map(([, label]) => label[0].toUpperCase());
+  const unique = new Set(letters).size === letters.length;
+  return modes.map((m, i) => [...m, unique ? letters[i] : String(i + 1)]);
+};
+
+function pasteMenu() {
+  return [
+    ...PASTE_MODES().map(([mode, label, iconName, key]) => ({ label: `${label} (${key})`, icon: iconName, run: () => pasteFromClipboard(mode) })),
+    { separator: true },
+    { label: t('Default paste:'), enabled: false, run: () => {} },
+    ...PASTE_MODES().map(([mode, label]) => ({
+      label: `   ${label}`, checked: editor.pasteMode === mode,
+      run: () => {
+        editor.pasteMode = mode;
+        settings.pasteMode = mode;
+        ws.setSettings({ pasteMode: mode });
+      },
+    })),
+  ];
+}
+
+let pasteOptions = null;   // {button, clip, mode}
+
+function hidePasteOptions() {
+  pasteOptions?.button.remove();
+  pasteOptions = null;
+}
+
+function showPasteOptions(clip, mode) {
+  hidePasteOptions();
+  if (clip.html === '' && !clip.text) return;
+  // the place of the cursor (a collapsed range has no box in WebKit at the end of a text)
+  const sel = window.getSelection();
+  if (!sel.rangeCount) return;
+  const r = sel.getRangeAt(0);
+  let rect = r.getClientRects()[0] || r.getBoundingClientRect();
+  if (!rect || (!rect.width && !rect.height && !rect.left)) {
+    const node = r.startContainer;
+    const before = node.nodeType === Node.TEXT_NODE ? node : node.childNodes[r.startOffset - 1];
+    if (before) {
+      const m = document.createRange();
+      m.selectNodeContents(before);
+      const rects = before.nodeType === Node.TEXT_NODE ? m.getClientRects() : [before.getBoundingClientRect()];
+      rect = rects[rects.length - 1];
+    }
+  }
+  if (!rect || (!rect.width && !rect.height && !rect.left)) return;
+  const button = el('button', {
+    type: 'button', class: 'paste-options', title: t('Paste Options'), 'aria-label': t('Paste Options'),
+    onmousedown: (e) => e.preventDefault(),
+    onclick: () => openPasteOptions(),
+  }, icon('paste', 16), el('span', null, `(${navigator.platform.startsWith('Mac') ? '⌘' : t('Ctrl')})`), el('span', null, '▾'));
+  button.style.left = `${Math.min(window.innerWidth - 90, rect.right + 4)}px`;
+  button.style.top = `${Math.min(window.innerHeight - 30, rect.bottom + 2)}px`;
+  document.body.append(button);
+  pasteOptions = { button, clip, mode };
+}
+
+function openPasteOptions() {
+  if (!pasteOptions) return;
+  const { clip, mode: current } = pasteOptions;
+  const menu = popupMenu(pasteOptions.button, PASTE_MODES().filter(([mode]) => clip.html || mode === 'text').map(([mode, label, iconName, key]) => ({
+    label: `${label} (${key})`, icon: iconName, checked: mode === current, run: () => repaste(mode),
+  })));
+  menu.classList.add('paste-menu');
+}
+
+function repaste(mode) {
+  if (!pasteOptions) return;
+  const { clip, mode: current } = pasteOptions;
+  if (mode === current) return;
+  editor.repaste(clip, mode);
 }
 
 async function readClipboard() {
@@ -2245,8 +2442,14 @@ function spellingOn() {
   return settings.spellcheck !== false;
 }
 
+// The language of text without a language of its own: the document's (from the file), else the
+// first proofing language of the settings, else the language of the interface.
+function documentLanguage() {
+  return doc.lang || (settings.spellLanguages || [])[0] || language();
+}
+
 function blockLanguage(block) {
-  return block.closest('[lang]')?.getAttribute('lang') || (settings.spellLanguages || [])[0] || language();
+  return block.closest('[lang]')?.getAttribute('lang') || documentLanguage();
 }
 
 function toggleSpelling() {
@@ -2282,6 +2485,81 @@ function spellingMenu(event) {
       },
     });
     items.push({ separator: true }, ...editMenuItems(true));
+    popupMenu(anchor, items);
+  });
+  return true;
+}
+
+// ---------------------------------------------------------------------------
+// Thesaurus (thesaurus-ui.js, src-tauri/src/thesaurus.rs)
+// ---------------------------------------------------------------------------
+
+// The language of the text of a range, for the thesaurus.
+function languageOfRange(range) {
+  return (range && languageAt(range, documentLanguage())?.lang) || documentLanguage();
+}
+
+function openThesaurus(target) {
+  if (doc.kind !== 'rich') return;
+  if (thesaurusPane.visible && !target) {
+    thesaurusPane.close();
+    return;
+  }
+  const range = editor.range() || editor.lastRange;
+  target ||= wordAt(range) || { word: '', range: range?.cloneRange() };
+  thesaurusPane.open(target, languageOfRange(target.range));
+  ribbon.update();
+}
+
+// A synonym in place of the word (or the selection) it was looked up for.
+function insertSynonym(text, target) {
+  if (!text) return;
+  let range = target?.range;
+  if (!range || !editor.root.contains(range.startContainer) || range.toString().trim() !== target.word) {
+    range = editor.range() || editor.lastRange;  // the text changed: at the cursor
+  }
+  if (!range) return;
+  const sel = window.getSelection();
+  sel.removeAllRanges();
+  sel.addRange(range);
+  editor.edit(() => editor.insertTextHere(text));
+  // the new word is the target of the next "Insert"
+  const after = editor.range();
+  if (after?.startContainer.nodeType === Node.TEXT_NODE && after.startOffset >= text.length) {
+    const r = document.createRange();
+    r.setStart(after.startContainer, after.startOffset - text.length);
+    r.setEnd(after.startContainer, after.startOffset);
+    if (r.toString() === text) thesaurusPane.target = { word: text, range: r };
+  }
+  spelling.schedule?.(0);
+}
+
+// The context menu of a word: up to six synonyms, "Thesaurus...", then the usual entries.
+function synonymMenu(event) {
+  const caret = document.caretRangeFromPoint?.(event.clientX, event.clientY);
+  const sel = window.getSelection();
+  const selected = sel && !sel.isCollapsed && sel.rangeCount ? sel.getRangeAt(0) : null;
+  const target = selected && selected.isPointInRange(caret?.startContainer, caret?.startOffset) ? wordAt(selected) : wordAt(caret);
+  if (!target || !/\p{L}/u.test(target.word)) return false;
+  event.preventDefault();
+  const anchor = { getBoundingClientRect: () => new DOMRect(event.clientX, event.clientY, 0, 0) };
+  const lang = languageOfRange(target.range);
+  ws.thesaurusLookup(lang, target.word).catch(() => null).then((result) => {
+    const seen = new Set();
+    const synonyms = [];
+    for (const m of result?.meanings || []) {
+      for (const term of m.terms) {
+        const text = termText(term, target.word);
+        if (text && !seen.has(text.toLowerCase()) && synonyms.length < 6) {
+          seen.add(text.toLowerCase());
+          synonyms.push(text);
+        }
+      }
+    }
+    const items = [{ label: t('Synonyms'), enabled: false, run: () => {} }];
+    if (synonyms.length) items.push(...synonyms.map((s) => ({ label: s, run: () => insertSynonym(s, target) })));
+    else items.push({ label: t('(No suggestions)'), enabled: false, run: () => {} });
+    items.push({ label: t('Thesaurus...'), run: () => openThesaurus(target) }, { separator: true }, ...editMenuItems(true));
     popupMenu(anchor, items);
   });
   return true;
@@ -2735,7 +3013,7 @@ function buildBackstage() {
   const stage = document.getElementById('backstage');
   const nav = el('nav', { class: 'bs-nav' },
     el('button', { type: 'button', class: 'bs-back', onclick: () => showBackstage(false) }, icon('back', 24), t('Back')),
-    ...['newDoc', 'open', 'save', 'saveAs', 'exportPdf', 'print', 'properties'].map((id) => bsItem(id)),
+    ...['newDoc', 'open', 'save', 'saveAs', 'exportPdf', 'exportHtml', 'print', 'properties'].map((id) => bsItem(id)),
     el('div', { class: 'bs-gap' }),
     ...['settings', 'about', ...(info.mobile ? [] : ['quit'])].map((id) => bsItem(id)));
   const pane = el('div', { class: 'bs-pane' });
@@ -2820,6 +3098,7 @@ function newDocument() {
   doc.styles = new StyleSet();
   doc.extras = [];
   doc.properties = cleanProperties({});
+  doc.lang = '';
   editor.trackChanges = false;
   doc.library = new Library();
   doc.media = new MediaStore();
@@ -2884,7 +3163,7 @@ function documentState() {
     html: editor.html(), page: view.page, hf: view.hf, noteFormats: view.noteFormats, styles: doc.styles, extras: doc.extras,
     comments: comments.used(editor.root), library: doc.library, media: doc.media, properties: doc.properties,
     trackChanges: editor.trackChanges, markup: markupVisible(),
-    lang: (settings.spellLanguages || [])[0] || language(),
+    lang: documentLanguage(),
   };
 }
 
@@ -2987,6 +3266,7 @@ async function loadFile(file) {
     doc.styles = parsed.styles || new StyleSet();
     doc.extras = parsed.extras || [];
     doc.properties = cleanProperties(parsed.properties);
+    doc.lang = parsed.lang || '';
     editor.trackChanges = !!parsed.trackChanges;
     doc.library = parsed.library || new Library();
     doc.media = parsed.media || new MediaStore();
@@ -3228,6 +3508,46 @@ function printStructure() {
 }
 
 let lastPdfExport = { version: '', pdfa: '' };
+let lastHtmlExport = { layout: 'window', media: true, headers: true, comments: false };
+
+// Export as HTML (formats/html.js): a copy as one web page; the document keeps its file and format.
+async function exportHtmlFile() {
+  if (doc.kind !== 'rich') return;
+  if (view.hfEditing) finishHeaderFooterEditing();
+  const state = documentState();
+  const hasMedia = /data-media="/.test(state.html);
+  const hasHf = ['header', 'footer'].some((p) => state.hf[p].primary || state.hf[p].first);
+  const layout = el('select', null,
+    el('option', { value: 'window', selected: lastHtmlExport.layout === 'window' }, t('Fit to the window')),
+    el('option', { value: 'page', selected: lastHtmlExport.layout === 'page' }, t('Width of the page')));
+  const check = (key, label, available) => {
+    const box = el('input', { type: 'checkbox', checked: available && lastHtmlExport[key], disabled: !available });
+    return [box, el('label', { class: 'check' }, box, label)];
+  };
+  const [media, mediaRow] = check('media', t('Embed audio and video (larger file)'), hasMedia);
+  const [headers, headersRow] = check('headers', t('Headers and footers'), hasHf);
+  const [notes, notesRow] = check('comments', t('Comments'), state.comments.length > 0);
+  const ok = await dialog(t('Export as HTML'), el('div', { class: 'pdf-form' },
+    el('label', { class: 'field' }, el('span', null, t('Layout')), layout), mediaRow, headersRow, notesRow,
+    el('p', { class: 'dialog-note' }, t('Pictures are embedded in the file.'))), okCancel());
+  if (!ok) return;
+  lastHtmlExport = {
+    layout: layout.value, media: hasMedia ? media.checked : lastHtmlExport.media,
+    headers: hasHf ? headers.checked : lastHtmlExport.headers, comments: state.comments.length ? notes.checked : lastHtmlExport.comments,
+  };
+  const base = doc.path ? doc.path.replace(/\.[^.\\/]+$/, '') : doc.name.replace(/\.[^.]+$/, '');
+  const path = await ws.saveDialog(`${base}.html`, [{ name: 'HTML', extensions: ['html', 'htm'] }]);
+  if (!path) return;
+  try {
+    const data = exportHtml(state, {
+      ...lastHtmlExport, title: doc.properties.title || doc.name.replace(/\.[^.]+$/, ''), properties: doc.properties, page: view.page,
+    });
+    await ws.writeFile(path, new TextEncoder().encode(data), false);
+    toast(t('HTML exported'));
+  } catch (err) {
+    message(t('Export as HTML'), `${t('The file could not be written.')}\n${String(err?.message || err)}`);
+  }
+}
 
 const PDFA_LEVELS = ['1a', '1b', '2a', '2b', '2u', '3a', '3b', '3u', '4', '4e', '4f'];
 

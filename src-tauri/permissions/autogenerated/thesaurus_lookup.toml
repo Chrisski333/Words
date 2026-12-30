@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-thesaurus-lookup"
+description = "Enables the thesaurus_lookup command without any pre-configured scope."
+commands.allow = ["thesaurus_lookup"]
+
+[[permission]]
+identifier = "deny-thesaurus-lookup"
+description = "Denies the thesaurus_lookup command without any pre-configured scope."
+commands.deny = ["thesaurus_lookup"]

@@ -35,6 +35,8 @@ const COMMANDS: &[&str] = &[
     "spell_check",
     "spell_suggest",
     "spell_add",
+    "thesaurus_languages",
+    "thesaurus_lookup",
     "font_families",
     "clipboard_read",
     "speech_info",

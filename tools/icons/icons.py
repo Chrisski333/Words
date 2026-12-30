@@ -21,6 +21,7 @@ I['save'] = ('<path d="M3.5 3.5h10.5l2.5 2.5v10.5h-13z" fill="{bg}" stroke="{fg}
              '<path d="M6.5 3.5v4h6v-4" ' + S + '/><rect x="6" y="11" width="8" height="5.5" fill="{ac}" fill-opacity=".3" stroke="{ac}" stroke-width="1.3"/>')
 I['saveas'] = I['save'] + '<path d="M12.5 18l5.5-5.5-1.8-1.8-5.5 5.5-.5 2.3z" fill="{bg}" stroke="{fg}" stroke-width="1.2" stroke-linejoin="round"/>'
 I['pdf'] = PAGE + '<rect x="2.5" y="10" width="11" height="6" rx="1" fill="{rd}"/>' + txt(8, 14.8, 'PDF', 5, 'bold', col='#ffffff')
+I['html'] = PAGE + '<rect x="2.5" y="10" width="11" height="6" rx="1" fill="{ac}"/>' + '<path d="M5.8 11.5l-1.6 1.5 1.6 1.5M10.2 11.5l1.6 1.5-1.6 1.5M8.8 11.2l-1.6 3.6" fill="none" stroke="#ffffff" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round"/>'
 I['settings'] = ('<circle cx="10" cy="10" r="2.6" ' + S + '/>'
                  '<path d="M10 2.5v2M10 15.5v2M2.5 10h2M15.5 10h2M4.7 4.7l1.4 1.4M13.9 13.9l1.4 1.4M4.7 15.3l1.4-1.4M13.9 6.1l1.4-1.4" ' + S + '/>'
                  '<circle cx="10" cy="10" r="5.3" ' + S + '/>')
@@ -31,6 +32,12 @@ I['home'] = '<path d="M3 9.5L10 3.5l7 6" ' + S + '/><path d="M5 8v8.5h3.8v-4.5h2
 # ---- edit
 I['undo'] = '<path d="M7 4.5L3.5 8 7 11.5" ' + S + '/><path d="M3.8 8h8.2a4.5 4.5 0 0 1 0 9H8" ' + S + '/>'
 I['redo'] = '<path d="M13 4.5L16.5 8 13 11.5" ' + S + '/><path d="M16.2 8H8a4.5 4.5 0 0 0 0 9h4" ' + S + '/>'
+CLIPBOARD = ('<path d="M7 3.5H4.5a1 1 0 0 0-1 1v12a1 1 0 0 0 1 1H9" ' + S + '/><path d="M13 3.5h2.5a1 1 0 0 1 1 1V8" ' + S + '/>'
+             '<rect x="7" y="2" width="6" height="3" rx="1" fill="{bg}" stroke="{fg}" stroke-width="1.3"/>'
+             '<rect x="10" y="9.5" width="7.5" height="8.5" rx="1" fill="{bg}" stroke="{ac}" stroke-width="1.3"/>')
+I['pastekeep'] = CLIPBOARD + '<path d="M12 15.5l1.5-4h.6l1.5 4M12.6 14h2.8" stroke="{ac}" stroke-width="1" fill="none"/><path d="M15.8 11.5h1v4" stroke="{rd}" stroke-width="1.2" fill="none"/>'
+I['pastemerge'] = CLIPBOARD + '<path d="M11.8 12h4M11.8 14h4M11.8 16h2.5" ' + A + '/><path d="M5.5 9l2 1.5-2 1.5" stroke="{rd}" stroke-width="1.2" fill="none" stroke-linecap="round"/>'
+I['pastetext'] = CLIPBOARD + txt(13.75, 16.5, 'A', 6.5, 'bold', col='{ac}')
 I['cut'] = ('<circle cx="6" cy="14.5" r="2.5" ' + S + '/><circle cx="14" cy="14.5" r="2.5" ' + S + '/>'
             '<path d="M7.5 12.5L14.5 2.5M12.5 12.5L5.5 2.5" ' + A + '/>')
 I['copy'] = ('<rect x="7" y="6" width="9.5" height="11.5" rx="1" fill="{bg}" stroke="{fg}" stroke-width="1.3"/>'
@@ -259,6 +266,13 @@ I['updatefields'] = ('<path d="M15.5 8a6 6 0 0 0-11-1.5" ' + A + '/><path d="M4.
 I['readaloud'] = ('<path d="M3 8h3l4-3.5v11L6 12H3z" fill="{bg}" stroke="{fg}" stroke-width="1.3" stroke-linejoin="round"/>'
                   '<path d="M13 7.5a3.5 3.5 0 0 1 0 5M15 5.5a6.3 6.3 0 0 1 0 9" ' + A + '/>')
 # ---- proofing
+# a globe with a speech letter: the language of the text
+I['language'] = ('<circle cx="8.5" cy="8.5" r="6" ' + S + '/><path d="M2.5 8.5h12M8.5 2.5c-2.2 2.4-2.2 9.6 0 12M8.5 2.5c2.2 2.4 2.2 9.6 0 12" ' + S + '/>'
+                 '<rect x="11" y="11" width="7.5" height="7" rx="1.2" fill="{ac}"/>' + txt(14.75, 17, 'A', 6, 'bold', col='#ffffff'))
+# a book with two arrows: the thesaurus (synonyms)
+I['thesaurus'] = ('<path d="M3.5 4.5c2-1 4.5-1 6.5.5v12c-2-1.5-4.5-1.5-6.5-.5z" fill="{bg}" stroke="{fg}" stroke-width="1.3" stroke-linejoin="round"/>'
+                  '<path d="M10 5c2-1.5 4.5-1.5 6.5-.5v12c-2-1-4.5-1-6.5.5z" fill="{bg}" stroke="{fg}" stroke-width="1.3" stroke-linejoin="round"/>'
+                  '<path d="M5.3 8.5h2.8M6.8 7l1.4 1.5-1.4 1.5M14.7 12.5h-2.8M13.2 11l-1.4 1.5 1.4 1.5" ' + A + '/>')
 I['spelling'] = (txt(9.5, 10.5, 'abc', 7.5, 'bold') +
                  '<path d="M3 14.5l1.5 1.5 1.5-1.5 1.5 1.5 1.5-1.5 1.5 1.5 1.5-1.5 1.5 1.5 1.5-1.5 1.5 1.5" fill="none" stroke="{rd}" stroke-width="1.2" stroke-linejoin="round"/>')
 I['nextissue'] = (txt(7, 9.5, 'ab', 6.5, 'bold') + '<path d="M2.5 13h9" stroke="{rd}" stroke-width="1.2" stroke-dasharray="1.5 1"/>'

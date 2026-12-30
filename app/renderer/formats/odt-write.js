@@ -168,7 +168,8 @@ function textPropsXml(f, fonts) {
   if (f.smallCaps) a += ' fo:font-variant="small-caps"';
   if (f.caps) a += ' fo:text-transform="uppercase"';
   if (f.spacing) a += ` fo:letter-spacing="${pt(f.spacing)}"`;
-  if (f.lang) a += langAttrs(f.lang);
+  if (f.noProof) a += ' fo:language="zxx" fo:country="none"';
+  else if (f.lang) a += langAttrs(f.lang);
   return a ? `<style:text-properties${a}/>` : '';
 }
 

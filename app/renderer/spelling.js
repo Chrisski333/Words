@@ -81,10 +81,21 @@ export class SpellChecker {
         if (off && off !== this.root) continue;
         const { text, nodes } = blockText(block);
         if (!text.trim()) continue;
-        const lang = (this.options.language ? this.options.language(block) : '') || 'en';
+        const blockLang = (this.options.language ? this.options.language(block) : '') || 'en';
+        const hasLangs = !!block.querySelector('[lang], [spellcheck="false"]');
         for (const m of text.matchAll(WORD)) {
           if (skip(text, m)) continue;
           const word = m[0];
+          // the language of the word itself (a span with lang inside the paragraph), or no check
+          let lang = blockLang;
+          if (hasLangs) {
+            const at = nodes.findLast((n) => n.start <= m.index)?.node.parentElement;
+            const marked = at?.closest('[lang], [spellcheck="false"]');
+            if (marked && block.contains(marked) && marked !== block) {
+              if (marked.getAttribute('spellcheck') === 'false' || marked.getAttribute('lang') === 'zxx') continue;
+              lang = (this.options.language ? this.options.language(marked) : marked.lang) || blockLang;
+            }
+          }
           found.push({ nodes, start: m.index, end: m.index + word.length, word, lang });
           if (this.known(lang, word) === undefined) {
             if (!unknown.has(lang)) unknown.set(lang, new Set());
