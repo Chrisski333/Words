@@ -10,7 +10,8 @@
 // Senses that come only from machine translation of English synsets are left out when the
 // option "reviewed" is set (their quality is uneven).
 //
-//   odwnToMythes(xml, { reviewed }) -> text of the .dat file
+//   odwnToMythes(xml, { reviewed, entries }) -> {text, count} of the .dat file; with "entries" (a
+//   ThesaurusEntries of wiktionary-thesaurus.mjs) the meanings are added there instead
 
 const POS = { noun: 'zelfstandig naamwoord', verb: 'werkwoord', adjective: 'bijvoeglijk naamwoord', adverb: 'bijwoord' };
 const MACHINE = /^(google|bing|opus|google-translate|google\+bing|google\+opus|bing\+opus|google\+bing\+opus)$/;
@@ -73,7 +74,8 @@ export function odwnToMythes(xml, options = {}) {
       const all = [...terms.slice(0, MAX_TERMS), ...related(hypernyms).slice(0, 5).map((w) => `${w} (ruimer begrip)`),
         ...related(antonyms).slice(0, 5).map((w) => `${w} (tegengesteld)`)];
       if (!terms.length) continue;  // only broader terms: no synonym
-      lines.push(`(${POS[pos] || '-'})|${all.join('|')}`);
+      if (options.entries) options.entries.add(lemma, POS[pos] || '-', all, 'odwn');
+      else lines.push(`(${POS[pos] || '-'})|${all.join('|')}`);
     }
     if (!lines.length) continue;
     out += `${lemma}|${lines.length}\n${lines.join('\n')}\n`;

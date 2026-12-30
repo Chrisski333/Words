@@ -48,8 +48,12 @@ Vorgänger: WordSpace (Electron) und TextPAD (C++/Qt). Stand und offene Punkte i
 - `thesaurus.rs` – MyThes-Thesauri (`th_*.dat`, auch `.dat.gz`, `thes_*.dat`) aus denselben Ordnern
   (Linux zusätzlich `/usr/share/mythes`); beim ersten Nachschlagen einer Sprache gelesen und indiziert
   (Wort → Einträge, sortierte Liste für „alphabetische Liste“). `npm run dictionaries` lädt sie und
-  komprimiert sie mit gzip; den niederländischen erzeugt `tools/odwn-thesaurus.mjs` aus dem Open Dutch WordNet
-  (Synset → Synonyme, Hyperonyme als „(ruimer begrip)“, nur geprüfte Bedeutungen). Befehle `thesaurus_languages`,
+  komprimiert sie mit gzip; den niederländischen erzeugen `tools/odwn-thesaurus.mjs` aus dem Open Dutch WordNet
+  (Synset und Beinahe-Synonyme → Synonyme, Hyperonyme als „(ruimer begrip)“, Antonyme als „(tegengesteld)“, nur geprüfte
+  Bedeutungen) und `tools/wiktionary-thesaurus.mjs` (`ThesaurusEntries`) aus den wiktextract-Daten des niederländischen
+  Wiktionary (kaikki.org, gestreamt und entpackt; Bedeutungen je `sense_index` mit kurzer Erklärung im Wortart-Feld,
+  Wörter ohne eigene Synonyme bekommen die Wörter, die sie als Synonym nennen; Wiktionary vor WordNet). Lokal hinter
+  einem Proxy: `NODE_USE_ENV_PROXY=1 npm run dictionaries`. Befehle `thesaurus_languages`,
   `thesaurus_lookup`. Fehlt ein Wort, sucht `lookup` seine Grundformen (`Lookup.from`, `bases`, `Meaning.base`
   bei mehreren).
 - `stem.rs` – Grundformen über die Affixregeln eines Hunspell-Wörterbuchs (`Affixes::load(aff, dic)`, `stems(wort)`):

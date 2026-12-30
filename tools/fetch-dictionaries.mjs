@@ -14,6 +14,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import { odwnToMythes } from './odwn-thesaurus.mjs';
+import { ThesaurusEntries } from './wiktionary-thesaurus.mjs';
+import readline from 'node:readline';
+import { Readable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
@@ -80,19 +83,48 @@ for (const [source, name, extras] of THESAURI) {
 }
 // Dutch: from the Open Dutch WordNet, with its licence and a note on the changes (CC BY-SA 4.0)
 const ODWN = 'https://raw.githubusercontent.com/cltl/OpenDutchWordnet/master/';
+// and the synonyms of the Dutch Wiktionary (wiktextract data of kaikki.org, about 140 MB; without
+// it the thesaurus has only the Open Dutch WordNet)
+const WIKTIONARY = 'https://kaikki.org/nlwiktionary/raw-wiktextract-data.jsonl.gz';
 const dutch = path.join(OUT, 'th_nl_NL.dat.gz');
-if (await download(`${ODWN}resources/odwn/odwn_orbn_gwg-LMF_1.4.xml.gz`, dutch, (gz) => {
-  const { text } = odwnToMythes(zlib.gunzipSync(gz).toString('utf8'), { reviewed: true });
-  return zlib.gzipSync(Buffer.from(text, 'utf8'), { level: 9 });
-})) count++;
+let withWiktionary = false;
+if (!fs.existsSync(dutch)) {
+  const entries = new ThesaurusEntries();
+  const gz = await (await fetch(`${ODWN}resources/odwn/odwn_orbn_gwg-LMF_1.4.xml.gz`).then((r) => {
+    if (!r.ok) throw new Error(`Open Dutch WordNet: ${r.status} ${r.statusText}`);
+    return r;
+  })).arrayBuffer();
+  odwnToMythes(zlib.gunzipSync(Buffer.from(gz)).toString('utf8'), { reviewed: true, entries });
+  try {
+    const response = await fetch(WIKTIONARY);
+    if (!response.ok) throw new Error(`${response.status} ${response.statusText}`);
+    const lines = readline.createInterface({ input: Readable.fromWeb(response.body).pipe(zlib.createGunzip()), crlfDelay: Infinity });
+    for await (const line of lines) entries.addWiktionary(line);
+    withWiktionary = true;
+  } catch (err) {
+    console.warn(`Dutch Wiktionary not available (${err.message}): the Dutch thesaurus has only the Open Dutch WordNet`);
+  }
+  const { text, count: words } = entries.toMythes();
+  fs.writeFileSync(dutch, zlib.gzipSync(Buffer.from(text, 'utf8'), { level: 9 }));
+  console.log(`Dutch thesaurus: ${words} words${withWiktionary ? ' (Open Dutch WordNet and Wiktionary)' : ''}`);
+  count++;
+}
 if (await download(`${ODWN}LICENSE.md`, path.join(OUT, 'th_nl_NL-LICENSE.md'))) count++;
 fs.writeFileSync(path.join(OUT, 'th_nl_NL-README.txt'), `Dutch thesaurus (th_nl_NL.dat.gz)
 
 Made from the Open Dutch WordNet 1.4 (https://github.com/cltl/OpenDutchWordnet) by
-tools/odwn-thesaurus.mjs of AUTEVICO Bureau Words: the words of one synset are listed as synonyms,
-the words of its hypernyms as "(ruimer begrip)"; senses that were only machine-translated from
-English are left out. Licence: Creative Commons Attribution-ShareAlike 4.0 (th_nl_NL-LICENSE.md);
-the converted file is distributed under the same licence.
+tools/odwn-thesaurus.mjs of AUTEVICO Bureau Words: the words of one synset and of its near synonyms
+are listed as synonyms, the words of its hypernyms as "(ruimer begrip)", of its antonyms as
+"(tegengesteld)"; senses that were only machine-translated from English are left out.
+Licence: Creative Commons Attribution-ShareAlike 4.0 (th_nl_NL-LICENSE.md).
+
+Added by tools/wiktionary-thesaurus.mjs: the synonyms, antonyms and broader terms of the Dutch
+Wiktionary (https://nl.wiktionary.org, contributors of Wiktionary, CC BY-SA 4.0), from the data
+extracted by wiktextract (https://kaikki.org/nlwiktionary/; Ylonen, T. (2022). Wiktextract:
+Wiktionary as Machine-Readable Structured Data. In Proceedings of LREC 2022, 1317-1325), grouped by
+the meanings of the Wiktionary entry.
+
+The converted file is distributed under the same licence (CC BY-SA 4.0).
 
 Postma, M., Van Miltenburg, E., Segers, R., Schoen, A., & Vossen, P. (2016). Open Dutch WordNet.
 In Proceedings of the 8th Global WordNet Conference (GWC), 302-310.

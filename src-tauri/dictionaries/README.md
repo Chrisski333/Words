@@ -7,5 +7,6 @@ Without them, the program uses the dictionaries and thesauri of the system (Linu
 `/usr/share/hunspell`, `/usr/share/mythes`) and those in the folder `dictionaries` of its data
 folder. There is no Dutch thesaurus among the LibreOffice dictionaries: `th_nl_NL.dat.gz` is made
 from the Open Dutch WordNet (CC BY-SA 4.0, https://github.com/cltl/OpenDutchWordnet) by
-`tools/odwn-thesaurus.mjs`, with its licence in `th_nl_NL-LICENSE.md` and the source in
-`th_nl_NL-README.txt`.
+`tools/odwn-thesaurus.mjs` and from the Dutch Wiktionary (CC BY-SA 4.0, data of
+https://kaikki.org/nlwiktionary/) by `tools/wiktionary-thesaurus.mjs`, with the licence in
+`th_nl_NL-LICENSE.md` and the sources in `th_nl_NL-README.txt`.
