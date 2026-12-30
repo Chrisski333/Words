@@ -445,6 +445,39 @@ try {
     await wait(400);
     assert.deepEqual(await s.exec("return [...document.querySelectorAll('#editor p')].map((p) => p.textContent)"), ['Wort hier.', 'Zweiter Absatz Erstes ganz unten.']);
     assert.equal(await s.exec("return getSelection().toString()"), 'Erstes ');
+    // the drag of the web view (synthetic events: WebDriver cannot drop): the data for other
+    // programs, a drop in the document, a move into another program
+    const dragged = await s.exec(`
+      const e = document.getElementById('editor');
+      e.innerHTML = '<p>Eins <b>zwei</b> drei.</p><p>Vier.</p>'; e.focus();
+      const t = e.firstChild;
+      const r = document.createRange(); r.setStart(t.firstChild, 5); r.setEnd(t.childNodes[2], 0);
+      getSelection().removeAllRanges(); getSelection().addRange(r);
+      const dt = new DataTransfer();
+      t.querySelector('b').dispatchEvent(new DragEvent('dragstart', { dataTransfer: dt, bubbles: true, cancelable: true }));
+      const data = [dt.getData('text/plain'), dt.getData('text/html')];
+      const end = e.children[1].firstChild; const b = document.createRange(); b.setStart(end, 4); b.setEnd(end, 5);
+      const rect = b.getBoundingClientRect();
+      e.children[1].dispatchEvent(new DragEvent('dragover', { dataTransfer: dt, bubbles: true, cancelable: true, clientX: rect.left + 1, clientY: rect.top + rect.height / 2 }));
+      const caret = !!document.querySelector('.ws-drop-caret');
+      e.children[1].dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true, clientX: rect.left + 1, clientY: rect.top + rect.height / 2 }));
+      t.dispatchEvent(new DragEvent('dragend', { dataTransfer: dt, bubbles: true }));
+      return [...data, caret, [...e.querySelectorAll('p')].map((p) => p.innerHTML), !!document.querySelector('.ws-drop-caret')];`);
+    assert.deepEqual(dragged, ['zwei', '<b>zwei</b>', true, ['Eins  drei.', 'Vier<b>zwei</b>.'], false]);
+    const outside = await s.exec(`
+      const e = document.getElementById('editor');
+      e.innerHTML = '<p>Eins zwei drei.</p>'; e.focus();
+      const r = document.createRange(); r.setStart(e.firstChild.firstChild, 5); r.setEnd(e.firstChild.firstChild, 10);
+      getSelection().removeAllRanges(); getSelection().addRange(r);
+      const dt = new DataTransfer();
+      e.firstChild.dispatchEvent(new DragEvent('dragstart', { dataTransfer: dt, bubbles: true, cancelable: true }));
+      Object.defineProperty(dt, 'dropEffect', { value: 'move' });   // as the other program reports it
+      e.firstChild.dispatchEvent(new DragEvent('dragend', { dataTransfer: dt, bubbles: true }));
+      return e.firstChild.textContent;`);
+    assert.equal(outside, 'Eins drei.');
+    await s.keys('#editor', '\uE009z\uE000');
+    await wait(200);
+    assert.equal(await s.exec("return document.querySelector('#editor p').textContent"), 'Eins zwei drei.');
     // a click into the selection puts the cursor there
     await s.exec("const e = document.getElementById('editor'); getSelection().selectAllChildren(e.firstChild);");
     const p = await s.exec("const b = document.querySelector('#editor p').getBoundingClientRect(); return [b.left + 20, b.top + b.height / 2]");
@@ -547,6 +580,10 @@ try {
     assert.ok(de.meanings.some((m) => m.terms.some((t) => /^rasch/.test(t))), JSON.stringify(de.meanings).slice(0, 300));
     const en = await s.run("return await ws.thesaurusLookup('en-GB', 'happy')");
     assert.ok(en.meanings.some((m) => m.terms.includes('glad')), JSON.stringify(en.meanings).slice(0, 300));
+    // an inflected word: its base form
+    const inflected = await s.run("return await ws.thesaurusLookup('de-DE', 'schnellere')");
+    assert.equal(inflected.from, 'schnellere');
+    assert.ok(inflected.bases.includes('schnell') && inflected.meanings.length > 0, JSON.stringify(inflected).slice(0, 300));
     const none = await s.run("return await ws.thesaurusLookup('de-DE', 'Xyzzyquux')");
     assert.equal(none.meanings.length, 0);
     assert.ok(none.nearby.length > 0);

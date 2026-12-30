@@ -67,6 +67,7 @@ export default {
  "Background 1": "Achtergrond 1",
  "Background 2": "Achtergrond 2",
  "Balance the columns at the end of the section": "Kolommen aan het einde van de sectie gelijkmaken",
+ "Base form of \"%1\": %2": "Grondvorm van \"%1\": %2",
  "Behind text": "Achter tekst",
  "Bibliography": "Literatuurlijst",
  "Black": "Zwart",

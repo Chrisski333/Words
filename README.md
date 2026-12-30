@@ -133,10 +133,10 @@ Schrift), im dunklen Design `#00cc66`.
 | Dokumenteigenschaften (Datei → Eigenschaften): Titel, Autor, Thema, Stichwörter; gespeichert in `.wsd`, DOCX, ODT und RTF und übernommen in den PDF-Export | umgesetzt (0.4.0) |
 | Rückgängig/Wiederholen, Nachfrage beim Schließen ungespeicherter Dokumente, Dateien per Doppelklick, „Öffnen mit“ oder Kommandozeile öffnen (eine Instanz), Fenstergröße und -position bleiben erhalten | umgesetzt |
 | Kontextmenü der Oberfläche (Ausschneiden, Kopieren, Einfügen, Alles markieren, Tabellenbefehle); Einfügen mit Formatierung aus der Zwischenablage des Systems | umgesetzt (0.4.0) |
-| Text mit der Maus verschieben (Drag-and-Drop im Dokument): markierten Text ziehen, eine Linie zeigt die Einfügestelle; mit Strg (oder Alt) gedrückt wird kopiert; ein Klick in die Markierung setzt den Cursor; ein Schritt zum Rückgängigmachen, mit Änderungsverfolgung als Löschung und Einfügung; Text aus anderen Programmen kann ins Dokument gezogen werden | umgesetzt (0.5.0) |
+| Text mit der Maus verschieben (Drag-and-Drop im Dokument): markierten Text ziehen, eine Linie zeigt die Einfügestelle; mit Strg (oder Alt) gedrückt wird kopiert; ein Klick in die Markierung setzt den Cursor; ein Schritt zum Rückgängigmachen, mit Änderungsverfolgung als Löschung und Einfügung; Text aus anderen Programmen kann ins Dokument gezogen werden; markierter Text lässt sich in andere Programme ziehen (mit Formatierung als HTML und als reiner Text; wie in Word verschoben, mit Strg kopiert) | umgesetzt (0.5.0; in andere Programme seit dem Stand nach 0.5.0) |
 | Einfügeoptionen wie in Word: „Ursprüngliche Formatierung beibehalten“, „An Zielformatierung anpassen“ (Schrift, Größe, Farben und Abstände des Ziels; fett, kursiv, Links, Listen und Tabellen bleiben) und „Nur Text übernehmen“ – im Menü unter der Schaltfläche *Einfügen*, als Schaltfläche „(Strg)“ neben dem eingefügten Text (Strg drücken öffnet sie, dann U/A/N bzw. K/M/T) und als Standard für Strg+V wählbar | umgesetzt (0.5.0) |
 | Sprache des Textes: die Statusleiste zeigt die Sprache an der Cursorposition bzw. der Markierung („Mehrere Sprachen“, wenn sie gemischt ist; durchgestrichen bei „Nicht prüfen“); ein Klick darauf oder Überprüfen → Sprache öffnet die Auswahl (über 70 Sprachen und Varianten, mit Suche), „Rechtschreibung und Grammatik nicht prüfen“, „Als Standard festlegen“ (Sprache des Dokuments); ein Dokument kann beliebig viele Sprachen enthalten; Rechtschreibung und Thesaurus folgen der Sprache jedes Wortes; gespeichert in `.wsd`/`.txtp`, DOCX (`w:lang`, `w:noProof`), ODT (`fo:language`) und RTF (`\lang`, `\noproof`) | umgesetzt (0.5.0) |
-| Thesaurus (Überprüfen → Thesaurus, Umschalt+F7): Bereich rechts mit den Bedeutungen und Synonymen des Wortes am Cursor; Klick auf ein Synonym schlägt es nach, „Einfügen“ ersetzt das Wort (Großschreibung wird übernommen), Zurück-Schaltfläche, Sprachauswahl, alphabetische Liste, wenn das Wort fehlt; im Kontextmenü eines Wortes bis zu sechs Synonyme; Thesauri von LibreOffice (MyThes) für Deutsch, Englisch, Französisch, Italienisch, Spanisch und Portugiesisch (PT, BR), dazu die Thesauri des Systems unter Linux | umgesetzt (0.5.0; für Niederländisch gibt es keinen freien Thesaurus) |
+| Thesaurus (Überprüfen → Thesaurus, Umschalt+F7): Bereich rechts mit den Bedeutungen und Synonymen des Wortes am Cursor; Klick auf ein Synonym schlägt es nach, „Einfügen“ ersetzt das Wort (Großschreibung wird übernommen), Zurück-Schaltfläche, Sprachauswahl, alphabetische Liste, wenn das Wort fehlt; gebeugte Formen werden über die Affixregeln des Hunspell-Wörterbuchs auf ihre Grundform zurückgeführt („schnellere“ → „schnell“, „houses“ → „house“; bei mehreren Grundformen alle mit ihren Bedeutungen); im Kontextmenü eines Wortes bis zu sechs Synonyme; Thesauri von LibreOffice (MyThes) für Deutsch, Englisch, Französisch, Italienisch, Spanisch und Portugiesisch (PT, BR), für Niederländisch aus dem Open Dutch WordNet (CC BY-SA 4.0, umgewandelt von `tools/odwn-thesaurus.mjs`), dazu die Thesauri des Systems unter Linux | umgesetzt (0.5.0; Grundformen und Niederländisch seit dem Stand nach 0.5.0) |
 | Export als HTML (Datei → Als HTML exportieren): eine Webseite in einer Datei, die Browser ohne weitere Dateien anzeigen – Bilder eingebettet, wahlweise Audio und Video (als Player), Kopf- und Fußzeile, Kommentare (als Liste mit Verweisen), Fuß- und Endnoten, Formatvorlagen, Sprache und Dokumenteigenschaften; Breite wie die Seite oder wie das Fenster; das Dokument behält seine Datei und sein Format | umgesetzt (0.5.0) |
 | Mobile Geräte: Oberfläche für Touch und schmale Bildschirme (Menüband scrollt, Seite in Seitenbreite, sichere Bereiche bei Notch und Home-Indikator), Dateien über die Dateiauswahl des Systems | vorbereitet (0.4.0; noch nicht auf Geräten erprobt) |
 
@@ -152,10 +152,11 @@ Schrift), im dunklen Design `#00cc66`.
   mit voller letzter Zeile nicht zu trennen, Tabellen ohne sichtbare Lücken zwischen den Spalten
   bleiben Absätze
 - Diktieren unter Linux nur mit installiertem nerd-dictation (es gibt keine Diktierfunktion des Systems)
-- Thesaurus: kein freier Thesaurus für Niederländisch; gebeugte Formen („schnellere“) werden nicht
-  auf ihre Grundform zurückgeführt (dann erscheint die alphabetische Liste)
-- Drag-and-Drop von Text in andere Programme (Words verschiebt Text innerhalb des Dokuments mit
-  eigener Mausführung; Ziehen nach außen geht über Kopieren und Einfügen)
+- Thesaurus: unregelmäßige Formen („ging“) stehen im Wörterbuch als eigene Wörter und werden nicht
+  auf die Grundform („gehen“) zurückgeführt; der niederländische Thesaurus (Open Dutch WordNet) ist
+  kleiner als die übrigen und enthält wenige Adjektive
+- Ziehen von Text: der automatische UI-Test kann das Ablegen der Web-Ansicht nicht auslösen
+  (WebDriver); geprüft werden die Ereignisse einzeln
 - Linux-Pakete (DEB, RPM, AppImage) werden nicht signiert
 
 ## Aufbau
@@ -171,7 +172,7 @@ Schrift), im dunklen Design `#00cc66`.
   Oberfläche mit dem Programm (`window.ws`).
 - `src-tauri/` – Programm in Rust: Fenster, Dateizugriff (nur auf ausgewählte Dateien),
   Einstellungen, Rechtschreibung (`spell.rs`, Hunspell-Wörterbücher mit `spellbook`), Thesaurus
-  (`thesaurus.rs`, MyThes-Dateien, auch gzip-komprimiert), Schriften,
+  (`thesaurus.rs`, MyThes-Dateien, auch gzip-komprimiert; Grundformen mit `stem.rs`), Schriften,
   Zwischenablage, Vorlesen und Diktieren (`speech.rs`), PDF-Export und Drucken je System
   (`printing/`; Android mit dem Kotlin-Plugin in `android/`), Symbole (`icons/`, erzeugt),
   eigener PDF-Leser und -Editor (`pdf/`, u. a. ICC-Profile in `icc.rs`, Umwandeln in Text in

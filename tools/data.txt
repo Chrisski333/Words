@@ -1025,3 +1025,4 @@ There is no thesaurus for this language.|Für diese Sprache gibt es keinen Thesa
 Thesaurus|Thesaurus|Dictionnaire des synonymes|Thesaurus|Synoniemenlijst|Dicionário de sinónimos|Diccionario de sinónimos
 Thesaurus...|Thesaurus...|Dictionnaire des synonymes...|Thesaurus...|Synoniemenlijst...|Dicionário de sinónimos...|Diccionario de sinónimos...
 Type a word to find its synonyms.|Geben Sie ein Wort ein, um Synonyme zu finden.|Tapez un mot pour trouver ses synonymes.|Digita una parola per trovarne i sinonimi.|Typ een woord om synoniemen te vinden.|Escreva uma palavra para encontrar sinónimos.|Escriba una palabra para encontrar sinónimos.
+Base form of \"%1\": %2|Grundform von „%1“: %2|Forme de base de « %1 » : %2|Forma base di "%1": %2|Grondvorm van "%1": %2|Forma base de "%1": %2|Forma base de "%1": %2

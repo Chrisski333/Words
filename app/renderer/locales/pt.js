@@ -67,6 +67,7 @@ export default {
  "Background 1": "Fundo 1",
  "Background 2": "Fundo 2",
  "Balance the columns at the end of the section": "Equilibrar as colunas no fim da secção",
+ "Base form of \"%1\": %2": "Forma base de \"%1\": %2",
  "Behind text": "Atrás do texto",
  "Bibliography": "Bibliografia",
  "Black": "Preto",

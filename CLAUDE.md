@@ -48,7 +48,13 @@ Vorgänger: WordSpace (Electron) und TextPAD (C++/Qt). Stand und offene Punkte i
 - `thesaurus.rs` – MyThes-Thesauri (`th_*.dat`, auch `.dat.gz`, `thes_*.dat`) aus denselben Ordnern
   (Linux zusätzlich `/usr/share/mythes`); beim ersten Nachschlagen einer Sprache gelesen und indiziert
   (Wort → Einträge, sortierte Liste für „alphabetische Liste“). `npm run dictionaries` lädt sie und
-  komprimiert sie mit gzip. Befehle `thesaurus_languages`, `thesaurus_lookup`.
+  komprimiert sie mit gzip; den niederländischen erzeugt `tools/odwn-thesaurus.mjs` aus dem Open Dutch WordNet
+  (Synset → Synonyme, Hyperonyme als „(ruimer begrip)“, nur geprüfte Bedeutungen). Befehle `thesaurus_languages`,
+  `thesaurus_lookup`. Fehlt ein Wort, sucht `lookup` seine Grundformen (`Lookup.from`, `bases`, `Meaning.base`
+  bei mehreren).
+- `stem.rs` – Grundformen über die Affixregeln eines Hunspell-Wörterbuchs (`Affixes::load(aff, dic)`, `stems(wort)`):
+  ein oder zwei Suffixe, Präfix mit Suffix, Präfix; Flags einzeln, `long`, `num`, `UTF-8`, `AF`-Aliase; `spellbook`
+  bietet das nicht. Das Wörterbuch einer Sprache findet `thesaurus.rs` wie `spell.rs`.
 - `fonts.rs` (Schriften mit `fontdb`), `clipboard.rs` (HTML/Text mit `arboard`, nur Desktop).
 - `speech.rs` – Vorlesen über `spd-say`/`espeak-ng`/`espeak`, wenn WebKitGTK keine Stimmen hat;
   Diktieren: Windows Win+H (`SendInput`), macOS `startDictation:`, Linux `nerd-dictation`. Der UI-Test
@@ -119,8 +125,11 @@ Vorgänger: WordSpace (Electron) und TextPAD (C++/Qt). Stand und offene Punkte i
   Seiten in mm; in DOCX Twips (1/1440 Zoll, px = Twips/15), halbe Punkte für Schriftgrößen, EMU für Bilder.
 - `code.js` (Codeansicht: Scanner für die Syntaxhervorhebung, `CodeView` mit Textfeld über eingefärbtem `<pre>`; `doc.kind` 'rich' oder 'code'),
   `comments.js` (Kommentare: Markierung `<span data-comment="id">`, Speicher `Comments`, Bereich `CommentsPane`), `bibliography.js` (Literaturverwaltung: `Library`, BibTeX/RIS, Zitat `<span data-cite="schlüssel;…|seite|id" class="ws-cite" contenteditable="false">`, Verzeichnis `<p data-bibliography>`; Dialoge in `bibliography-ui.js`), `columns.js` (Textspalten: Abschnitt `<div class="ws-columns" data-columns="TPCOL1|…">`, in der Seitenansicht CSS-Mehrspaltensatz mit `column-height`/`column-wrap`, eine Zeile je Seite, in WebKit `splitSections`; Umwandlung für .txtp, DOCX, ODT, RTF), `media.js` (Audio und Video: `MediaStore`, Bild `<img data-media="id">`, Abspieler `MediaPlayer`), `grammar.js` (Grammatikregeln, Markierung über die CSS Custom Highlight API `::highlight(ws-grammar)`, eigenes Kontextmenü), `typography.js` (OpenType-Funktionen: `font-feature-settings` ↔ Attribut `features` „liga=0,tnum=1“), `styles.js` (Formatvorlagen wie in Word: Absatz- und Zeichenvorlagen, eingebaute Vorlagen mit Word-IDs/-Namen `WORD_STYLE_IDS`/`WORD_STYLE_NAMES`, `builtInIdOf` erkennt Word- und LibreOffice-Namen; Absatzvorlage `data-style` am Block, Zeichenvorlage `<span data-style>`), `colors.js` (Farbauswahl wie in Word: `colorPalette`, `colorButton`, `moreColorsDialog`), `sort.js` (Sortieren wie Words „Text sortieren“: `sortTarget` für Liste, Absätze oder Tabelle, `sortOrder` nach Text/Zahl/Datum; Dialog `sortDialog`), `combobox.js` (`ComboBox`: Feld mit Pfeil und vollständiger Liste für Schriftart und -größe; nur die sichtbaren Zeilen werden erzeugt), Zeichenformate setzt `editor.formatInline` selbst (`selectedRuns` teilt die Inline-Elemente an den Rändern der Markierung und liefert Läufe ganzer Knoten; nicht `execCommand('fontName')`, das in WebKit die Schrift von Absatz und Spans entfernt), `stepFontSize`/`nextFontSize`, `changeCase`/`caseText`, `clearCharacterFormat`; inaktive Markierung als `::highlight(ws-inactive-selection)`; Unterstreichen/Durchstreichen als `<u>`/`<s>` mit `text-decoration-style`/`-thickness`/`-color` (`editor.setLine`, `editor.lineAtCursor`; dick = `0.14em`, in DOCX `thick`/`…Heavy`), `numwords.js` (Zahlwörter und Ordnungszahlen für Listenformate in sieben Sprachen), `tables.js`, `images.js`, `find.js`, `dialogs.js`, `ribbon.js`, `ui.js`.
-- `textdrag.js` – Text mit der Maus verschieben/kopieren (eigene Maus-Ereignisse statt HTML5-Drag-and-Drop,
-  das WebKitGTK per WebDriver nicht auslöst): `moveText(editor, range, ziel, kopieren)` in einem Rückgängig-Schritt.
+- `textdrag.js` – Text mit der Maus verschieben/kopieren: HTML5-Drag-and-Drop der Web-Ansicht (`dragstart` setzt
+  `text/html` und `text/plain`, damit auch andere Programme den Text annehmen; Ablegen im Dokument übernimmt das Modul,
+  nach einem Verschieben in ein anderes Programm entfernt `dragend` den Text). Startet die Web-Ansicht kein echtes
+  Ziehen (WebDriver: `dragstart`, danach nur Maus-Ereignisse), führen `mousemove`/`mouseup` es zu Ende.
+  `moveText(editor, range, ziel, kopieren)` in einem Rückgängig-Schritt.
   Einfügen: `editor.paste(clip, mode)` mit `mode` 'keep' | 'merge' (`mergeFormatting`) | 'text', Ereignis `pasted`,
   `editor.repaste` für die Schaltfläche „Einfügeoptionen“ (`app.js`), Standard in `settings.pasteMode`.
 - `textlang.js` – Sprache des Textes: `languageAt(range, fallback)` → `{lang, mixed, noProof}` für die Statusleiste,

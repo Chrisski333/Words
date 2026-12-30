@@ -30,7 +30,7 @@ pub struct Spelling {
 }
 
 // "de_DE_frami" -> "de-DE", "en_US" -> "en-US", "fr" -> "fr"
-fn code_of(stem: &str) -> Option<String> {
+pub(crate) fn code_of(stem: &str) -> Option<String> {
     let mut parts = stem.split(['_', '-']);
     let lang = parts.next()?.to_ascii_lowercase();
     if !(2..=3).contains(&lang.len()) || !lang.chars().all(|c| c.is_ascii_alphabetic()) {
@@ -45,14 +45,14 @@ fn code_of(stem: &str) -> Option<String> {
 }
 
 // Reads a dictionary file in the encoding that its .aff file names (SET ...).
-fn read_text(path: &Path, encoding: Option<&'static encoding_rs::Encoding>) -> Option<String> {
+pub(crate) fn read_text(path: &Path, encoding: Option<&'static encoding_rs::Encoding>) -> Option<String> {
     let bytes = std::fs::read(path).ok()?;
     let enc = encoding.unwrap_or(encoding_rs::UTF_8);
     let (text, _, _) = enc.decode(&bytes);
     Some(text.into_owned())
 }
 
-fn aff_encoding(path: &Path) -> Option<&'static encoding_rs::Encoding> {
+pub(crate) fn aff_encoding(path: &Path) -> Option<&'static encoding_rs::Encoding> {
     let bytes = std::fs::read(path).ok()?;
     let head = String::from_utf8_lossy(&bytes[..bytes.len().min(8192)]);
     for line in head.lines() {

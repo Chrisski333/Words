@@ -6,12 +6,14 @@
 // from the LibreOffice dictionaries (https://github.com/LibreOffice/dictionaries) to
 // src-tauri/dictionaries, from where they are installed with the program. Each dictionary keeps
 // its own licence (the README and licence files are downloaded with it). The thesauri are stored
-// compressed (.dat.gz, read by src-tauri/src/thesaurus.rs). There is no Dutch thesaurus there.
+// compressed (.dat.gz, read by src-tauri/src/thesaurus.rs). There is no Dutch thesaurus there: it
+// is made from the Open Dutch WordNet (CC BY-SA 4.0) by odwn-thesaurus.mjs.
 // Run: node tools/fetch-dictionaries.mjs
 
 import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
+import { odwnToMythes } from './odwn-thesaurus.mjs';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
@@ -48,7 +50,7 @@ async function download(source, target, transform = (b) => b) {
   if (fs.existsSync(target) && fs.statSync(target).size > 0) return false;
   for (let attempt = 1; ; attempt++) {
     try {
-      const response = await fetch(BASE + source);
+      const response = await fetch(/^https:/.test(source) ? source : BASE + source);
       if (!response.ok) throw new Error(`${response.status} ${response.statusText}`);
       fs.writeFileSync(target, transform(Buffer.from(await response.arrayBuffer())));
       return true;
@@ -76,4 +78,23 @@ for (const [source, name, extras] of THESAURI) {
     if (await download(extra, path.join(OUT, `${name}-${path.basename(extra)}`))) count++;
   }
 }
+// Dutch: from the Open Dutch WordNet, with its licence and a note on the changes (CC BY-SA 4.0)
+const ODWN = 'https://raw.githubusercontent.com/cltl/OpenDutchWordnet/master/';
+const dutch = path.join(OUT, 'th_nl_NL.dat.gz');
+if (await download(`${ODWN}resources/odwn/odwn_orbn_gwg-LMF_1.4.xml.gz`, dutch, (gz) => {
+  const { text } = odwnToMythes(zlib.gunzipSync(gz).toString('utf8'), { reviewed: true });
+  return zlib.gzipSync(Buffer.from(text, 'utf8'), { level: 9 });
+})) count++;
+if (await download(`${ODWN}LICENSE.md`, path.join(OUT, 'th_nl_NL-LICENSE.md'))) count++;
+fs.writeFileSync(path.join(OUT, 'th_nl_NL-README.txt'), `Dutch thesaurus (th_nl_NL.dat.gz)
+
+Made from the Open Dutch WordNet 1.4 (https://github.com/cltl/OpenDutchWordnet) by
+tools/odwn-thesaurus.mjs of AUTEVICO Bureau Words: the words of one synset are listed as synonyms,
+the words of its hypernyms as "(ruimer begrip)"; senses that were only machine-translated from
+English are left out. Licence: Creative Commons Attribution-ShareAlike 4.0 (th_nl_NL-LICENSE.md);
+the converted file is distributed under the same licence.
+
+Postma, M., Van Miltenburg, E., Segers, R., Schoen, A., & Vossen, P. (2016). Open Dutch WordNet.
+In Proceedings of the 8th Global WordNet Conference (GWC), 302-310.
+`);
 console.log(`ok (${count} files downloaded to ${path.relative(ROOT, OUT)})`);

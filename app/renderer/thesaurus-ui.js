@@ -172,10 +172,11 @@ export class ThesaurusPane {
       }
       return;
     }
-    this.status.textContent = '';
+    // an inflected word: its base forms were looked up ("schnellere" -> "schnell")
+    this.status.textContent = result.from ? t('Base form of "%1": %2', result.from, result.bases.join(', ')) : '';
     for (const m of result.meanings) {
       const group = el('div', { class: 'th-group', role: 'group' });
-      const label = [m.pos, termText(m.terms[0])].filter(Boolean).join(': ');
+      const label = [m.base, m.pos, termText(m.terms[0])].filter(Boolean).join(': ');
       group.append(el('div', { class: 'th-pos' }, label));
       for (const term of m.terms) group.append(this.termRow(term, true));
       this.results.append(group);

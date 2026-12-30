@@ -13,6 +13,7 @@ mod printing;
 mod settings;
 mod speech;
 mod spell;
+mod stem;
 mod thesaurus;
 
 use serde::{Deserialize, Serialize};
