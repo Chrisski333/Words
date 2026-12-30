@@ -297,3 +297,27 @@ I['pagebreak'] = ('<path d="M5 2.5h10v5H5z" fill="{bg}" stroke="{fg}" stroke-wid
                   '<path d="M5 12.5h10v5H5z" fill="{bg}" stroke="{fg}" stroke-width="1.3" stroke-linejoin="round"/>'
                   '<path d="M2.5 10h15" stroke="{ac}" stroke-width="1.3" stroke-dasharray="1.6 1.2"/>')
 I['play'] = '<circle cx="10" cy="10" r="7.5" fill="{bg}" stroke="{fg}" stroke-width="1.3"/><path d="M8.2 6.6v6.8l5.4-3.4z" fill="{ac}" stroke="{ac}" stroke-width="1" stroke-linejoin="round"/>'
+# ---- formatting of 0.5.1
+# the paragraph dialog: lines with an arrow into the corner
+I['paragraph'] = lines([4.5, 8, 11.5], 3, 17) + '<path d="M3 15h7" ' + S + '/><path d="M13 13l4 4M14.5 17H17v-2.5" ' + A + '/>'
+# the paragraph mark (show/hide formatting marks)
+I['pilcrow'] = ('<path d="M9 3.5h7M11.5 3.5v13M14.5 3.5v13" ' + S + '/>'
+                '<path d="M11.5 3.5H8.5a3.3 3.3 0 0 0 0 6.6h3" fill="{fg}" stroke="{fg}" stroke-width="1.3" stroke-linejoin="round"/>')
+# a large initial letter beside lines
+I['dropcap'] = (txt(6, 12.5, 'A', 12, 'bold', col='{ac}') + lines([4, 7.5, 11], 12, 17.5) + lines([14.5, 17.5], 2.5, 17.5))
+# borders of a paragraph: dashed box with a solid bottom line
+I['borders'] = ('<rect x="3" y="3" width="14" height="14" fill="none" stroke="{fg}" stroke-width="1" stroke-dasharray="1.2 1.6"/>'
+                '<path d="M10 3v14M3 10h14" fill="none" stroke="{fg}" stroke-width="1" stroke-dasharray="1.2 1.6"/>'
+                '<path d="M2.5 17h15" stroke="{ac}" stroke-width="2" stroke-linecap="round"/>')
+# a page with a colour fill (page colour)
+I['pagecolor'] = ('<rect x="4.5" y="2.5" width="11" height="15" rx="1" fill="{ac}" fill-opacity=".35" stroke="{fg}" stroke-width="1.3"/>'
+                  + lines([6.5, 9.5, 12.5], 7, 13))
+# a page with a border inside its edge
+I['pageborders'] = (PAGE_PLAIN + '<rect x="6.5" y="4.5" width="7" height="11" fill="none" stroke="{ac}" stroke-width="1.3"/>')
+# a page with diagonal text (watermark)
+I['watermark'] = (PAGE_PLAIN + '<g transform="rotate(-50 10 10)">' + txt(10, 12, 'ABC', 5.5, 'bold', col='{ac}') + '</g>')
+# a word broken by a hyphen (hyphenation)
+I['hyphenation'] = (lines([5, 9], 3, 17) + '<path d="M3 13h9" ' + S + '/><path d="M13.5 13h3" ' + A + '/>' + '<path d="M3 17h6" ' + S + '/>')
+# text with effects: an outlined A with a shadow
+I['texteffects'] = (txt(11, 16.5, 'A', 15, 'bold', col='{ac}', deco=' opacity=".45"')
+                    + txt(10, 15.5, 'A', 15, 'bold', col='{bg}', deco=' stroke="{fg}" stroke-width=".9"'))

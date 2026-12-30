@@ -4,7 +4,8 @@
 // A Dutch thesaurus in the MyThes format (as the LibreOffice thesauri, read by
 // src-tauri/src/thesaurus.rs), made from the Open Dutch WordNet (Postma, Van Miltenburg, Segers,
 // Schoen, Vossen 2016; https://github.com/cltl/OpenDutchWordnet, CC BY-SA 4.0). The words of one
-// synset are synonyms; the words of its hypernyms follow as "(ruimer begrip)".
+// synset are synonyms, then those of near synonyms; the words of its hypernyms follow as
+// "(ruimer begrip)", of its antonyms as "(tegengesteld)".
 //
 // Senses that come only from machine translation of English synsets are left out when the
 // option "reviewed" is set (their quality is uneven).
@@ -40,13 +41,20 @@ export function odwnToMythes(xml, options = {}) {
       if (!members.get(synset).includes(lemma)) members.get(synset).push(lemma);
     }
   }
-  // the hypernyms of the synsets
+  // the hypernyms, near synonyms and antonyms of the synsets
   const hypernyms = new Map();
+  const near = new Map();
+  const antonyms = new Map();
   const synsetRe = /<Synset\b([^>]*)>([\s\S]*?)<\/Synset>/g;
   for (let m; (m = synsetRe.exec(xml));) {
     const id = attr(m[1], 'id');
-    const targets = [...m[2].matchAll(/<SynsetRelation\b[^>]*relType="has_hyperonym"[^>]*>/g)].map((r) => attr(r[0], 'target'));
-    if (targets.length) hypernyms.set(id, targets);
+    for (const r of m[2].matchAll(/<SynsetRelation\b[^>]*>/g)) {
+      const type = attr(r[0], 'relType');
+      const map = type === 'has_hyperonym' ? hypernyms : /near_synonym$/.test(type) ? near : type === 'near_antonym' ? antonyms : null;
+      if (!map) continue;
+      if (!map.has(id)) map.set(id, []);
+      map.get(id).push(attr(r[0], 'target'));
+    }
   }
   let out = 'UTF-8\n';
   let count = 0;
@@ -54,11 +62,16 @@ export function odwnToMythes(xml, options = {}) {
     const lines = [];
     for (const { pos, synset } of senses.get(lemma)) {
       const terms = (members.get(synset) || []).filter((w) => w !== lemma);
-      const broader = [];
-      for (const h of hypernyms.get(synset) || []) {
-        for (const w of members.get(h) || []) if (w !== lemma && !terms.includes(w) && !broader.includes(w)) broader.push(w);
-      }
-      const all = [...terms.slice(0, MAX_TERMS), ...broader.slice(0, 5).map((w) => `${w} (ruimer begrip)`)];
+      const related = (map) => {
+        const out = [];
+        for (const h of map.get(synset) || []) {
+          for (const w of members.get(h) || []) if (w !== lemma && !terms.includes(w) && !out.includes(w)) out.push(w);
+        }
+        return out;
+      };
+      for (const w of related(near)) terms.push(w);
+      const all = [...terms.slice(0, MAX_TERMS), ...related(hypernyms).slice(0, 5).map((w) => `${w} (ruimer begrip)`),
+        ...related(antonyms).slice(0, 5).map((w) => `${w} (tegengesteld)`)];
       if (!terms.length) continue;  // only broader terms: no synonym
       lines.push(`(${POS[pos] || '-'})|${all.join('|')}`);
     }

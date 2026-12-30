@@ -1,4 +1,4 @@
-# AUTEVICO Bureau Words 0.5.0
+# AUTEVICO Bureau Words 0.5.1
 
 **AUTEVICO Bureau Words** (kurz **Words**) ist die Textverarbeitung von **AUTEVICO Bureau**. Die
 Oberfläche ist in HTML und JavaScript geschrieben, das Programm darum herum in Rust mit
@@ -6,7 +6,7 @@ Oberfläche ist in HTML und JavaScript geschrieben, das Programm darum herum in 
 werden vorbereitet. Words ist der Nachfolger von WordSpace (Electron) und TextPAD (C++/Qt) und
 liest deren Dateien. Lizenz: GNU General Public License v3 oder neuer.
 
-> **Status:** Version 0.5.0 (frühe Entwicklungsversion). Funktionen und Oberfläche entsprechen
+> **Status:** Version 0.5.1 (frühe Entwicklungsversion). Funktionen und Oberfläche entsprechen
 > WordSpace 0.3.2; was noch fehlt, steht unter „Noch offen“.
 
 ## Starten und bauen
@@ -80,7 +80,7 @@ Vordergrund- und Monochrom-Ebene sowie rundem Symbol, iOS randlos ohne Transpare
 Akzentfarbe der Oberfläche ist das dunklere Grün `#00853a` (ausreichender Kontrast für weiße
 Schrift), im dunklen Design `#00cc66`.
 
-## Funktionen (Stand 0.5.0)
+## Funktionen (Stand 0.5.1)
 
 | Bereich | Stand |
 |---|---|
@@ -132,11 +132,12 @@ Schrift), im dunklen Design `#00cc66`.
 | Kommentare: zu markiertem Text hinzufügen, im Bereich neben den Seiten bearbeiten, beantworten, als erledigt markieren, löschen, vorheriger/nächster; Name aus den Einstellungen; gespeichert in `.wsd`/`.txtp`, DOCX (mit Antworten und Status), ODT (mit Antworten und Status) und RTF | umgesetzt |
 | Dokumenteigenschaften (Datei → Eigenschaften): Titel, Autor, Thema, Stichwörter; gespeichert in `.wsd`, DOCX, ODT und RTF und übernommen in den PDF-Export | umgesetzt (0.4.0) |
 | Rückgängig/Wiederholen, Nachfrage beim Schließen ungespeicherter Dokumente, Dateien per Doppelklick, „Öffnen mit“ oder Kommandozeile öffnen (eine Instanz), Fenstergröße und -position bleiben erhalten | umgesetzt |
+| Weitere Formatierung wie in Word, LibreOffice Writer und Pages (0.5.1): **Texteffekte** im Schriftart-Dialog – Kontur, Schatten, Relief, Gravur, ausgeblendeter Text, Zeichenrahmen, Betonungszeichen (Punkt, Kreis, Scheibe, Akzent), Text um eine wählbare Punktzahl höher- oder tiefergestellt; **Absatz-Dialog** (Start und Layout → Absatz) mit den Registern *Einzüge und Abstände* (Ausrichtung, Textrichtung links-nach-rechts/rechts-nach-links, Einzüge, erste Zeile/hängend, Abstand vor/nach, Zeilenabstand mehrfach oder genau, Vorschau), *Zeilen- und Seitenumbruch* (Absatzkontrolle, nicht vom nächsten Absatz trennen, Absatz zusammenhalten, Seitenumbruch oberhalb, keine Silbentrennung), *Rahmen und Schattierung* (je Seite Linie, Breite, Farbe, Abstand; Hintergrundfarbe) und *Tabstopps* (links, zentriert, rechts, dezimal; Füllzeichen Punkte, Striche, Linie); Menü *Rahmenlinien*; Tabulatoren springen zu den Tabstopps (sonst alle 1,25 cm); **Formatierungszeichen** ein-/ausblenden (¶, Tabulatoren, ausgeblendeter Text); **Initiale** (Einfügen → Initiale: im Text oder im Rand, 1–10 Zeilen, Abstand); **automatische Silbentrennung** (Layout → Silbentrennung); der Seitenumbruch beachtet „nicht vom nächsten trennen“ (Überschriften immer), „zusammenhalten“ und die Absatzkontrolle; neuer Reiter **Entwurf** mit *Wasserzeichen* (Vorlagen VERTRAULICH, ENTWURF, MUSTER, DRINGEND, NICHT KOPIEREN oder eigener Text mit Schrift, Farbe, diagonal/waagerecht, halbtransparent), *Seitenfarbe* und *Seitenränder* (Linie, Breite, Farbe, Abstand vom Blattrand) – auf dem Bildschirm, beim Drucken und im PDF; alles bleibt in `.wsd`/`.txtp`, DOCX, ODT und RTF erhalten | umgesetzt (0.5.1; Einschränkungen unter „Noch offen“) |
 | Kontextmenü der Oberfläche (Ausschneiden, Kopieren, Einfügen, Alles markieren, Tabellenbefehle); Einfügen mit Formatierung aus der Zwischenablage des Systems | umgesetzt (0.4.0) |
-| Text mit der Maus verschieben (Drag-and-Drop im Dokument): markierten Text ziehen, eine Linie zeigt die Einfügestelle; mit Strg (oder Alt) gedrückt wird kopiert; ein Klick in die Markierung setzt den Cursor; ein Schritt zum Rückgängigmachen, mit Änderungsverfolgung als Löschung und Einfügung; Text aus anderen Programmen kann ins Dokument gezogen werden; markierter Text lässt sich in andere Programme ziehen (mit Formatierung als HTML und als reiner Text; wie in Word verschoben, mit Strg kopiert) | umgesetzt (0.5.0; in andere Programme seit dem Stand nach 0.5.0) |
+| Text mit der Maus verschieben (Drag-and-Drop im Dokument): markierten Text ziehen, eine Linie zeigt die Einfügestelle; mit Strg (oder Alt) gedrückt wird kopiert; ein Klick in die Markierung setzt den Cursor; ein Schritt zum Rückgängigmachen, mit Änderungsverfolgung als Löschung und Einfügung; Text aus anderen Programmen kann ins Dokument gezogen werden; markierter Text lässt sich in andere Programme ziehen (mit Formatierung als HTML und als reiner Text; wie in Word verschoben, mit Strg kopiert) | umgesetzt (0.5.0; in andere Programme 0.5.1) |
 | Einfügeoptionen wie in Word: „Ursprüngliche Formatierung beibehalten“, „An Zielformatierung anpassen“ (Schrift, Größe, Farben und Abstände des Ziels; fett, kursiv, Links, Listen und Tabellen bleiben) und „Nur Text übernehmen“ – im Menü unter der Schaltfläche *Einfügen*, als Schaltfläche „(Strg)“ neben dem eingefügten Text (Strg drücken öffnet sie, dann U/A/N bzw. K/M/T) und als Standard für Strg+V wählbar | umgesetzt (0.5.0) |
 | Sprache des Textes: die Statusleiste zeigt die Sprache an der Cursorposition bzw. der Markierung („Mehrere Sprachen“, wenn sie gemischt ist; durchgestrichen bei „Nicht prüfen“); ein Klick darauf oder Überprüfen → Sprache öffnet die Auswahl (über 70 Sprachen und Varianten, mit Suche), „Rechtschreibung und Grammatik nicht prüfen“, „Als Standard festlegen“ (Sprache des Dokuments); ein Dokument kann beliebig viele Sprachen enthalten; Rechtschreibung und Thesaurus folgen der Sprache jedes Wortes; gespeichert in `.wsd`/`.txtp`, DOCX (`w:lang`, `w:noProof`), ODT (`fo:language`) und RTF (`\lang`, `\noproof`) | umgesetzt (0.5.0) |
-| Thesaurus (Überprüfen → Thesaurus, Umschalt+F7): Bereich rechts mit den Bedeutungen und Synonymen des Wortes am Cursor; Klick auf ein Synonym schlägt es nach, „Einfügen“ ersetzt das Wort (Großschreibung wird übernommen), Zurück-Schaltfläche, Sprachauswahl, alphabetische Liste, wenn das Wort fehlt; gebeugte Formen werden über die Affixregeln des Hunspell-Wörterbuchs auf ihre Grundform zurückgeführt („schnellere“ → „schnell“, „houses“ → „house“; bei mehreren Grundformen alle mit ihren Bedeutungen); im Kontextmenü eines Wortes bis zu sechs Synonyme; Thesauri von LibreOffice (MyThes) für Deutsch, Englisch, Französisch, Italienisch, Spanisch und Portugiesisch (PT, BR), für Niederländisch aus dem Open Dutch WordNet (CC BY-SA 4.0, umgewandelt von `tools/odwn-thesaurus.mjs`), dazu die Thesauri des Systems unter Linux | umgesetzt (0.5.0; Grundformen und Niederländisch seit dem Stand nach 0.5.0) |
+| Thesaurus (Überprüfen → Thesaurus, Umschalt+F7): Bereich rechts mit den Bedeutungen und Synonymen des Wortes am Cursor; Klick auf ein Synonym schlägt es nach, „Einfügen“ ersetzt das Wort (Großschreibung wird übernommen), Zurück-Schaltfläche, Sprachauswahl, alphabetische Liste, wenn das Wort fehlt; gebeugte Formen werden über die Affixregeln des Hunspell-Wörterbuchs auf ihre Grundform zurückgeführt („schnellere“ → „schnell“, „houses“ → „house“; bei mehreren Grundformen alle mit ihren Bedeutungen); im Kontextmenü eines Wortes bis zu sechs Synonyme; Thesauri von LibreOffice (MyThes) für Deutsch, Englisch, Französisch, Italienisch, Spanisch und Portugiesisch (PT, BR), für Niederländisch aus dem Open Dutch WordNet (CC BY-SA 4.0, umgewandelt von `tools/odwn-thesaurus.mjs`), dazu die Thesauri des Systems unter Linux | umgesetzt (0.5.0; Grundformen und Niederländisch 0.5.1) |
 | Export als HTML (Datei → Als HTML exportieren): eine Webseite in einer Datei, die Browser ohne weitere Dateien anzeigen – Bilder eingebettet, wahlweise Audio und Video (als Player), Kopf- und Fußzeile, Kommentare (als Liste mit Verweisen), Fuß- und Endnoten, Formatvorlagen, Sprache und Dokumenteigenschaften; Breite wie die Seite oder wie das Fenster; das Dokument behält seine Datei und sein Format | umgesetzt (0.5.0) |
 | Mobile Geräte: Oberfläche für Touch und schmale Bildschirme (Menüband scrollt, Seite in Seitenbreite, sichere Bereiche bei Notch und Home-Indikator), Dateien über die Dateiauswahl des Systems | vorbereitet (0.4.0; noch nicht auf Geräten erprobt) |
 
@@ -153,8 +154,16 @@ Schrift), im dunklen Design `#00cc66`.
   bleiben Absätze
 - Diktieren unter Linux nur mit installiertem nerd-dictation (es gibt keine Diktierfunktion des Systems)
 - Thesaurus: unregelmäßige Formen („ging“) stehen im Wörterbuch als eigene Wörter und werden nicht
-  auf die Grundform („gehen“) zurückgeführt; der niederländische Thesaurus (Open Dutch WordNet) ist
-  kleiner als die übrigen und enthält wenige Adjektive
+  auf die Grundform („gehen“) zurückgeführt; der niederländische Thesaurus (Open Dutch WordNet, seit
+  0.5.1 mit Beinahe-Synonymen und Gegenteilen, rund 29 600 Einträge) ist kleiner als die übrigen und
+  enthält wenige Adjektive (z. B. fehlen „snel“ und „mooi“); eine Ergänzung aus dem niederländischen
+  Wiktionary ist vorbereitet, braucht aber Zugriff auf dessen Datenabzüge
+- Formatierung: das Wasserzeichen wird in ODT und RTF nicht gespeichert (dort bleibt es nur in
+  `.wsd`/`.txtp` und DOCX), die Seitenfarbe wird aus RTF nicht gelesen; eine Initiale „im Rand“ wird in
+  ODT als Initiale im Text gespeichert (ODT kennt keine); die Kontur zeigt der Bildschirm immer mit
+  schwarzer Linie um weiße Buchstaben; noch nicht umgesetzt sind u. a. Zeilennummern, Zeilenabstand
+  „mindestens“ (wird als „genau“ behandelt), Bundsteg und gespiegelte Ränder, gedrehter oder
+  vertikaler Text, Bild-Wasserzeichen und Effektrahmen (ClipArt-Seitenränder)
 - Ziehen von Text: der automatische UI-Test kann das Ablegen der Web-Ansicht nicht auslösen
   (WebDriver); geprüft werden die Ereignisse einzeln
 - Linux-Pakete (DEB, RPM, AppImage) werden nicht signiert
@@ -167,7 +176,8 @@ Schrift), im dunklen Design `#00cc66`.
   Textspalten (`columns.js`), Änderungsverfolgung (`revisions.js`), Textfelder (`textboxes.js`),
   Formeln (`math.js`: Schreibweise, MathML, Office Math, RTF), Formatvorlagen (`styles.js`),
   Rechtschreibung (`spelling.js`) und Grammatik (`grammar.js`), Sprache des Textes (`textlang.js`),
-  Thesaurus-Bereich (`thesaurus-ui.js`), Verschieben mit der Maus (`textdrag.js`), Tabellen, Bilder, Suchen, Dialoge,
+  Thesaurus-Bereich (`thesaurus-ui.js`), Verschieben mit der Maus (`textdrag.js`), Texteffekte,
+  Absatzoptionen, Tabstopps und Initialen (`formatting.js`), Tabellen, Bilder, Suchen, Dialoge,
   Dateiformate (`formats/`), Übersetzungen (`locales/`, erzeugt). `bridge.js` verbindet die
   Oberfläche mit dem Programm (`window.ws`).
 - `src-tauri/` – Programm in Rust: Fenster, Dateizugriff (nur auf ausgewählte Dateien),

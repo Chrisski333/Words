@@ -10,6 +10,8 @@
 //
 // Nesting, the number of tokens and the size of pictures are limited.
 
+import { fxFromFormat, setParagraphOptions } from '../formatting.js';
+import { joinDropCaps } from './docx-read.js';
 import { defaultHeaderFooter, defaultPage, PAPER_SIZES } from '../pages.js';
 import { StyleSet, builtInStyles, blankStyle, builtInIdOf, SINGLE_LINE } from '../styles.js';
 import { sanitizeFragment } from '../sanitize.js';
@@ -108,12 +110,14 @@ function el(tag) {
 
 function newChar() {
   return { bold: false, italic: false, underline: false, ulKind: '', ulColor: 0, strike: false, dstrike: false, size: 24, font: -1, color: 0, background: 0,
-    vert: '', caps: false, smallCaps: false, hidden: false, rev: '', revAuthor: 0, revDate: 0, lang: '', noProof: false, spacing: 0, charStyle: -1 };
+    vert: '', caps: false, smallCaps: false, hidden: false, rev: '', revAuthor: 0, revDate: 0, lang: '', noProof: false, spacing: 0, charStyle: -1,
+    outline: false, shadow: false, emboss: false, engrave: false, charBorder: false, emphasis: '', raise: 0 };
 }
 
 function newPara() {
   return { align: '', li: 0, ri: 0, fi: 0, sb: null, sa: null, sl: 0, slmult: 0, pageBreak: false, intbl: false,
-    style: 0, ls: 0, ilvl: 0, outline: -1, shading: -1, pnType: null, borders: '', borderColor: -1, contextual: false };
+    style: 0, ls: 0, ilvl: 0, outline: -1, shading: -1, pnType: null, borders: '', borderColor: -1, contextual: false,
+    bdr: {}, side: '', keepNext: false, keepLines: false, widowControl: null, noHyphen: false, rtl: false, tabs: [], tab: null, dropLines: 0, dropType: 0 };
 }
 
 class RtfReader {
@@ -392,8 +396,46 @@ class RtfReader {
       case 'super': ch.vert = 'super'; break;
       case 'sub': ch.vert = 'sub'; break;
       case 'nosupersub': ch.vert = ''; break;
-      case 'up': ch.vert = param ? 'super' : ''; break;
-      case 'dn': ch.vert = param ? 'sub' : ''; break;
+      case 'up': ch.raise = (param ?? 6) / 2; break;
+      case 'dn': ch.raise = -(param ?? 6) / 2; break;
+      case 'outl': ch.outline = on; break;
+      case 'shad': ch.shadow = on; break;
+      case 'embo': ch.emboss = on; break;
+      case 'impr': ch.engrave = on; break;
+      case 'chbrdr': ch.charBorder = true; this.lastBorder = 'char'; break;
+      case 'accdot': ch.emphasis = on ? 'dot' : ''; break;
+      case 'acccomma': ch.emphasis = on ? 'accent' : ''; break;
+      case 'acccircle': ch.emphasis = on ? 'circle' : ''; break;
+      case 'accnone': ch.emphasis = ''; break;
+      // paragraph options
+      case 'keepn': pa.keepNext = on; break;
+      case 'keep': pa.keepLines = on; break;
+      case 'widctlpar': pa.widowControl = true; break;
+      case 'nowidctlpar': pa.widowControl = false; break;
+      case 'hyphpar': pa.noHyphen = !on; break;
+      case 'rtlpar': pa.rtl = true; break;
+      case 'ltrpar': pa.rtl = false; break;
+      case 'hyphauto': this.hyphenate = on; break;
+      case 'tqc': case 'tqr': case 'tqdec': pa.tab = { ...(pa.tab || {}), align: { tqc: 'center', tqr: 'right', tqdec: 'decimal' }[name] }; break;
+      case 'tldot': case 'tlmdot': case 'tlhyph': case 'tlul': case 'tlth': case 'tleq':
+        pa.tab = { ...(pa.tab || {}), leader: { tldot: 'dot', tlmdot: 'dot', tlhyph: 'hyphen', tlul: 'underscore', tlth: 'underscore', tleq: 'underscore' }[name] };
+        break;
+      case 'tx': case 'tb':
+        if (param > 0 && pa.tabs.length < 64) pa.tabs.push({ pos: param / 20, align: pa.tab?.align || 'left', leader: pa.tab?.leader || '' });
+        pa.tab = null;
+        break;
+      case 'dropcapli': pa.dropLines = Math.max(0, Math.min(10, param || 0)); break;
+      case 'dropcapt': pa.dropType = param || 1; break;
+      case 'brsp':
+        if (this.lastBorder === 'para' && pa.bdr[pa.side]) pa.bdr[pa.side].space = Math.min(31, (param || 0) / 20);
+        else if (this.lastBorder === 'page' && this.pageBorder) this.pageBorder.space = (param || 0) / 20;
+        break;
+      // page
+      case 'pgbrdrt': case 'pgbrdrb': case 'pgbrdrl': case 'pgbrdrr':
+        this.lastBorder = 'page';
+        this.pageBorder ||= { style: 'solid', width: 1, color: '#000000', offset: 24 };
+        break;
+      case 'pgbrdropt': if (this.pageBorder) this.pageBorderFromText = (param & 32) === 0; break;
       case 'caps': ch.caps = on; break;
       case 'scaps': ch.smallCaps = on; break;
       case 'v': ch.hidden = on; break;
@@ -436,8 +478,19 @@ class RtfReader {
       case 'cs': if (s.dest === 'stylesheet') { s.styleIndex = param || 0; s.charStyleDef = true; } else ch.charStyle = param ?? -1; break;
       case 'contextualspace': pa.contextual = true; break;
       case 'sqformat': if (s.dest === 'stylesheet') s.quickStyle = true; break;
-      case 'brdrt': case 'brdrb': case 'brdrl': case 'brdrr': pa.borders += name[4]; this.lastBorder = 'para'; break;
-      case 'box': pa.borders = 'tblr'; this.lastBorder = 'para'; break;
+      case 'brdrt': case 'brdrb': case 'brdrl': case 'brdrr':
+        pa.borders += name[4];
+        this.lastBorder = 'para';
+        pa.side = { t: 'top', b: 'bottom', l: 'left', r: 'right' }[name[4]];
+        pa.bdr[pa.side] = { style: 'solid', width: 0.75, color: '#000000', space: 0 };
+        break;
+      case 'box':
+        pa.borders = 'tblr';
+        this.lastBorder = 'para';
+        pa.side = 'box';
+        for (const side of ['top', 'bottom', 'left', 'right']) pa.bdr[side] = { style: 'solid', width: 0.75, color: '#000000', space: 0 };
+        pa.bdr.box = {};
+        break;
       case 'pnlvlblt': pa.pnType = 'bullet'; break;
       case 'pnlvlbody': if (!pa.pnType || pa.pnType === 'bullet') pa.pnType = 'decimal'; break;
       case 'pnlvl': pa.ilvl = Math.max(0, Math.min(8, (param || 1) - 1)); if (!pa.pnType) pa.pnType = 'decimal'; break;
@@ -498,8 +551,11 @@ class RtfReader {
       case 'brdrdb': this.setBorder({ style: 'double' }); break;
       case 'brdrdot': this.setBorder({ style: 'dotted' }); break;
       case 'brdrdash': case 'brdrdashsm': this.setBorder({ style: 'dashed' }); break;
-      case 'brdrw': this.setBorder({ width: Math.max(1, Math.round((param || 15) / 15)) }); break;
-      case 'brdrcf': if (this.lastBorder === 'para') pa.borderColor = param || 0; else this.setBorder({ color: param || 0 }); break;
+      case 'brdrw': this.setBorder({ width: Math.max(1, Math.round((param || 15) / 15)) }, { width: Math.max(0.25, Math.min(12, (param || 15) / 20)) }); break;
+      case 'brdrcf':
+        if (this.lastBorder === 'para') pa.borderColor = param || 0;
+        this.setBorder({ color: param || 0 }, { color: this.colors[param || 0] || '#000000' });
+        break;
       case 'cellx': {
         const def = this.cellDef();
         def.x = param || 0;
@@ -531,7 +587,23 @@ class RtfReader {
     return this.target.cellDef;
   }
 
-  setBorder(values) {
+  // values for a table cell; own: for a paragraph or the page (points, '#rrggbb')
+  setBorder(values, own = values) {
+    if (this.lastBorder === 'char') return;
+    if (this.lastBorder === 'page') {
+      if (this.pageBorder) Object.assign(this.pageBorder, own.style === 'none' ? { style: 'solid' } : own);
+      return;
+    }
+    if (this.lastBorder === 'para') {
+      const pa = this.state.para;
+      const sides = pa.side === 'box' ? ['top', 'bottom', 'left', 'right'] : [pa.side];
+      for (const side of sides) {
+        if (!pa.bdr[side]) continue;
+        if (own.style === 'none') delete pa.bdr[side];
+        else Object.assign(pa.bdr[side], typeof own.color === 'number' ? {} : own);
+      }
+      return;
+    }
     const def = this.target.cellDef;
     if (!def || !def.borderSide) return;
     Object.assign(def.borders[def.borderSide], values);
@@ -867,7 +939,6 @@ class RtfReader {
     switch (s.dest) {
       case 'body': case 'note': case 'header': case 'fldrslt': case 'annotation': case 'shptxt':
         if (s.skipResult) return;
-        if (s.char.hidden) return;
         if (s.char.lang && !this.target.paraLang) this.target.paraLang = s.char.lang;
         this.appendText(str.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, ''));
         return;
@@ -1146,6 +1217,14 @@ class RtfReader {
     if (!inList && pa.fi !== base.fi) s.textIndent = `${pa.fi / 20}pt`;
     if (pa.ri && pa.ri !== base.ri) s.marginRight = `${pa.ri / 20}pt`;
     if (pa.shading > 0 && this.colors[pa.shading]) s.backgroundColor = this.colors[pa.shading];
+    const borders = { ...pa.bdr };
+    delete borders.box;
+    setParagraphOptions(element, {
+      keepNext: pa.keepNext || undefined, keepLines: pa.keepLines || undefined, widowControl: pa.widowControl === false ? false : undefined,
+      noHyphen: pa.noHyphen || undefined, rtl: pa.rtl || undefined, borders: Object.keys(borders).length ? borders : undefined,
+      tabs: pa.tabs.length ? pa.tabs : undefined,
+    });
+    if (pa.dropLines > 1) element.dataset.wsDropLetter = `${pa.dropType === 2 ? 'margin' : 'drop'} ${pa.dropLines} 0`;
     void st;
   }
 
@@ -1507,7 +1586,10 @@ class RtfReader {
     if (c.caps) s.textTransform = 'uppercase';
     if (c.smallCaps) s.fontVariant = 'small-caps';
     if (c.spacing) s.letterSpacing = `${c.spacing}pt`;
-    return span.getAttribute('style') ? span : null;
+    if (c.raise && !c.vert) s.verticalAlign = `${c.raise}pt`;
+    const fx = fxFromFormat(c);
+    if (fx.length) span.setAttribute('data-fx', fx.join(' '));
+    return span.getAttribute('style') || fx.length ? span : null;
   }
 
   columnsDef() {
@@ -1534,6 +1616,14 @@ class RtfReader {
         this.page.height = h;
       }
     }
+    // drop caps, page border (\\pgbrdr..., \\brsp from the page edge), automatic hyphenation
+    joinDropCaps(this.body.holder);
+    if (this.pageBorder) {
+      const b = this.pageBorder;
+      const space = Math.min(144, (b.space || 0));
+      this.page.border = { style: b.style || 'solid', width: b.width || 1, color: typeof b.color === 'string' ? b.color : '#000000', offset: this.pageBorderFromText ? Math.max(0, this.page.margins.left * 72 / 25.4 - space) : space || 24 };
+    }
+    if (this.hyphenate) this.page.hyphenate = true;
     // sections with columns
     wrapSections(this.body.holder, [...this.sectionEnds, { last: this.body.holder.lastChild, def: this.columnsDef() }]);
     // the normal style from \s0

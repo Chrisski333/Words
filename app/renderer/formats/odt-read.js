@@ -10,6 +10,7 @@
 // The file is never trusted: the nesting depth, the number of elements, repeated rows and
 // columns and the size of pictures are limited; nothing is loaded from outside.
 
+import { fxFromFormat, setParagraphOptions } from '../formatting.js';
 import { columnsFromOdt, columnsToString } from '../columns.js';
 import { ZipReader } from './zip.js';
 import { defaultHeaderFooter, defaultPage, PAPER_SIZES } from '../pages.js';
@@ -161,6 +162,29 @@ function textProps(tp, fonts) {
   const ls = attr(tp, 'letter-spacing');
   if (ls && ls !== 'normal') p.spacing = lengthPt(ls);
   if (attr(tp, 'display') === 'none') p.hidden = true;
+  // character effects
+  const outline = attr(tp, 'text-outline');
+  if (outline) p.outline = outline === 'true';
+  const relief = attr(tp, 'font-relief');
+  if (relief) {
+    p.emboss = relief === 'embossed';
+    p.engrave = relief === 'engraved';
+  }
+  const shadow = attr(tp, 'text-shadow');
+  if (shadow) p.shadow = shadow !== 'none';
+  const border = attr(tp, 'border');
+  if (border) p.charBorder = border !== 'none';
+  const emph = attr(tp, 'text-emphasize');
+  if (emph) p.emphasis = ['dot', 'circle', 'disc', 'accent'].find((e) => emph.startsWith(e)) || '';
+  if (pos) {
+    const [first, second] = pos.trim().split(/\s+/);
+    // a raised or lowered position at full size: in points of an 11 pt text
+    if (/^-?[\d.]+%$/.test(first) && (!second || parseFloat(second) === 100) && parseFloat(first)) {
+      p.raise = Math.round(parseFloat(first) * (p.size || 11) / 10) / 10;
+      delete p.vertAlign;
+    }
+  }
+  if (attr(tp, 'hyphenate')) p.hyphenate = attr(tp, 'hyphenate') === 'true';
   return p;
 }
 
@@ -205,7 +229,34 @@ function paraProps(pp) {
     p.border = top && bottom && left && right ? 'box' : top && bottom ? 'top-bottom' : bottom ? 'bottom' : '';
     const c = /#[0-9a-f]{6}/i.exec(bottom || top || left || right);
     if (c) p.borderColor = c[0].toLowerCase();
+    p.borders = {};
+    for (const [i, side] of ['top', 'bottom', 'left', 'right'].entries()) {
+      const v = sides[i];
+      if (!v) continue;
+      const width = lengthPt(/[\d.]+[a-z]+/.exec(v)?.[0] || '') || 0.75;
+      const style = /double/.test(v) ? 'double' : /dotted/.test(v) ? 'dotted' : /dash/.test(v) ? 'dashed' : 'solid';
+      const padding = lengthPt(attr(pp, `padding-${side}`) || attr(pp, 'padding') || '0pt') || 0;
+      p.borders[side] = { style, width: Math.max(0.25, Math.min(12, width)), color: (/#[0-9a-f]{6}/i.exec(v)?.[0] || '#000000').toLowerCase(), space: Math.min(31, padding) };
+    }
   }
+  if (attr(pp, 'keep-with-next') === 'always') p.keepNext = true;
+  if (attr(pp, 'keep-together') === 'always') p.keepLines = true;
+  if (attr(pp, 'widows') === '0' || attr(pp, 'orphans') === '0') p.widowControl = false;
+  if (/^rl/.test(attr(pp, 'writing-mode') || '')) p.rtl = true;
+  const stops = children(child(pp, 'tab-stops'), 'tab-stop');
+  if (stops.length) {
+    p.tabs = [];
+    for (const stop of stops) {
+      const pos = lengthPt(attr(stop, 'position') || '');
+      if (pos === null || pos < 0) continue;
+      const type = attr(stop, 'type');
+      const leader = attr(stop, 'leader-text') || (attr(stop, 'leader-style') && attr(stop, 'leader-style') !== 'none' ? '.' : '');
+      p.tabs.push({ pos, align: type === 'center' ? 'center' : type === 'right' ? 'right' : type === 'char' ? 'decimal' : 'left', leader: { '.': 'dot', '-': 'hyphen', _: 'underscore' }[leader] || '' });
+    }
+  }
+  const drop = child(pp, 'drop-cap');
+  const lines = parseInt(attr(drop, 'lines') || '0', 10);
+  if (lines > 1) p.dropCap = { mode: 'drop', lines: Math.min(10, lines), gap: Math.max(0, Math.min(30, lengthPt(attr(drop, 'distance') || '0pt') || 0)) };
   return p;
 }
 
@@ -412,6 +463,7 @@ class OdtReader {
     this.defaults = {};
     for (const d of children(child(stylesRoot, 'styles'), 'default-style')) {
       this.defaults[attr(d, 'family')] = { text: textProps(child(d, 'text-properties'), this.fonts), para: paraProps(child(d, 'paragraph-properties')) };
+      if (attr(d, 'family') === 'paragraph' && this.defaults.paragraph.text.hyphenate) this.hyphenate = true;
     }
     const named = [...this.styles.values()].filter((s) => s.family === 'paragraph' && !s.auto);
     const normal = named.find((s) => s.name === 'Standard') || named.find((s) => !s.parent);
@@ -594,6 +646,16 @@ class OdtReader {
     if (direct.indent !== undefined && !inList) s.marginLeft = `${round(direct.indent)}pt`;
     if (direct.firstLine !== undefined && !inList) s.textIndent = `${round(direct.firstLine)}pt`;
     if (direct.background) s.backgroundColor = direct.background;
+    const resolved = this.resolve('paragraph', styleName);
+    const named = auto && auto.auto ? {} : resolved.para || {};
+    const pick = (key) => direct[key] ?? named[key];
+    setParagraphOptions(element, {
+      keepNext: pick('keepNext'), keepLines: pick('keepLines'), widowControl: pick('widowControl') === false ? false : undefined,
+      rtl: pick('rtl'), noHyphen: (autoText.hyphenate ?? resolved.text?.hyphenate) === false && this.hyphenate ? true : undefined,
+      borders: direct.borders && !st.id.startsWith('heading') ? direct.borders : undefined,
+      tabs: direct.tabs?.length ? direct.tabs.map((x) => ({ ...x, pos: x.pos + (direct.indent || 0) })) : undefined,
+      dropCap: direct.dropCap,
+    });
     // the language of the paragraph, if it is not the document's
     const lang = autoText.lang || this.resolve('paragraph', styleName).text?.lang;
     if (lang && lang.toLowerCase() !== (this.defaultLang || '').toLowerCase()) element.setAttribute('lang', lang);
@@ -677,7 +739,6 @@ class OdtReader {
           const namedText = style && !style.auto ? style.name : style?.parent || null;
           const charStyle = this.characterStyle(namedText);
           const props = !style ? {} : charStyle ? (style.auto ? style.text : {}) : this.resolve('text', style.name).text;
-          if (props.hidden) break;
           let span = spanFor(props, {});
           if (charStyle) {
             span ||= el('span');
@@ -1222,6 +1283,24 @@ class OdtReader {
       for (const [side, v] of Object.entries(margins)) page.margins[side] = Math.max(0, Math.min(200, Math.round(v * 10) / 10));
       const fmt = PAGE_FORMATS[attr(lp, 'num-format') || ''];
       if (fmt) hf.numberFormat = fmt;
+      if (this.hyphenate) page.hyphenate = true;
+      // page colour and page border (the margin is the border's distance from the edge, the
+      // padding its distance to the text)
+      const bg = attr(lp, 'background-color');
+      if (bg && bg !== 'transparent' && color(bg) && color(bg) !== '#ffffff') page.color = color(bg);
+      const border = attr(lp, 'border') || attr(lp, 'border-top');
+      if (border && border !== 'none' && !/^0+(\.0+)?[a-z]*(\s|$)/.test(border.trim())) {
+        const left = lengthPt(attr(lp, 'margin-left') || '0pt') || 0;
+        for (const side of ['top', 'bottom', 'left', 'right']) {
+          const pad = lengthPt(attr(lp, `padding-${side}`) || attr(lp, 'padding') || '0pt') || 0;
+          if (pad && page.margins[side] !== undefined) page.margins[side] = Math.min(200, Math.round((page.margins[side] + pad * 25.4 / 72) * 10) / 10);
+        }
+        page.border = {
+          style: /double/.test(border) ? 'double' : /dotted/.test(border) ? 'dotted' : /dash/.test(border) ? 'dashed' : 'solid',
+          width: Math.max(0.25, Math.min(6, lengthPt(/[\d.]+[a-z]+/.exec(border)?.[0] || '') || 1)),
+          color: (/#[0-9a-f]{6}/i.exec(border)?.[0] || '#000000').toLowerCase(), offset: Math.max(0, Math.min(144, Math.round(left))),
+        };
+      }
     }
     for (const part of ['header', 'footer']) {
       for (const [element, kind] of [[part, 'primary'], [`${part}-first`, 'first'], [`${part}-left`, 'even']]) {
@@ -1282,7 +1361,10 @@ function spanFor(p, base) {
   if (p.smallCaps) s.fontVariant = 'small-caps';
   if (p.caps) s.textTransform = 'uppercase';
   if (p.spacing) s.letterSpacing = `${round(p.spacing)}pt`;
-  return span.getAttribute('style') ? span : null;
+  if (p.raise) s.verticalAlign = `${p.raise}pt`;
+  const fx = fxFromFormat(p);
+  if (fx.length) span.setAttribute('data-fx', fx.join(' '));
+  return span.getAttribute('style') || fx.length ? span : null;
 }
 
 const HEADING_NAMES = /^(heading|überschrift|berschrift|titre|titolo|kop|título|titulo|encabezado)[\s_]*(?:_20_)?([1-6])$/i;

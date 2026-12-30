@@ -255,7 +255,23 @@ export async function fontDialog(current, fonts) {
   const overline = checkbox(t('Overline'), current.overline);
   const caps = select([['none', t('As typed')], ['small-caps', t('Small capitals')], ['uppercase', t('All capitals')],
     ['lowercase', t('All lowercase')], ['capitalize', t('Capitalize each word')]], current.caps || 'none');
-  const position = select([['baseline', t('Normal')], ['super', t('Superscript')], ['sub', t('Subscript')]], current.position || 'baseline');
+  const position = select([['baseline', t('Normal')], ['super', t('Superscript')], ['sub', t('Subscript')],
+    ['raised', t('Raised')], ['lowered', t('Lowered')]], current.position || 'baseline');
+  const positionBy = numberInput(current.positionBy ?? 3, 0.5, 200, 0.5);
+  // effects (formatting.js)
+  const fx = new Set(current.fx || []);
+  const outline = checkbox(t('Outline'), fx.has('outline'));
+  const shadow = checkbox(t('Shadow'), fx.has('shadow'));
+  const relief = select([['none', t('None')], ['emboss', t('Embossed')], ['engrave', t('Engraved')]],
+    fx.has('emboss') ? 'emboss' : fx.has('engrave') ? 'engrave' : 'none');
+  const hidden = checkbox(t('Hidden'), fx.has('hidden'));
+  const charBorder = checkbox(t('Character border'), fx.has('border'));
+  const emphasis = select([['none', t('None')], ['dot', t('Dot')], ['circle', t('Circle')], ['disc', t('Disc')], ['accent', t('Accent')]],
+    ['dot', 'circle', 'disc', 'accent'].find((e) => fx.has(`emph-${e}`)) || 'none');
+  const effects = () => [
+    outline.input.checked && 'outline', relief.value !== 'none' ? relief.value : shadow.input.checked && 'shadow',
+    hidden.input.checked && 'hidden', charBorder.input.checked && 'border', emphasis.value !== 'none' && `emph-${emphasis.value}`,
+  ].filter(Boolean);
   const spacing = numberInput(current.spacing ?? 0, -50, 200, 1);
   const scale = numberInput(current.scale ?? 100, 25, 400, 1);
   const kerning = checkbox(t('Kerning'), current.kerning !== false);
@@ -277,7 +293,7 @@ export async function fontDialog(current, fonts) {
     calt: calt.input.checked, frac: frac.input.checked, ordn: ordn.input.checked, zero: zero.input.checked,
     swsh: swsh.input.checked, case: caseForms.input.checked,
   }));
-  const preview = el('div', { class: 'font-preview' }, 'AaBbYyZz 0123 1/2 fi ffl 1st – Words');
+  const preview = el('div', { class: 'font-preview ws-doc' }, 'AaBbYyZz 0123 1/2 fi ffl 1st – Words');
   const update = () => {
     const s = preview.style;
     s.fontFamily = family.value ? `"${family.value}"` : '';
@@ -298,6 +314,9 @@ export async function fontDialog(current, fonts) {
     s.fontStretch = `${Number(scale.value) || 100}%`;
     s.fontKerning = kerning.input.checked ? 'auto' : 'none';
     s.fontFeatureSettings = features() || 'normal';
+    preview.setAttribute('data-fx', effects().filter((e) => e !== 'hidden').join(' '));
+    shadow.input.disabled = relief.value !== 'none';
+    positionBy.disabled = position.value !== 'raised' && position.value !== 'lowered';
   };
   const content = el('div', null,
     el('div', { class: 'form-grid' },
@@ -307,7 +326,11 @@ export async function fontDialog(current, fonts) {
       field(t('Underline:'), underlineStyle), field(t('Underline color:'), underlineColor.node),
       el('div', { class: 'form-row' }, strike.node, overline.node, kerning.node),
       field(t('Capitalization:'), caps), field(t('Position:'), position),
-      field(t('Spacing:') + ' (%)', spacing), field(t('Scale:') + ' (%)', scale)),
+      field(t('By:') + ' (pt)', positionBy), field(t('Spacing:') + ' (%)', spacing), field(t('Scale:') + ' (%)', scale)),
+    el('div', { class: 'form-section' }, t('Effects')),
+    el('div', { class: 'form-grid' },
+      el('div', { class: 'form-row' }, outline.node, shadow.node, hidden.node, charBorder.node),
+      field(t('Relief:'), relief), field(t('Emphasis mark:'), emphasis)),
     el('div', { class: 'form-section' }, 'OpenType'),
     el('div', { class: 'form-grid' },
       field(t('Ligatures:'), ligatures), field(t('Stylistic set:'), styleSet),
@@ -324,7 +347,7 @@ export async function fontDialog(current, fonts) {
     underline: underlineStyle.value, underlineColor: underlineColor.value, color: color.value,
     strike: strike.input.checked, overline: overline.input.checked, caps: caps.value, position: position.value,
     spacing: readNumber(spacing, -50, 200, 0), scale: readNumber(scale, 25, 400, 100), kerning: kerning.input.checked,
-    features: features(),
+    features: features(), fx: effects(), positionBy: readNumber(positionBy, 0.5, 200, 3),
   };
 }
 
@@ -495,4 +518,207 @@ export async function sortDialog(target) {
     target.kind === 'table' ? header.node : null, cases.node);
   if (!await dialog(t('Sort Text'), content, okCancel())) return null;
   return { column: Number(by.value), type: type.value, descending: order.value === 'desc', header: header.input.checked, caseSensitive: cases.input.checked };
+}
+
+// ---------------------------------------------------------------------------
+// Paragraph (Word's "Paragraph" dialog with borders, shading and tab stops)
+// ---------------------------------------------------------------------------
+
+const CM_PT = 72 / 2.54;
+
+function tabbed(pages) {
+  const strip = el('div', { class: 'dlg-tabs', role: 'tablist' });
+  const body = el('div', { class: 'dlg-pages' });
+  pages.forEach(([label, page], i) => {
+    const button = el('button', { type: 'button', role: 'tab', class: i === 0 ? 'active' : '' }, label);
+    page.hidden = i !== 0;
+    button.addEventListener('click', () => {
+      for (const b of strip.children) b.classList.toggle('active', b === button);
+      pages.forEach(([, p]) => { p.hidden = p !== page; });
+    });
+    strip.append(button);
+    body.append(page);
+  });
+  return el('div', null, strip, body);
+}
+
+// current: {align, rtl, left, right, firstLine (pt, negative = hanging), before, after,
+// lineSpacing: {rule: 'multiple'|'exact', value}, keepNext, keepLines, pageBreakBefore,
+// widowControl, noHyphen, borders, shading, tabs}. Resolves with the same fields.
+export async function paragraphDialog(current) {
+  const cm = (pt) => String(Math.round(pt / CM_PT * 100) / 100);
+  const align = select([['left', t('Left')], ['center', t('Centered')], ['right', t('Right')], ['justify', t('Justified')]], current.align);
+  const direction = select([['ltr', t('Left-to-right')], ['rtl', t('Right-to-left')]], current.rtl ? 'rtl' : 'ltr');
+  const left = numberInput(cm(current.left), -50, 50, 0.1);
+  const right = numberInput(cm(current.right), -50, 50, 0.1);
+  const special = select([['none', t('(none)')], ['first', t('First line')], ['hanging', t('Hanging')]],
+    current.firstLine > 0 ? 'first' : current.firstLine < 0 ? 'hanging' : 'none');
+  const by = numberInput(cm(Math.abs(current.firstLine) || 1.25 * CM_PT), 0, 50, 0.1);
+  const before = numberInput(Math.round(current.before), 0, 1584, 1);
+  const after = numberInput(Math.round(current.after), 0, 1584, 1);
+  const ls = current.lineSpacing;
+  const lineRule = select([['1', t('Single')], ['1.5', '1,5'], ['2', t('Double')], ['multiple', t('Multiple')], ['exact', t('Exactly')]],
+    ls.rule === 'exact' ? 'exact' : ['1', '1.5', '2'].includes(String(ls.value)) ? String(ls.value) : 'multiple');
+  const lineValue = numberInput(ls.rule === 'exact' ? Math.round(ls.value) : ls.value, 0.5, 1584, 0.05);
+  const syncLine = () => {
+    lineValue.disabled = !['multiple', 'exact'].includes(lineRule.value);
+    by.disabled = special.value === 'none';
+  };
+  lineRule.addEventListener('change', () => {
+    if (lineRule.value === 'exact' && Number(lineValue.value) < 4) lineValue.value = '12';
+    if (lineRule.value === 'multiple' && Number(lineValue.value) > 10) lineValue.value = '1.15';
+    syncLine();
+  });
+  special.addEventListener('change', syncLine);
+  syncLine();
+  const indents = el('div', { class: 'form-grid' },
+    field(t('Alignment:'), align), field(t('Direction:'), direction),
+    field(t('Left:') + ' (cm)', left), field(t('Right:') + ' (cm)', right),
+    field(t('Special:'), special), field(t('By:') + ' (cm)', by),
+    field(t('Before:') + ' (pt)', before), field(t('After:') + ' (pt)', after),
+    field(t('Line spacing:'), lineRule), field(t('At:'), lineValue));
+
+  const widow = checkbox(t('Widow/Orphan control'), current.widowControl);
+  const keepNext = checkbox(t('Keep with next'), current.keepNext);
+  const keepLines = checkbox(t('Keep lines together'), current.keepLines);
+  const pageBreak = checkbox(t('Page break before'), current.pageBreakBefore);
+  const noHyphen = checkbox(t("Don't hyphenate"), current.noHyphen);
+  const breaks = el('div', { class: 'form-col' }, el('div', { class: 'form-section' }, t('Pagination')),
+    widow.node, keepNext.node, keepLines.node, pageBreak.node,
+    el('div', { class: 'form-section' }, t('Formatting exceptions')), noHyphen.node);
+
+  // borders and shading
+  const first = Object.values(current.borders)[0] || { style: 'solid', width: 0.75, color: '#000000' };
+  const sides = Object.fromEntries(['top', 'bottom', 'left', 'right'].map((side) => [side, checkbox(
+    { top: t('Top border'), bottom: t('Bottom border'), left: t('Left border'), right: t('Right border') }[side], !!current.borders[side])]));
+  const borderStyle = select([['solid', t('Single')], ['double', t('Double')], ['dotted', t('Dotted')], ['dashed', t('Dashed')]], first.style);
+  const borderWidth = select(['0.25', '0.5', '0.75', '1', '1.5', '2.25', '3', '4.5', '6'].map((w) => [w, `${w.replace('.', ',')} pt`]),
+    String(first.width));
+  const borderColor = colorButton(first.color, { onChange: () => drawPreview() });
+  const shading = colorButton(current.shading || '', { onChange: () => drawPreview() });
+  const preview = el('div', { class: 'para-preview' }, el('p', null, t('Sample text. Sample text. Sample text. Sample text. Sample text.')));
+  const setting = (kind) => {
+    const on = { none: [], box: ['top', 'bottom', 'left', 'right'], top: ['top'], bottom: ['bottom'], topbottom: ['top', 'bottom'] }[kind];
+    for (const [side, c] of Object.entries(sides)) c.input.checked = on.includes(side);
+    drawPreview();
+  };
+  const presets = el('div', { class: 'form-row' }, ...[['none', t('None')], ['box', t('Box')], ['top', t('Top')], ['bottom', t('Bottom')],
+    ['topbottom', t('Top and bottom')]].map(([kind, label]) => el('button', { type: 'button', onclick: () => setting(kind) }, label)));
+  const borders = () => {
+    const out = {};
+    for (const [side, c] of Object.entries(sides)) {
+      if (c.input.checked) out[side] = { style: borderStyle.value, width: Number(borderWidth.value), color: borderColor.value || '#000000', space: current.borders[side]?.space };
+    }
+    return out;
+  };
+  const drawPreview = () => {
+    const p = preview.firstChild;
+    p.removeAttribute('style');
+    for (const [side, b] of Object.entries(borders())) {
+      p.style.setProperty(`border-${side}`, `${b.width}pt ${b.style} ${b.color}`);
+      p.style.setProperty(`padding-${side}`, side === 'top' || side === 'bottom' ? '1pt' : '4pt');
+    }
+    if (shading.value) p.style.backgroundColor = shading.value;
+  };
+  const borderPage = el('div', null, el('div', { class: 'form-section' }, t('Setting')), presets,
+    el('div', { class: 'form-grid' }, ...Object.values(sides).map((c) => c.node),
+      field(t('Style:'), borderStyle), field(t('Width:'), borderWidth), field(t('Color:'), borderColor.node),
+      field(t('Shading:'), shading.node)),
+    el('div', { class: 'form-section' }, t('Preview')), preview);
+  borderPage.addEventListener('change', drawPreview);
+  drawPreview();
+
+  // tab stops
+  let tabs = current.tabs.map((x) => ({ ...x }));
+  const tabList = el('select', { size: 6, class: 'tab-list' });
+  const tabPos = numberInput('', 0, 60, 0.01);
+  const tabAlign = select([['left', t('Left')], ['center', t('Centered')], ['right', t('Right')], ['decimal', t('Decimal')]], 'left');
+  const tabLeader = select([['', t('(none)')], ['dot', '.......'], ['hyphen', '-------'], ['underscore', '_______']], '');
+  const fillTabs = () => {
+    tabList.replaceChildren(...tabs.map((x, i) => el('option', { value: String(i) },
+      `${cm(x.pos).replace('.', ',')} cm – ${{ left: t('Left'), center: t('Centered'), right: t('Right'), decimal: t('Decimal') }[x.align]}`)));
+  };
+  tabList.addEventListener('change', () => {
+    const x = tabs[Number(tabList.value)];
+    if (!x) return;
+    tabPos.value = cm(x.pos);
+    tabAlign.value = x.align;
+    tabLeader.value = x.leader;
+  });
+  const setTab = () => {
+    const pos = Number(tabPos.value) * CM_PT;
+    if (!Number.isFinite(pos) || pos <= 0 || String(tabPos.value).trim() === '') return;
+    tabs = tabs.filter((x) => Math.abs(x.pos - pos) > 0.5);
+    tabs.push({ pos, align: tabAlign.value, leader: tabLeader.value });
+    tabs.sort((a, b) => a.pos - b.pos);
+    fillTabs();
+  };
+  const tabPage = el('div', null,
+    el('div', { class: 'form-grid' }, field(t('Tab stop position:') + ' (cm)', tabPos), field(t('Alignment:'), tabAlign),
+      field(t('Leader:'), tabLeader)),
+    el('div', { class: 'form-row' },
+      el('button', { type: 'button', class: 'tab-set', onclick: setTab }, t('Set')),
+      el('button', { type: 'button', onclick: () => { tabs.splice(Number(tabList.value), 1); fillTabs(); } }, t('Clear')),
+      el('button', { type: 'button', onclick: () => { tabs = []; fillTabs(); } }, t('Clear All'))),
+    tabList, el('div', { class: 'form-hint' }, t('Default tab stops: 1,25 cm')));
+  fillTabs();
+
+  const content = tabbed([[t('Indents and Spacing'), indents], [t('Line and Page Breaks'), breaks],
+    [t('Borders and Shading'), borderPage], [t('Tabs'), tabPage]]);
+  if (!await dialog(t('Paragraph'), content, okCancel(), { wide: true })) return null;
+  if (String(tabPos.value).trim() !== '' && !tabs.some((x) => Math.abs(x.pos - Number(tabPos.value) * CM_PT) < 0.5)) setTab();
+  const firstBy = readNumber(by, 0, 50, 0) * CM_PT;
+  return {
+    align: align.value, rtl: direction.value === 'rtl',
+    left: readNumber(left, -50, 50, 0) * CM_PT, right: readNumber(right, -50, 50, 0) * CM_PT,
+    firstLine: special.value === 'first' ? firstBy : special.value === 'hanging' ? -firstBy : 0,
+    before: readNumber(before, 0, 1584, 0), after: readNumber(after, 0, 1584, 0),
+    lineSpacing: lineRule.value === 'exact' ? { rule: 'exact', value: readNumber(lineValue, 1, 1584, 12) }
+      : { rule: 'multiple', value: ['1', '1.5', '2'].includes(lineRule.value) ? Number(lineRule.value) : readNumber(lineValue, 0.5, 10, 1) },
+    widowControl: widow.input.checked, keepNext: keepNext.input.checked, keepLines: keepLines.input.checked,
+    pageBreakBefore: pageBreak.input.checked, noHyphen: noHyphen.input.checked,
+    borders: borders(), shading: shading.value || null, tabs,
+  };
+}
+
+// Word's "Drop Cap": position none | drop | margin, lines, distance from the text (points).
+export async function dropCapDialog(current) {
+  const mode = select([['none', t('None')], ['drop', t('Dropped')], ['margin', t('In margin')]], current?.mode || 'drop');
+  const lines = numberInput(current?.lines || 3, 1, 10, 1);
+  const gap = numberInput(Math.round((current?.gap || 0) / CM_PT * 100) / 100, 0, 1, 0.05);
+  const content = el('div', { class: 'form-grid' }, field(t('Position:'), mode), field(t('Lines to drop:'), lines),
+    field(t('Distance from text:') + ' (cm)', gap));
+  if (!await dialog(t('Drop Cap'), content, okCancel())) return undefined;
+  if (mode.value === 'none') return null;
+  return { mode: mode.value, lines: Math.round(readNumber(lines, 1, 10, 3)), gap: readNumber(gap, 0, 1, 0) * CM_PT };
+}
+
+// Page borders (Word's "Page Borders"): style, width, colour, distance from the page edge.
+export async function pageBorderDialog(border) {
+  const b = border || { style: 'solid', width: 1, color: '#000000', offset: 24 };
+  const style = select([['none', t('None')], ['solid', t('Single')], ['double', t('Double')], ['dotted', t('Dotted')], ['dashed', t('Dashed')]],
+    border ? b.style : 'solid');
+  const width = select(['0.5', '0.75', '1', '1.5', '2.25', '3', '4.5', '6'].map((w) => [w, `${w.replace('.', ',')} pt`]), String(b.width));
+  const color = colorButton(b.color);
+  const offset = numberInput(b.offset ?? 24, 0, 144, 1);
+  const content = el('div', { class: 'form-grid' }, field(t('Style:'), style), field(t('Width:'), width),
+    field(t('Color:'), color.node), field(t('Distance from page edge:') + ' (pt)', offset));
+  if (!await dialog(t('Page Borders'), content, okCancel())) return undefined;
+  if (style.value === 'none') return null;
+  return { style: style.value, width: Number(width.value), color: color.value || '#000000', offset: readNumber(offset, 0, 144, 24) };
+}
+
+// A text watermark (Word's "Custom Watermark"): text, font, colour, layout, semitransparent.
+export async function watermarkDialog(mark, fonts) {
+  const m = mark || { text: t('DRAFT'), color: '#c0c0c0', layout: 'diagonal', font: '', semitransparent: true };
+  const text = el('input', { type: 'text', value: m.text, maxlength: 200 });
+  const font = fontSelect(fonts, m.font || '', t('Default'));
+  const color = colorButton(m.color || '#c0c0c0');
+  const layout = select([['diagonal', t('Diagonal')], ['horizontal', t('Horizontal')]], m.layout);
+  const semi = checkbox(t('Semitransparent'), m.semitransparent !== false);
+  const content = el('div', { class: 'form-grid' }, field(t('Text:'), text), field(t('Font:'), font),
+    field(t('Color:'), color.node), field(t('Layout:'), layout), semi.node);
+  if (!await dialog(t('Watermark'), content, okCancel())) return undefined;
+  if (!text.value.trim()) return null;
+  return { text: text.value.trim().slice(0, 200), font: font.value, color: color.value || '#c0c0c0', layout: layout.value, semitransparent: semi.input.checked };
 }

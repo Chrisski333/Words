@@ -10,6 +10,7 @@
 // The file is never trusted: the nesting depth, the number of elements and the size of the
 // pictures are limited, links are checked by the sanitizer, and nothing is loaded from outside.
 
+import { fxFromFormat, setDropCap, setParagraphOptions } from '../formatting.js';
 import { columnsFromDocx, wrapSections } from '../columns.js';
 import { featuresToCss } from '../typography.js';
 import { ZipReader } from './zip.js';
@@ -158,6 +159,16 @@ function runProps(rPr) {
   if (spacing) p.spacing = spacing / 20;
   const vanish = toggle(rPr, 'vanish');
   if (vanish !== undefined) p.hidden = vanish;
+  for (const [element, key] of [['outline', 'outline'], ['shadow', 'shadow'], ['emboss', 'emboss'], ['imprint', 'engrave']]) {
+    const on = toggle(rPr, element);
+    if (on !== undefined) p[key] = on;
+  }
+  const bdr = child(rPr, 'bdr');
+  if (bdr) p.charBorder = !['nil', 'none'].includes(attr(bdr, 'val'));
+  const em = val(rPr, 'em');
+  if (em) p.emphasis = { dot: 'dot', circle: 'circle', comma: 'accent', underDot: 'dot' }[em] || '';
+  const position = num(val(rPr, 'position'));
+  if (position !== null) p.raise = position / 2;
   const lang = attr(child(rPr, 'lang'), 'val');
   if (lang && /^[a-zA-Z]{2,3}(-[a-zA-Z0-9]{2,8})*$/.test(lang)) p.lang = lang;
   const noProof = toggle(rPr, 'noProof');
@@ -247,6 +258,39 @@ function paraProps(pPr) {
     p.border = top && bottom && left && right ? 'box' : top && bottom ? 'top-bottom' : bottom ? 'bottom' : '';
     const c = color(attr(bottom || top || left || right, 'color'));
     if (c) p.borderColor = c;
+    // every side as it is, for the paragraph itself
+    p.borders = {};
+    for (const [side, b] of Object.entries({ top, right, bottom, left })) {
+      if (!b) continue;
+      const v = attr(b, 'val');
+      p.borders[side] = {
+        style: v === 'double' ? 'double' : v === 'dotted' ? 'dotted' : /dash/i.test(v || '') ? 'dashed' : 'solid',
+        width: Math.max(0.25, Math.min(12, num(attr(b, 'sz'), 4) / 8)),
+        color: color(attr(b, 'color')) || '#000000', space: Math.max(0, Math.min(31, num(attr(b, 'space'), 0))),
+      };
+    }
+  }
+  for (const key of ['keepNext', 'keepLines', 'widowControl', 'suppressAutoHyphens', 'bidi']) {
+    const on = toggle(pPr, key);
+    if (on !== undefined) p[key] = on;
+  }
+  const tabs = child(pPr, 'tabs');
+  if (tabs) {
+    p.tabs = [];
+    for (const tab of children(tabs, 'tab')) {
+      const v = attr(tab, 'val');
+      const pos = num(attr(tab, 'pos'));
+      if (v === 'clear' || pos === null || pos < 0) continue;
+      p.tabs.push({
+        pos: pos / 20, align: { center: 'center', right: 'right', end: 'right', decimal: 'decimal' }[v] || 'left',
+        leader: { dot: 'dot', hyphen: 'hyphen', underscore: 'underscore', middleDot: 'dot', heavy: 'underscore' }[attr(tab, 'leader')] || '',
+      });
+    }
+  }
+  const frame = child(pPr, 'framePr');
+  const dropCap = attr(frame, 'dropCap');
+  if (dropCap === 'drop' || dropCap === 'margin') {
+    p.dropCap = { mode: dropCap, lines: Math.max(1, Math.min(10, num(attr(frame, 'lines'), 3))), gap: Math.max(0, Math.min(30, num(attr(frame, 'hSpace'), 0) / 20)) };
   }
   p.runProps = runProps(child(pPr, 'rPr'));
   return p;
@@ -411,12 +455,31 @@ class DocxReader {
     const holder = document_createElement('div');
     this.sectionEnds = [];
     await this.blocks(body, holder, 0, { main: true });
+    joinDropCaps(holder);
     this.wrapSections(holder, child(child(body, 'sectPr'), 'cols'));
 
     // page setup, headers and footers: the last section
     const sectPr = child(body, 'sectPr') || [...body.getElementsByTagNameNS('*', 'sectPr')].pop();
     const page = this.pageSetup(sectPr);
     const hf = await this.headersFooters(sectPr, settings);
+    // the page: colour, border, watermark (from a header) and automatic hyphenation
+    const background = color(attr(child(root, 'background'), 'color'));
+    if (background && background !== '#ffffff') page.color = background;
+    const pgBorders = child(sectPr, 'pgBorders');
+    const pb = pgBorders && ['top', 'left', 'bottom', 'right'].map((side) => child(pgBorders, side)).find((b) => b && !['nil', 'none'].includes(attr(b, 'val')));
+    if (pb) {
+      const v = attr(pb, 'val');
+      const fromText = attr(pgBorders, 'offsetFrom') !== 'page';
+      const space = num(attr(pb, 'space'), 24);
+      page.border = {
+        style: v === 'double' ? 'double' : v === 'dotted' ? 'dotted' : /dash/i.test(v || '') ? 'dashed' : 'solid',
+        width: Math.max(0.25, Math.min(6, num(attr(pb, 'sz'), 4) / 8)), color: color(attr(pb, 'color')) || '#000000',
+        // measured from the text: an estimate from the page margin
+        offset: Math.max(0, Math.min(144, fromText ? Math.max(0, page.margins.left * 72 / 25.4 - space) : space)),
+      };
+    }
+    if (this.watermark) page.watermark = this.watermark;
+    if (toggle(settings, 'autoHyphenation')) page.hyphenate = true;
     if (sectPr) {
       const fp = child(sectPr, 'footnotePr');
       const ep = child(sectPr, 'endnotePr');
@@ -809,6 +872,14 @@ class DocxReader {
     if (direct.firstLine !== undefined && !direct.numId) s.textIndent = `${direct.firstLine}pt`;
     if (direct.pageBreakBefore) s.breakBefore = 'page';
     if (direct.background) s.backgroundColor = direct.background;
+    setParagraphOptions(element, {
+      keepNext: direct.keepNext || undefined, keepLines: direct.keepLines || undefined,
+      widowControl: direct.widowControl === false ? false : undefined, noHyphen: direct.suppressAutoHyphens || undefined,
+      rtl: direct.bidi || undefined, borders: direct.borders && Object.keys(direct.borders).length ? direct.borders : undefined,
+      tabs: direct.tabs?.length ? direct.tabs : undefined,
+    });
+    // the letter of a drop cap: joined to the next paragraph (see joinDropCaps)
+    if (direct.dropCap) element.dataset.wsDropLetter = `${direct.dropCap.mode} ${direct.dropCap.lines} ${direct.dropCap.gap}`;
     const paragraphRun = this.resolveParagraphStyle(style.wordId || direct.style || this.normalId).runProps;
     const state = { field: null, base: paragraphRun, context, inMain: !!context.main, block: element, after: [], boxes: [] };
     for (const name of this.pendingBookmarks || []) addBookmark(element, name);
@@ -950,7 +1021,6 @@ class DocxReader {
     const charStyle = this.characterStyle(direct.rStyle);
     // a run with a character style of Words only keeps its direct formatting
     const props = { ...(direct.rStyle && !charStyle ? this.resolveCharacterStyle(direct.rStyle) : {}), ...withoutUndefined(direct) };
-    if (props.hidden) return;
     let target = out;
     const spanFor = () => {
       let span = styledSpan(props, state.base, this);
@@ -1284,6 +1354,29 @@ class DocxReader {
     wrapSections(holder, ends);
   }
 
+  // A text watermark (a VML text path or a WordArt shape in a header): read and taken out.
+  readWatermark(root) {
+    for (const path of [...root.getElementsByTagNameNS('*', 'textpath')]) {
+      const text = attr(path, 'string');
+      const shape = path.parentNode;
+      if (!text || shape?.localName !== 'shape') continue;
+      if (!this.watermark) {
+        const style = attr(shape, 'style') || '';
+        const font = /font-family:\s*"?([^";]+)"?/.exec(attr(path, 'style') || '')?.[1] || '';
+        const rotation = Number(/rotation:\s*(-?[\d.]+)/.exec(style)?.[1] || 0);
+        const fill = [...shape.children].find((c) => c.localName === 'fill');
+        this.watermark = {
+          text: text.slice(0, 200), font: font === 'Calibri' ? '' : font, color: color((attr(shape, 'fillcolor') || '').replace(/^#/, '')) || '#c0c0c0',
+          layout: rotation % 180 ? 'diagonal' : 'horizontal', semitransparent: !!fill && Number(attr(fill, 'opacity') || 1) < 1,
+        };
+      }
+      // the run with the shape goes
+      let run = shape;
+      while (run && run.localName !== 'r') run = run.parentNode;
+      (run || shape).remove();
+    }
+  }
+
   pageSetup(sectPr) {
     const page = defaultPage();
     if (!sectPr) return page;
@@ -1326,6 +1419,7 @@ class DocxReader {
         if (!rel || rel.external) continue;
         const root = parseXml(await this.zip.text(rel.target));
         if (!root) continue;
+        if (part === 'header') this.readWatermark(root);
         const saved = this.rels;
         this.rels = await this.rels_(rel.target);
         const holder = document_createElement('div');
@@ -1375,6 +1469,27 @@ function headingLevel(id, name) {
 }
 
 // A span with the run properties that differ from the paragraph (null if there are none).
+// A paragraph that only holds the letter of a drop cap (Word's framePr dropCap) joins the
+// paragraph after it, which gets the drop cap.
+export function joinDropCaps(holder) {
+  for (const letter of [...holder.querySelectorAll('[data-ws-drop-letter]')]) {
+    const [mode, lines, gap] = letter.dataset.wsDropLetter.split(' ');
+    delete letter.dataset.wsDropLetter;
+    const next = letter.nextElementSibling;
+    if (!next || !/^(P|H[1-6])$/.test(next.nodeName) || !letter.textContent.trim()) continue;
+    // the letter's own size and lowered position are those of the frame, not of the text
+    for (const span of letter.querySelectorAll('span')) {
+      span.style.removeProperty('font-size');
+      span.style.removeProperty('vertical-align');
+      if (!span.getAttribute('style')) span.removeAttribute('style');
+      if (!span.attributes.length) span.replaceWith(...span.childNodes);
+    }
+    next.prepend(...[...letter.childNodes].filter((n) => n.nodeName !== 'BR'));
+    letter.remove();
+    setDropCap(next, { mode, lines: Number(lines), gap: Number(gap) });
+  }
+}
+
 function styledSpan(p, base, reader) {
   const span = document.createElement('span');
   const s = span.style;
@@ -1408,7 +1523,10 @@ function styledSpan(p, base, reader) {
   if (p.smallCaps) s.fontVariant = 'small-caps';
   if (p.spacing) s.letterSpacing = `${p.spacing}pt`;
   if (differs('features')) s.fontFeatureSettings = p.features;
-  return span.getAttribute('style') ? span : null;
+  const fx = fxFromFormat(p);
+  if (fx.length && fx.join(' ') !== fxFromFormat(base).join(' ')) span.setAttribute('data-fx', fx.join(' '));
+  if (p.raise && p.vertAlign !== 'superscript' && p.vertAlign !== 'subscript') s.verticalAlign = `${p.raise}pt`;
+  return span.getAttribute('style') || span.hasAttribute('data-fx') ? span : null;
 }
 
 // An equation (Office Math): its text in a line, in italics as in Word.

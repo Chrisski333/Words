@@ -11,6 +11,7 @@ import { bookmarkTarget } from './bookmarks.js';
 import { PAGE_GAP, PageView, PAPER_SIZES, defaultHeaderFooter, defaultPage } from './pages.js';
 import { Ribbon, matchesShortcut } from './ribbon.js';
 import { colorPalette, normalizeColor } from './colors.js';
+import { dropCapOf, layoutTabs, paragraphOptions } from './formatting.js';
 import { DEFAULT_FONT, StyleSet, isBuiltIn, quoteFamily, SINGLE_LINE } from './styles.js';
 import { CONTENT_CSS } from './content-css.js';
 import { FormatError, PROPERTY_KEYS, cleanProperties, parseTxtp, writeTxtp } from './formats/txtp.js';
@@ -43,7 +44,7 @@ import * as tables from './tables.js';
 import * as images from './images.js';
 import { findAll, findNext, replaceRange, selectRange } from './find.js';
 import {
-  cropDialog, fontDialog, sortDialog, headerFooterOptionsDialog, insertTableDialog, noteOptionsDialog, pageSetupDialog, settingsDialog,
+  cropDialog, fontDialog, sortDialog, paragraphDialog, dropCapDialog, pageBorderDialog, watermarkDialog, headerFooterOptionsDialog, insertTableDialog, noteOptionsDialog, pageSetupDialog, settingsDialog,
   equationDialog, shapeDialog, styleDialog, styleLabel, textBoxDialog,
 } from './dialogs.js';
 import { ComboBox } from './combobox.js';
@@ -345,6 +346,12 @@ function buildCommands() {
       { checked: () => currentStyle()?.fontKerning !== 'none' }),
     spacing: cmd(t('Character spacing...'), 'spacing', () => characterSpacing()),
     fontDialog: cmd(t('Font...'), 'fontdialog', () => openFontDialog(), { shortcut: 'Mod+D' }),
+    textEffects: cmd(t('Text effects'), 'texteffects', () => openFontDialog()),
+    paragraphDialog: cmd(t('Paragraph...'), 'paragraph', () => openParagraphDialog()),
+    showMarks: cmd(t('Show/Hide formatting marks'), 'pilcrow', () => toggleMarks(), { checked: () => editor.root.classList.contains('ws-show-marks') }),
+    dropCap: cmd(t('Drop Cap...'), 'dropcap', () => openDropCap(), { enabled: () => doc.kind === 'rich' }),
+    pageBorders: cmd(t('Page Borders...'), 'pageborders', () => openPageBorders()),
+    watermarkCustom: cmd(t('Custom Watermark...'), 'watermark', () => openWatermark()),
     sort: cmd(t('Sort...'), 'sort', () => sortCommand()),
     growFont: cmd(t('Grow Font'), 'growfont', () => { editor.stepFontSize(true); syncRibbon(); }, { shortcut: 'Mod+Shift+>' }),
     shrinkFont: cmd(t('Shrink Font'), 'shrinkfont', () => { editor.stepFontSize(false); syncRibbon(); }, { shortcut: 'Mod+Shift+<' }),
@@ -597,9 +604,9 @@ function buildRibbon() {
     { label: t('Undo'), items: [{ rows: [['undo'], ['redo']] }] },
     { label: t('Clipboard'), items: [ribbon.largeSplitButton('paste', () => pasteMenu()), { small: ['cut', 'copy', 'selectAll'] }] },
     { label: t('Font'), items: [{ rows: [[fontBox.element, sizeBox.element, 'growFont', 'shrinkFont', caseButton, 'clearFormat', 'spacing', 'fontDialog'],
-      ['bold', 'italic', ribbon.splitButton('underline', () => lineMenu('underline')), ribbon.splitButton('strike', () => lineMenu('strikeThrough')), 'subscript', 'superscript', 'smallCaps', 'kerning', textColorButton.node, highlightButton.node]] }] },
+      ['bold', 'italic', ribbon.splitButton('underline', () => lineMenu('underline')), ribbon.splitButton('strike', () => lineMenu('strikeThrough')), 'subscript', 'superscript', 'smallCaps', 'kerning', 'textEffects', textColorButton.node, highlightButton.node]] }] },
     { label: t('Paragraph'), items: [{ rows: [[ribbon.splitButton('bullets', () => bulletMenu()), ribbon.splitButton('numbers', () => numberMenu()), ribbon.item(multiLevel), 'indentLess', 'indentMore', lineSpacingIcon, lineSpacingBox],
-      ['alignLeft', 'alignCenter', 'alignRight', 'alignJustify', 'sort']] }] },
+      ['alignLeft', 'alignCenter', 'alignRight', 'alignJustify', 'sort', 'showMarks', ribbon.item({ menu: () => bordersMenu(), icon: 'borders', label: t('Borders'), large: false }), 'paragraphDialog']] }] },
     { label: t('Styles'), items: [styleGallery, moreStyles] },
     { label: t('Edit'), items: [{ small: ['find', 'replace'] }] },
   ]);
@@ -608,10 +615,18 @@ function buildRibbon() {
     { label: t('Pages'), items: ['pageBreak'] },
     { label: t('Tables'), items: ['table'] },
     { label: t('Illustrations'), items: ['image', 'shape', 'media'] },
-    { label: t('Text'), items: ['textBox'] },
+    { label: t('Text'), items: ['textBox', 'dropCap'] },
     { label: t('Symbols'), items: ['equation'] },
     { label: t('Links'), items: ['link'] },
     { label: t('Header and footer'), items: ['header', 'footer', 'pageNumber', { small: ['hfOptions'] }] },
+  ]);
+
+  ribbon.addTab('design', t('Design'), [
+    { label: t('Page background'), items: [
+      { menu: () => watermarkMenu(), icon: 'watermark', label: t('Watermark') },
+      { menu: (anchor) => choosePageColor(anchor), icon: 'pagecolor', label: t('Page Color'), direct: true },
+      'pageBorders',
+    ] },
   ]);
 
   ribbon.addTab('references', t('References'), [
@@ -652,11 +667,15 @@ function buildRibbon() {
           .concat([{ separator: true }, { label: t('More columns...'), run: () => moreColumns() }]);
       }, icon: 'columns', label: t('Columns') },
       'pageSetup',
+      { menu: () => [
+        { label: t('None'), checked: !view.page.hyphenate, run: () => setHyphenation(false) },
+        { label: t('Automatic'), checked: !!view.page.hyphenate, run: () => setHyphenation(true) },
+      ], icon: 'hyphenation', label: t('Hyphenation') },
     ] },
     { label: t('Paragraph'), items: [{ rows: [
       [el('span', { class: 'rb-inline-icon', title: t('Space before') }, icon('spacebefore', 16)), spaceBeforeBox, el('span', { class: 'rb-unit' }, 'pt')],
       [el('span', { class: 'rb-inline-icon', title: t('Space after') }, icon('spaceafter', 16)), spaceAfterBox, el('span', { class: 'rb-unit' }, 'pt')],
-    ] }] },
+    ] }, 'paragraphDialog'] },
   ]);
 
   ribbon.addTab('review', t('Review'), [
@@ -1254,6 +1273,8 @@ function updatePageLabel() {
 // ---------------------------------------------------------------------------
 
 function updateLanguageLabel() {
+  // the language of the document on the editor: hyphenation and spelling of text without its own
+  if (editor.root.getAttribute('lang') !== documentLanguage()) editor.root.setAttribute('lang', documentLanguage());
   if (!langLabel) return;
   if (doc.kind !== 'rich') {
     langLabel.hidden = true;
@@ -1688,6 +1709,134 @@ async function characterSpacing() {
   if (value !== null) editor.setInlineStyle('letter-spacing', `${(value - 100) / 100}em`);
 }
 
+// Word's "Paragraph" dialog for the selected paragraphs: only the values that were changed in the
+// dialog are applied, so that different paragraphs keep their other differences.
+async function openParagraphDialog() {
+  const block = editor.selectedBlocks()[0];
+  if (!block) return;
+  const cs = getComputedStyle(block);
+  const pt = (v) => Math.round((parseFloat(v) || 0) * 0.75 * 10) / 10;
+  const inline = block.style.lineHeight;
+  const lineSpacing = inline && !/^[\d.]+$/.test(inline)
+    ? { rule: 'exact', value: pt(cs.lineHeight) }
+    : { rule: 'multiple', value: cs.lineHeight === 'normal' ? 1 : Math.round(parseFloat(cs.lineHeight) / parseFloat(cs.fontSize) / SINGLE_LINE * 100) / 100 };
+  const options = paragraphOptions(block);
+  const current = {
+    align: ['center', 'right', 'justify'].includes(cs.textAlign) ? cs.textAlign : cs.textAlign === 'end' ? 'right' : 'left',
+    rtl: options.rtl, left: pt(block.style.marginLeft), right: pt(block.style.marginRight), firstLine: pt(cs.textIndent),
+    before: pt(cs.marginTop), after: pt(cs.marginBottom), lineSpacing, ...options,
+  };
+  const r = await paragraphDialog(current);
+  if (!r) return;
+  const css = {};
+  if (r.align !== current.align) css['text-align'] = r.align === 'left' ? null : r.align;
+  if (r.left !== current.left) css['margin-left'] = r.left ? `${Math.round(r.left * 10) / 10}pt` : null;
+  if (r.right !== current.right) css['margin-right'] = r.right ? `${Math.round(r.right * 10) / 10}pt` : null;
+  if (r.firstLine !== current.firstLine) css['text-indent'] = r.firstLine ? `${Math.round(r.firstLine * 10) / 10}pt` : null;
+  if (r.before !== current.before) css['margin-top'] = `${r.before}pt`;
+  if (r.after !== current.after) css['margin-bottom'] = `${r.after}pt`;
+  if (JSON.stringify(r.lineSpacing) !== JSON.stringify(current.lineSpacing)) {
+    css['line-height'] = r.lineSpacing.rule === 'exact' ? `${r.lineSpacing.value}pt` : String(Math.round(r.lineSpacing.value * SINGLE_LINE * 1000) / 1000);
+  }
+  const changed = {};
+  for (const key of ['rtl', 'keepNext', 'keepLines', 'pageBreakBefore', 'widowControl', 'noHyphen', 'shading']) {
+    if (r[key] !== current[key]) changed[key] = r[key];
+  }
+  if (JSON.stringify(r.borders) !== JSON.stringify(current.borders)) changed.borders = r.borders;
+  if (JSON.stringify(r.tabs) !== JSON.stringify(current.tabs)) changed.tabs = r.tabs;
+  editor.history.record();
+  if (Object.keys(css).length) editor.setBlockStyle(css);
+  if (Object.keys(changed).length) editor.setParagraphOptions(changed);
+  editor.history.record(true);
+  view.schedule();
+}
+
+// A drop cap for the paragraph at the cursor.
+async function openDropCap() {
+  const block = editor.selectedBlocks()[0];
+  if (!block || !block.textContent.trim()) {
+    message(t('Drop Cap'), t('Place the cursor in a paragraph with text first.'));
+    return;
+  }
+  const r = await dropCapDialog(dropCapOf(block));
+  if (r === undefined) return;
+  editor.setParagraphOptions({ dropCap: r });
+  view.schedule();
+}
+
+// The borders menu of Home -> Paragraph (as in Word).
+function bordersMenu() {
+  const set = (sides) => {
+    const block = editor.selectedBlocks()[0];
+    const current = block ? paragraphOptions(block).borders : {};
+    const any = Object.values(current)[0] || { style: 'solid', width: 0.75, color: '#000000' };
+    const borders = {};
+    for (const side of sides) borders[side] = { ...any, space: undefined };
+    editor.setParagraphOptions({ borders });
+    view.schedule();
+  };
+  const add = (side) => {
+    const block = editor.selectedBlocks()[0];
+    const current = block ? paragraphOptions(block).borders : {};
+    const on = new Set(Object.keys(current));
+    if (on.has(side)) on.delete(side);
+    else on.add(side);
+    set([...on]);
+  };
+  return [
+    { label: t('Bottom border'), icon: 'borders', run: () => add('bottom') },
+    { label: t('Top border'), run: () => add('top') },
+    { label: t('Left border'), run: () => add('left') },
+    { label: t('Right border'), run: () => add('right') },
+    { label: t('No border'), run: () => set([]) },
+    { label: t('Outside borders'), run: () => set(['top', 'right', 'bottom', 'left']) },
+    { separator: true },
+    { label: t('Borders and Shading...'), run: () => openParagraphDialog() },
+  ];
+}
+
+// The watermark menu of Design (presets as in Word).
+function watermarkMenu() {
+  const preset = (text) => ({ text, color: '#c0c0c0', layout: 'diagonal', font: '', semitransparent: true });
+  return [
+    ...[t('CONFIDENTIAL'), t('DRAFT'), t('SAMPLE'), t('URGENT'), t('DO NOT COPY')].map((text) => ({
+      label: text, checked: view.page.watermark?.text === text, run: () => setPage({ watermark: preset(text) }),
+    })),
+    { separator: true },
+    { label: t('Custom Watermark...'), run: () => openWatermark() },
+    { label: t('Remove Watermark'), enabled: !!view.page.watermark, run: () => setPage({ watermark: null }) },
+  ];
+}
+
+// Formatting marks: paragraph marks, tabs and hidden text (not printed).
+function toggleMarks() {
+  editor.root.classList.toggle('ws-show-marks');
+  ribbon.update();
+}
+
+// Automatic hyphenation of the document (Layout -> Hyphenation).
+function setHyphenation(on) {
+  setPage({ hyphenate: on });
+  view.schedule();
+}
+
+function choosePageColor(anchor) {
+  colorPalette(anchor, {
+    value: view.page.color || '', empty: 'none', title: t('Page Color'),
+    onPick: (color) => setPage({ color: color || '' }),
+  });
+}
+
+async function openPageBorders() {
+  const r = await pageBorderDialog(view.page.border);
+  if (r !== undefined) setPage({ border: r });
+}
+
+async function openWatermark() {
+  const r = await watermarkDialog(view.page.watermark, fonts);
+  if (r !== undefined) setPage({ watermark: r });
+}
+
 async function openFontDialog() {
   const cs = currentStyle();
   if (!cs) return;
@@ -1701,7 +1850,10 @@ async function openFontDialog() {
     underlineColor: ul?.color ? rgbToHex(ul.color) : null, color: rgbToHex(cs.color),
     strike: !!editor.lineAtCursor('strikeThrough'), overline: line.includes('overline'),
     caps: cs.fontVariantCaps === 'small-caps' ? 'small-caps' : (cs.textTransform !== 'none' ? cs.textTransform : 'none'),
-    position: cs.verticalAlign === 'super' || cs.verticalAlign === 'sub' ? cs.verticalAlign : 'baseline',
+    position: cs.verticalAlign === 'super' || cs.verticalAlign === 'sub' ? cs.verticalAlign
+      : parseFloat(cs.verticalAlign) > 0 ? 'raised' : parseFloat(cs.verticalAlign) < 0 ? 'lowered' : 'baseline',
+    positionBy: Math.abs(Math.round((parseFloat(cs.verticalAlign) || 0) * 0.75 * 2) / 2) || 3,
+    fx: editor.effectsAtCursor(),
     spacing: Math.round((parseFloat(cs.letterSpacing) || 0) / parseFloat(cs.fontSize) * 100),
     scale: parseFloat(cs.fontStretch) || 100, kerning: cs.fontKerning !== 'none',
     features: cs.fontFeatureSettings || '',
@@ -1719,6 +1871,7 @@ async function openFontDialog() {
       : { style: r.underline === 'solid' ? '' : r.underline, thickness: ul?.thickness || '', color: r.underlineColor || '' });
   }
   if (r.strike !== current.strike) editor.setLine('strikeThrough', r.strike ? lastLine.strikeThrough : null);
+  if ([...r.fx].sort().join(' ') !== [...current.fx].sort().join(' ')) editor.setEffects(r.fx);
 }
 
 // The CSS properties of the values of the font dialog.
@@ -1729,7 +1882,8 @@ function fontProps(r) {
     'text-decoration-line': r.overline ? 'overline' : 'none',
     color: r.color || '', 'font-variant-caps': r.caps === 'small-caps' ? 'small-caps' : 'normal',
     'text-transform': ['uppercase', 'lowercase', 'capitalize'].includes(r.caps) ? r.caps : 'none',
-    'vertical-align': r.position, 'letter-spacing': r.spacing ? `${r.spacing / 100}em` : 'normal',
+    'vertical-align': r.position === 'raised' ? `${r.positionBy}pt` : r.position === 'lowered' ? `${-r.positionBy}pt` : r.position,
+    'letter-spacing': r.spacing ? `${r.spacing / 100}em` : 'normal',
     'font-stretch': `${r.scale}%`, 'font-kerning': r.kerning ? 'auto' : 'none',
     'font-feature-settings': r.features || 'normal',
   };

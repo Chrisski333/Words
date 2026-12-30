@@ -5,6 +5,8 @@
 // and by exported HTML files, so that the text looks the same everywhere. The paragraph styles
 // (styles.js) come on top of it.
 
+import { FORMATTING_CSS } from './formatting.js';
+
 export const CONTENT_CSS = `
 .ws-doc { color: #000; counter-reset: ws-foot ws-end; overflow-wrap: break-word; }
 .ws-doc p, .ws-doc h1, .ws-doc h2, .ws-doc h3, .ws-doc h4, .ws-doc h5, .ws-doc h6, .ws-doc pre, .ws-doc blockquote { margin-left: 0; margin-right: 0; }
@@ -86,7 +88,7 @@ export const CONTENT_CSS = `
 .ws-doc ul.ml-bullets { list-style-type: disc; }
 .ws-doc ul.ml-bullets ul { list-style-type: circle; }
 .ws-doc ul.ml-bullets ul ul { list-style-type: square; }
-`;
+${FORMATTING_CSS}`;
 
 // Only for printing and PDF: page breaks, no helpers of the editor.
 export const PRINT_CSS = `

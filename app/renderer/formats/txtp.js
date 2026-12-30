@@ -28,6 +28,7 @@ import { defaultHeaderFooter, defaultPage } from '../pages.js';
 import { SINGLE_LINE, StyleSet, blankStyle, builtInStyles, isBuiltIn, isElementStyle } from '../styles.js';
 import { sanitizeFragment, sanitizeNoteHtml } from '../sanitize.js';
 import { NOTE_FORMATS, defaultNoteFormats, kindOf } from '../notes.js';
+import { dropCapOf, fxTokens, paragraphOptions, parseTabs, setParagraphOptions } from '../formatting.js';
 import { t } from '../i18n.js';
 import { cssToFeatures, featuresToCss, joinFeatures, parseFeatures } from '../typography.js';
 
@@ -159,6 +160,24 @@ function parsePage(el) {
     left: num(el, 'marginLeft', 25, 0, 200), top: num(el, 'marginTop', 25, 0, 200),
     right: num(el, 'marginRight', 25, 0, 200), bottom: num(el, 'marginBottom', 20, 0, 200),
   };
+  // Design: page colour, page border, watermark; automatic hyphenation
+  const hex = (name) => (/^#[0-9a-f]{6}$/i.test(el.getAttribute(name) || '') ? el.getAttribute(name).toLowerCase() : '');
+  if (hex('color')) page.color = hex('color');
+  if (['solid', 'double', 'dotted', 'dashed'].includes(el.getAttribute('borderStyle'))) {
+    page.border = {
+      style: el.getAttribute('borderStyle'), width: num(el, 'borderWidth', 1, 0.25, 12),
+      color: hex('borderColor') || '#000000', offset: num(el, 'borderOffset', 24, 0, 144),
+    };
+  }
+  const mark = (el.getAttribute('watermark') || '').slice(0, 200);
+  if (mark.trim()) {
+    page.watermark = {
+      text: mark, font: (el.getAttribute('watermarkFont') || '').replace(/["\\<>;{}]/g, '').slice(0, 100),
+      color: hex('watermarkColor') || '#c0c0c0', layout: el.getAttribute('watermarkLayout') === 'horizontal' ? 'horizontal' : 'diagonal',
+      semitransparent: el.getAttribute('watermarkSolid') !== '1',
+    };
+  }
+  if (el.getAttribute('hyphenate') === '1') page.hyphenate = true;
   return page;
 }
 
@@ -310,6 +329,7 @@ function paragraph(node, depth) {
   if (style && !isElementStyle(style)) block.dataset.style = style.slice(0, 64);
   if (flag(node, 'pageBreakBefore')) block.style.breakBefore = 'page';
   if (flag(node, 'pageBreakAfter')) block.style.breakAfter = 'page';
+  readParagraphOptions(node, block);
   if (flag(node, 'bibliography')) block.dataset.bibliography = '1';
   if (flag(node, 'toc')) block.dataset.toc = '1';
   if (node.getAttribute('columns')) block.dataset.columns = node.getAttribute('columns').slice(0, 200);
@@ -334,6 +354,52 @@ function paragraph(node, depth) {
   }
   if (!block.firstChild) block.append(document.createElement('br'));
   return block;
+}
+
+// Words' paragraph options: keep with next, keep together, widow control, hyphenation, direction,
+// borders ("top:solid,0.75,#000000,1;bottom:..."), shading, tab stops and drop caps.
+function readParagraphOptions(node, block) {
+  const o = {};
+  if (flag(node, 'keepNext')) o.keepNext = true;
+  if (flag(node, 'keepLines')) o.keepLines = true;
+  if (node.getAttribute('widowControl') === '0') o.widowControl = false;
+  if (flag(node, 'noHyphen')) o.noHyphen = true;
+  if (flag(node, 'rtl')) o.rtl = true;
+  const borders = node.getAttribute('borders');
+  if (borders) {
+    o.borders = {};
+    for (const part of borders.split(';').slice(0, 4)) {
+      const [side, rest] = part.split(':');
+      const [style, width, c, space] = (rest || '').split(',');
+      if (!['top', 'right', 'bottom', 'left'].includes(side) || !['solid', 'double', 'dotted', 'dashed'].includes(style)) continue;
+      o.borders[side] = {
+        style, width: Math.max(0.25, Math.min(12, Number(width) || 0.75)), color: /^#[0-9a-f]{6}$/i.test(c || '') ? c.toLowerCase() : '#000000',
+        space: Math.max(0, Math.min(31, Number(space) || 0)),
+      };
+    }
+  }
+  const shading = color(node.getAttribute('shading'));
+  if (shading) o.shading = shading;
+  const tabs = parseTabs(node.getAttribute('tabs'));
+  if (tabs.length) o.tabs = tabs;
+  const drop = /^(drop|margin) (\d+) ([\d.]+)$/.exec(node.getAttribute('dropCap') || '');
+  if (drop) o.dropCap = { mode: drop[1], lines: Math.max(1, Math.min(10, Number(drop[2]))), gap: Math.max(0, Math.min(30, Number(drop[3]))) };
+  if (Object.keys(o).length) setParagraphOptions(block, o);
+}
+
+function paragraphOptionAttributes(block, attrs) {
+  const o = paragraphOptions(block);
+  if (o.keepNext) attrs.keepNext = 1;
+  if (o.keepLines) attrs.keepLines = 1;
+  if (!o.widowControl) attrs.widowControl = 0;
+  if (o.noHyphen) attrs.noHyphen = 1;
+  if (o.rtl) attrs.rtl = 1;
+  const sides = Object.entries(o.borders);
+  if (sides.length) attrs.borders = sides.map(([side, b]) => `${side}:${b.style},${b.width},${b.color},${b.space}`).join(';');
+  if (o.shading) attrs.shading = o.shading;
+  if (o.tabs.length) attrs.tabs = block.dataset.tabs;
+  const drop = dropCapOf(block);
+  if (drop) attrs.dropCap = `${drop.mode} ${drop.lines} ${drop.gap}`;
 }
 
 function run(node) {
@@ -393,6 +459,11 @@ function run(node) {
   if (charStyle) span.dataset.style = charStyle.slice(0, 64);
   const cite = node.getAttribute('cite');
   if (cite) span.dataset.cite = cite.slice(0, 2000);
+  // Words' character effects (formatting.js) and a raised or lowered position in points
+  const fx = fxTokens(node.getAttribute('fx'));
+  if (fx.length) span.setAttribute('data-fx', fx.join(' '));
+  const raise = num(node, 'raise', 0, -1000, 1000);
+  if (raise) s.verticalAlign = `${raise}pt`;
   appendText(span, node.textContent);
   const href = node.getAttribute('href');
   if (href) {
@@ -592,6 +663,10 @@ export async function writeTxtp(doc, rootName, appVersion) {
   w.open('page', {
     size: p.size === 'Legal' ? 'Custom' : p.size, width: p.width, height: p.height, orientation: p.orientation,
     marginLeft: p.margins.left, marginTop: p.margins.top, marginRight: p.margins.right, marginBottom: p.margins.bottom,
+    color: p.color || undefined, hyphenate: p.hyphenate ? 1 : undefined,
+    borderStyle: p.border?.style, borderWidth: p.border?.width, borderColor: p.border?.color, borderOffset: p.border?.offset,
+    watermark: p.watermark?.text, watermarkFont: p.watermark?.font || undefined, watermarkColor: p.watermark?.color,
+    watermarkLayout: p.watermark?.layout, watermarkSolid: p.watermark && p.watermark.semitransparent === false ? 1 : undefined,
   }, true);
   if (!doc.styles.isDefault()) {
     w.open('styles');
@@ -765,6 +840,7 @@ async function writeParagraph(w, block, list) {
   if (block.dataset.style) attrs.style = block.dataset.style;
   if (s.breakBefore === 'page') attrs.pageBreakBefore = 1;
   if (s.breakAfter === 'page') attrs.pageBreakAfter = 1;
+  paragraphOptionAttributes(block, attrs);
   if (block.dataset.bibliography) attrs.bibliography = 1;
   if (block.dataset.toc) attrs.toc = 1;
   if (block.dataset.columns) attrs.columns = block.dataset.columns;
@@ -844,6 +920,7 @@ function mergeFormat(format, el) {
   if (el.nodeName === 'SPAN' && el.dataset.style) f.charStyle = el.dataset.style;
   if (el.dataset?.comment) f.comment = el.dataset.comment;
   if (el.dataset?.cite) f.cite = el.dataset.cite;
+  if (el.hasAttribute?.('data-fx')) f.fx = fxTokens(el.getAttribute('data-fx')).join(' ') || undefined;
   if (tag === 'INS' || tag === 'DEL') {
     f.rev = tag.toLowerCase();
     f.revAuthor = el.dataset.author || '';
@@ -875,6 +952,8 @@ function mergeFormat(format, el) {
   if (s.textTransform) f.caps = { uppercase: 1, lowercase: 2, capitalize: 4 }[s.textTransform];
   if (s.verticalAlign === 'super' || s.verticalAlign === 'sub') f.valign = s.verticalAlign;
   else if (s.verticalAlign && s.verticalAlign.endsWith('em')) f.baseline = Math.round(parseFloat(s.verticalAlign) * 100);
+  else if (/^-?[\d.]+pt$/.test(s.verticalAlign || '')) f.raise = parseFloat(s.verticalAlign);
+  else if (/^-?[\d.]+px$/.test(s.verticalAlign || '')) f.raise = Math.round(parseFloat(s.verticalAlign) * 7.5) / 10;
   if (s.fontKerning === 'none') f.kerning = '0';
   if (s.fontFeatureSettings) f.features = joinFeatures(cssToFeatures(s.fontFeatureSettings)) || undefined;
   if (s.letterSpacing && s.letterSpacing.endsWith('em')) f.spacing = Math.round(100 + parseFloat(s.letterSpacing) * 100);
@@ -891,7 +970,7 @@ function runAttributes(f) {
     href: f.href, cite: f.cite, lang: f.lang, noProof: f.noProof ? 1 : undefined, charStyle: f.charStyle, smallCaps: f.smallCaps ? 1 : undefined, valign: f.valign,
     kerning: f.kerning, spacing: f.spacing, caps: f.caps, ulStyle: f.ulStyle, ulColor: f.ulColor,
     overline: f.overline ? 1 : undefined, outline: f.outline, stretch: f.stretch, wordSpacing: f.wordSpacing,
-    baseline: f.baseline, features: f.features, rev: f.rev, revAuthor: f.rev ? f.revAuthor : undefined, revDate: f.rev ? f.revDate : undefined,
+    baseline: f.baseline, features: f.features, fx: f.fx, raise: f.raise, rev: f.rev, revAuthor: f.rev ? f.revAuthor : undefined, revDate: f.rev ? f.revDate : undefined,
   };
 }
 

@@ -20,6 +20,7 @@ import { bookmarkTarget } from './bookmarks.js';
 import { insertTracked, markDeleted, markInserted, mergeAdjacent, revisionOf } from './revisions.js';
 import { History } from './history.js';
 import { installTextDrag } from './textdrag.js';
+import { fxAt, fxTokens, setParagraphOptions } from './formatting.js';
 import { sanitizeFragment, cleanForSave } from './sanitize.js';
 import { definitionOf, definitionToString, demoteItem, fragmentItems, insertItems, isList, levelOf, MAX_LEVELS, promoteItem,
   listsNeedRepair, removeNumber, renumberLists, repairLists, shiftDefinition, topList } from './lists.js';
@@ -750,6 +751,41 @@ export class Editor extends EventTarget {
     });
   }
 
+  // The options of the selected paragraphs (formatting.js: keep with next, borders, tabs, ...).
+  setParagraphOptions(options) {
+    this.edit(() => {
+      for (const block of this.selectedBlocks()) setParagraphOptions(block, options);
+    });
+  }
+
+  // The character effects of the selection (formatting.js): outline, shadow, emboss, engrave,
+  // hidden, border and emphasis marks; [] removes them.
+  setEffects(tokens) {
+    const value = fxTokens(tokens.join(' ')).join(' ');
+    // an empty data-fx ends the effects of an outer span; where there is none, it goes away below
+    const set = (span) => span.setAttribute('data-fx', value);
+    this.formatInline(set, (inner) => {
+      if (inner.nodeName === 'SPAN') inner.removeAttribute('data-fx');
+    }, set, (parent, span) => {
+      if (span.hasAttribute('data-fx')) parent.setAttribute('data-fx', span.getAttribute('data-fx'));
+      else parent.removeAttribute('data-fx');
+      for (const p of span.style) parent.style.setProperty(p, span.style.getPropertyValue(p));
+    }, '[data-fx]');
+    if (!value) {
+      for (const span of this.root.querySelectorAll('span[data-fx=""]')) {
+        if (fxAt(span.parentElement, this.root).length) continue;
+        span.removeAttribute('data-fx');
+        if (!span.attributes.length) span.replaceWith(...span.childNodes);
+      }
+    }
+  }
+
+  // The effects at the cursor.
+  effectsAtCursor() {
+    const r = this.range() || this.lastRange;
+    return r ? fxAt(r.startContainer, this.root) : [];
+  }
+
   // Changes the left indent of the paragraphs (lists change their level instead).
   indent(delta) {
     const blocks = this.selectedBlocks();
@@ -1361,7 +1397,7 @@ function isContainer(n) {
 // A span that only carries a format (no comment, citation, revision or other marking).
 function isPlainSpan(n) {
   if (n.nodeName !== 'SPAN' || n.classList.length || n.getAttribute('contenteditable') === 'false') return false;
-  for (const a of n.attributes) if (a.name !== 'style' && a.name !== 'data-style' && a.name !== 'lang' && a.name !== 'spellcheck') return false;
+  for (const a of n.attributes) if (a.name !== 'style' && a.name !== 'data-style' && a.name !== 'lang' && a.name !== 'spellcheck' && a.name !== 'data-fx') return false;
   return true;
 }
 

@@ -1,6 +1,6 @@
 [package]
 name = "words"
-version = "0.5.0"
+version = "0.5.1"
 description = "AUTEVICO Bureau Words - word processor of AUTEVICO Bureau"
 authors = ["AUTEVICO Bureau contributors"]
 license = "GPL-3.0-or-later"

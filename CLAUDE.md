@@ -136,6 +136,19 @@ Vorgänger: WordSpace (Electron) und TextPAD (C++/Qt). Stand und offene Punkte i
   `languageName`, `TEXT_LANGUAGES`; gesetzt mit `editor.setLanguage(lang, noProof)` (`lang`/`spellcheck` an Spans).
   DOCX `w:lang`/`w:noProof`, ODT `fo:language` (`zxx` = nicht prüfen), RTF `\lang`/`\noproof`; Leser liefern `lang`
   (Standardsprache des Dokuments → `doc.lang`).
+- `formatting.js` – Formatierung, die Word, Writer und Pages bieten: Texteffekte als `data-fx="outline shadow emboss
+  engrave hidden border emph-dot|emph-circle|emph-disc|emph-accent"` an Spans (`editor.setEffects`, `effectsAtCursor`;
+  Kontur als weiße Buchstaben mit Schatten, weil WebKitGTK `-webkit-text-stroke` in folgenden Text zeichnet),
+  Höher-/Tieferstellen als `vertical-align: Npt`; Absatzoptionen über CSS am Block (`paragraphOptions`/`setParagraphOptions`:
+  `break-after: avoid` = nicht vom nächsten trennen, `break-inside: avoid` = zusammenhalten, `widows/orphans: 1` = ohne
+  Absatzkontrolle, `hyphens: manual`, `direction: rtl`, `border-*`/`padding-*`, `background-color`), Tabstopps
+  `data-tabs="72l 216c. 360r-"` (Punkte, Ausrichtung l/c/r/d, Füllzeichen . - _; `layoutTabs` setzt jeden Tabulator in
+  `span.ws-tab` mit berechneter Breite, `cleanForSave` macht wieder `\t` daraus), Initialen `data-dropcap="drop|margin"`,
+  `data-drop-lines`, `data-drop-gap` (CSS `-webkit-initial-letter`; DOCX/RTF trennen den Buchstaben in einen Rahmen-Absatz,
+  `splitFirstLetter`/`joinDropCaps`), `FORMATTING_CSS` (in `CONTENT_CSS`). Seitendesign in `view.page`: `color`,
+  `border {style,width,color,offset}`, `watermark {text,font,color,layout,semitransparent}`, `hyphenate` (Klasse
+  `ws-hyphenate`); gezeichnet von `pageDecoration` (pages.js, auch print.js). Seitenumbruch (`plan` in pages.js) beachtet
+  `keepNext`, `keepTogether`, `widowControl`. Klasse `ws-show-marks` am Editor zeigt Formatierungszeichen.
 - `thesaurus-ui.js` – Thesaurus-Bereich (`ThesaurusPane`), `wordAt(range)`, `termText` (ohne Anmerkungen, Großschreibung
   wie das ersetzte Wort); Kontextmenü „Synonyme“ in `app.js` (`synonymMenu`).
 - `lists.js` – Listen wie in Word: `<ol>/<ul>/<li>` bleiben, die oberste Liste trägt die Definition (9 Ebenen, JSON) in `data-list`,

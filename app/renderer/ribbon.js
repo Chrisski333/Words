@@ -98,11 +98,12 @@ export class Ribbon {
   }
 
   // A large button that opens a menu. items: function returning popup menu items.
-  menuButton(iconName, label, items, large = true) {
+  // direct: items(node) opens its own popup (a colour palette) instead of returning menu items.
+  menuButton(iconName, label, items, large = true, direct = false) {
     const node = el('button', {
       type: 'button', class: `rb-button ${large ? 'rb-large' : 'rb-small rb-with-text'} rb-menu`, title: label,
       onmousedown: (e) => e.preventDefault(),
-      onclick: () => popupMenu(node, items()),
+      onclick: () => (direct ? items(node) : popupMenu(node, items())),
     }, icon(iconName, large ? 32 : 16), el('span', { class: 'rb-label' }, label, el('span', { class: 'rb-arrow' }, '▾')));
     return node;
   }
@@ -143,7 +144,7 @@ export class Ribbon {
       return el('div', { class: 'rb-column' }, item.rows.map((row) =>
         el('div', { class: 'rb-row' }, row.map((x) => (typeof x === 'string' ? this.button(x, 'small') : x)))));
     }
-    if (item.menu) return this.menuButton(item.icon, item.label, item.menu, item.large !== false);
+    if (item.menu) return this.menuButton(item.icon, item.label, item.menu, item.large !== false, item.direct);
     throw new Error('Unknown ribbon item');
   }
 

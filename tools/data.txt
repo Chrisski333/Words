@@ -1026,3 +1026,89 @@ Thesaurus|Thesaurus|Dictionnaire des synonymes|Thesaurus|Synoniemenlijst|Dicion�
 Thesaurus...|Thesaurus...|Dictionnaire des synonymes...|Thesaurus...|Synoniemenlijst...|Dicionário de sinónimos...|Diccionario de sinónimos...
 Type a word to find its synonyms.|Geben Sie ein Wort ein, um Synonyme zu finden.|Tapez un mot pour trouver ses synonymes.|Digita una parola per trovarne i sinonimi.|Typ een woord om synoniemen te vinden.|Escreva uma palavra para encontrar sinónimos.|Escriba una palabra para encontrar sinónimos.
 Base form of \"%1\": %2|Grundform von „%1“: %2|Forme de base de « %1 » : %2|Forma base di "%1": %2|Grondvorm van "%1": %2|Forma base de "%1": %2|Forma base de "%1": %2
+Accent|Akzent|Accent|Accento|Accent|Acento|Acento
+After:|Nach:|Après :|Dopo:|Na:|Depois:|Después:
+At:|Von:|De :|A:|Op:|Em:|En:
+Before:|Vor:|Avant :|Prima:|Voor:|Antes:|Antes:
+Borders|Rahmenlinien|Bordures|Bordi|Randen|Limites|Bordes
+Borders and Shading|Rahmen und Schattierung|Bordures et trame de fond|Bordi e sfondo|Randen en arcering|Limites e sombreamento|Bordes y sombreado
+Borders and Shading...|Rahmen und Schattierung...|Bordure et trame...|Bordi e sfondo...|Randen en arcering...|Limites e sombreamento...|Bordes y sombreado...
+Bottom|Unten|Bas|In basso|Onder|Inferior|Inferior
+By:|Um:|De :|Di:|Met:|Por:|En:
+CONFIDENTIAL|VERTRAULICH|CONFIDENTIEL|RISERVATO|VERTROUWELIJK|CONFIDENCIAL|CONFIDENCIAL
+Character border|Zeichenrahmen|Bordure de caractère|Bordo carattere|Tekenrand|Limite de carácter|Borde de carácter
+Circle|Kreis|Cercle|Cerchio|Cirkel|Círculo|Círculo
+Clear|Löschen|Effacer|Cancella|Wissen|Limpar|Borrar
+Clear All|Alle löschen|Effacer tout|Cancella tutto|Alles wissen|Limpar tudo|Borrar todo
+Custom Watermark...|Benutzerdefiniertes Wasserzeichen...|Filigrane personnalisé...|Filigrana personalizzata...|Aangepast watermerk...|Marca d'água personalizada...|Marca de agua personalizada...
+DO NOT COPY|NICHT KOPIEREN|NE PAS COPIER|NON COPIARE|NIET KOPIËREN|NÃO COPIAR|NO COPIAR
+DRAFT|ENTWURF|BROUILLON|BOZZA|CONCEPT|RASCUNHO|BORRADOR
+Decimal|Dezimal|Décimal|Decimale|Decimaal|Decimal|Decimal
+Default tab stops: 1,25 cm|Standardtabstopps: 1,25 cm|Taquets par défaut : 1,25 cm|Tabulazioni predefinite: 1,25 cm|Standaardtabs: 1,25 cm|Tabulações padrão: 1,25 cm|Tabulaciones predeterminadas: 1,25 cm
+Design|Entwurf|Création|Progettazione|Ontwerpen|Design|Diseño
+Diagonal|Diagonal|Diagonale|Diagonale|Diagonaal|Diagonal|Diagonal
+Direction:|Richtung:|Direction :|Direzione:|Richting:|Direção:|Dirección:
+Disc|Scheibe|Disque|Disco|Schijf|Disco|Disco
+Distance from page edge:|Abstand vom Seitenrand:|Distance du bord de la page :|Distanza dal bordo pagina:|Afstand tot paginarand:|Distância da borda da página:|Distancia desde el borde de página:
+Distance from text:|Abstand vom Text:|Distance du texte :|Distanza dal testo:|Afstand tot tekst:|Distância do texto:|Distancia desde el texto:
+Don't hyphenate|Keine Silbentrennung|Ne pas couper les mots|Non sillabare|Niet afbreken|Não hifenizar|No dividir con guiones
+Dot|Punkt|Point|Punto|Punt|Ponto|Punto
+Double|Doppelt|Double|Doppio|Dubbel|Duplo|Doble
+Drop Cap|Initiale|Lettrine|Capolettera|Initiaal|Letra capitular|Letra capital
+Drop Cap...|Initiale...|Lettrine...|Capolettera...|Initiaal...|Letra capitular...|Letra capital...
+Dropped|Im Text|Dans le texte|Nel testo|In tekst|Na margem do texto|En texto
+Embossed|Relief|Relief|Rilievo|Reliëf|Relevo|Relieve
+Emphasis mark:|Betonungszeichen:|Signe d'accentuation :|Segno di enfasi:|Nadrukteken:|Marca de ênfase:|Marca de énfasis:
+Engraved|Gravur|Empreinte|Incisione|Gegraveerd|Baixo-relevo|Grabado
+Exactly|Genau|Exactement|Esatta|Precies|Exatamente|Exacto
+First line|Erste Zeile|Première ligne|Prima riga|Eerste regel|Primeira linha|Primera línea
+Formatting exceptions|Formatierungsausnahmen|Exceptions de mise en forme|Eccezioni di formattazione|Opmaakuitzonderingen|Exceções de formatação|Excepciones de formato
+Hanging|Hängend|Négatif|Sporgente|Verkeerd-om|Deslocamento|Francesa
+Hidden|Ausgeblendet|Masqué|Nascosto|Verborgen|Oculto|Oculto
+Horizontal|Horizontal|Horizontal|Orizzontale|Horizontaal|Horizontal|Horizontal
+Hyphenation|Silbentrennung|Coupure de mots|Sillabazione|Woordafbreking|Hifenização|Guiones
+In margin|Im Rand|Dans la marge|Nel margine|In marge|Na margem|En margen
+Indents and Spacing|Einzüge und Abstände|Retrait et espacement|Rientri e spaziatura|Inspringingen en afstand|Recuos e espaçamento|Sangría y espacio
+Keep lines together|Diesen Absatz zusammenhalten|Lignes solidaires|Mantieni righe assieme|Regels bij elkaar houden|Manter linhas juntas|Conservar líneas juntas
+Keep with next|Nicht vom nächsten Absatz trennen|Paragraphes solidaires|Mantieni con il successivo|Bij volgende alinea houden|Manter com o próximo|Conservar con el siguiente
+Layout:|Layout:|Disposition :|Layout:|Indeling:|Layout:|Diseño:
+Leader:|Füllzeichen:|Points de suite :|Carattere di riempimento:|Opvulteken:|Carácter de preenchimento:|Relleno:
+Left border|Rahmenlinie links|Bordure gauche|Bordo sinistro|Linkerrand|Limite esquerdo|Borde izquierdo
+Left-to-right|Von links nach rechts|De gauche à droite|Da sinistra a destra|Links naar rechts|Da esquerda para a direita|De izquierda a derecha
+Line and Page Breaks|Zeilen- und Seitenumbruch|Enchaînements|Distribuzione testo|Regel- en pagina-einden|Quebras de linha e de página|Líneas y saltos de página
+Lines to drop:|Initialhöhe (Zeilen):|Hauteur (lignes) :|Altezza (righe):|Regels laten zakken:|Linhas a deslocar:|Líneas que ocupa:
+Lowered|Tiefgestellt um|Abaissé|Abbassato|Verlaagd|Rebaixado|Bajado
+Multiple|Mehrfach|Multiple|Multipla|Meerdere|Múltiplos|Múltiple
+No border|Kein Rahmen|Aucune bordure|Nessun bordo|Geen rand|Sem limite|Sin borde
+Outline|Kontur|Contour|Contorno|Contour|Contorno|Contorno
+Outside borders|Rahmenlinien außen|Bordures extérieures|Bordi esterni|Buitenranden|Limites externos|Bordes externos
+Page Borders|Seitenränder|Bordures de page|Bordi pagina|Paginaranden|Limites da página|Bordes de página
+Page Borders...|Seitenränder...|Bordures de page...|Bordi pagina...|Paginaranden...|Limites da página...|Bordes de página...
+Page Color|Seitenfarbe|Couleur de page|Colore pagina|Paginakleur|Cor da página|Color de página
+Page background|Seitenhintergrund|Arrière-plan de page|Sfondo pagina|Paginaachtergrond|Plano de fundo da página|Fondo de página
+Page break before|Seitenumbruch oberhalb|Saut de page avant|Interruzione di pagina prima|Pagina-einde vóór|Quebra de página antes|Salto de página anterior
+Pagination|Paginierung|Pagination|Impaginazione|Paginering|Paginação|Paginación
+Paragraph...|Absatz...|Paragraphe...|Paragrafo...|Alinea...|Parágrafo...|Párrafo...
+Place the cursor in a paragraph with text first.|Setzen Sie den Cursor zuerst in einen Absatz mit Text.|Placez d'abord le curseur dans un paragraphe contenant du texte.|Posizionare prima il cursore in un paragrafo con testo.|Plaats de cursor eerst in een alinea met tekst.|Coloque primeiro o cursor num parágrafo com texto.|Coloque primero el cursor en un párrafo con texto.
+Raised|Höhergestellt um|Surélevé|Rialzato|Verhoogd|Elevado|Elevado
+Relief:|Relief:|Relief :|Rilievo:|Reliëf:|Relevo:|Relieve:
+Remove Watermark|Wasserzeichen entfernen|Supprimer le filigrane|Rimuovi filigrana|Watermerk verwijderen|Remover marca d'água|Quitar marca de agua
+Right border|Rahmenlinie rechts|Bordure droite|Bordo destro|Rechterrand|Limite direito|Borde derecho
+Right-to-left|Von rechts nach links|De droite à gauche|Da destra a sinistra|Rechts naar links|Da direita para a esquerda|De derecha a izquierda
+SAMPLE|MUSTER|SPÉCIMEN|ESEMPIO|VOORBEELD|AMOSTRA|MUESTRA
+Sample text. Sample text. Sample text. Sample text. Sample text.|Beispieltext. Beispieltext. Beispieltext. Beispieltext. Beispieltext.|Exemple de texte. Exemple de texte. Exemple de texte. Exemple de texte. Exemple de texte.|Testo di esempio. Testo di esempio. Testo di esempio. Testo di esempio. Testo di esempio.|Voorbeeldtekst. Voorbeeldtekst. Voorbeeldtekst. Voorbeeldtekst. Voorbeeldtekst.|Texto de exemplo. Texto de exemplo. Texto de exemplo. Texto de exemplo. Texto de exemplo.|Texto de ejemplo. Texto de ejemplo. Texto de ejemplo. Texto de ejemplo. Texto de ejemplo.
+Semitransparent|Halbtransparent|Semi-transparent|Semitrasparente|Halfdoorzichtig|Semitransparente|Semitransparente
+Set|Festlegen|Définir|Imposta|Instellen|Definir|Establecer
+Setting|Einstellung|Type|Impostazione|Instelling|Definição|Valor
+Shadow|Schatten|Ombre|Ombreggiatura|Schaduw|Sombra|Sombra
+Show/Hide formatting marks|Formatierungszeichen ein-/ausblenden|Afficher/masquer les marques de mise en forme|Mostra/nascondi segni di formattazione|Opmaaktekens weergeven/verbergen|Mostrar/ocultar marcas de formatação|Mostrar u ocultar marcas de formato
+Special:|Sondereinzug:|De 1re ligne :|Speciale:|Speciaal:|Especial:|Especial:
+Tab stop position:|Tabstoppposition:|Position :|Posizione tabulazione:|Tabpositie:|Posição da tabulação:|Posición:
+Tabs|Tabstopps|Tabulations|Tabulazioni|Tabs|Tabulações|Tabulaciones
+Text effects|Texteffekte|Effets de texte|Effetti di testo|Teksteffecten|Efeitos de texto|Efectos de texto
+Text:|Text:|Texte :|Testo:|Tekst:|Texto:|Texto:
+Top|Oben|Haut|In alto|Boven|Superior|Superior
+Top border|Rahmenlinie oben|Bordure supérieure|Bordo superiore|Bovenrand|Limite superior|Borde superior
+URGENT|DRINGEND|URGENT|URGENTE|DRINGEND|URGENTE|URGENTE
+Watermark|Wasserzeichen|Filigrane|Filigrana|Watermerk|Marca d'água|Marca de agua
+Widow/Orphan control|Absatzkontrolle|Éviter veuves et orphelines|Controllo righe isolate|Zwevende regels voorkomen|Controlo de linhas isoladas|Control de líneas viudas y huérfanas

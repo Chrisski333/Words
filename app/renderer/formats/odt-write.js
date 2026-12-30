@@ -11,6 +11,7 @@ import { isSection, odtSectionProps, parseColumns } from '../columns.js';
 import { ZipWriter } from './zip.js';
 import { imageToPngBase64, tableGrid, cssColorToHex, cleanProperties } from './txtp.js';
 import { mergeFormat, points } from './docx-write.js';
+import { dropCapOf, paragraphOptions } from '../formatting.js';
 import { pageSizeMm } from '../pages.js';
 import { sanitizeFragment } from '../sanitize.js';
 import { definitionOf } from '../lists.js';
@@ -108,6 +109,8 @@ function blockProps(block) {
   const bg = cssColorToHex(s.backgroundColor);
   if (bg) p.background = bg;
   if (s.breakBefore === 'page') p.pageBreak = true;
+  p.options = paragraphOptions(block);
+  p.dropCap = dropCapOf(block);
   return p;
 }
 
@@ -130,7 +133,25 @@ function paraPropsXml(p) {
   if (p.contextual) a += ' style:contextual-spacing="true"';
   if (p.pageBreak) a += ' fo:break-before="page"';
   if (p.pageNumber) a += ` style:page-number="${p.pageNumber}"`;
-  return a ? `<style:paragraph-properties${a}/>` : '';
+  let inner = '';
+  const o = p.options;
+  if (o) {
+    if (o.keepNext) a += ' fo:keep-with-next="always"';
+    if (o.keepLines) a += ' fo:keep-together="always"';
+    if (!o.widowControl) a += ' fo:widows="0" fo:orphans="0"';
+    if (o.rtl) a += ' style:writing-mode="rl-tb"';
+    for (const [side, b] of Object.entries(o.borders)) {
+      a += ` fo:border-${side}="${pt(b.width)} ${b.style === 'dashed' ? 'dashed' : b.style === 'dotted' ? 'dotted' : b.style} ${b.color}" fo:padding-${side}="${pt(b.space)}"`;
+    }
+    if (o.tabs.length) {
+      inner += `<style:tab-stops>${o.tabs.map((x) => `<style:tab-stop style:position="${pt(x.pos - (p.indent || 0))}"` +
+        `${x.align === 'left' ? '' : ` style:type="${x.align === 'decimal' ? 'char' : x.align}"`}${x.align === 'decimal' ? ' style:char=","' : ''}` +
+        `${x.leader ? ` style:leader-style="${x.leader === 'dot' ? 'dotted' : 'solid'}" style:leader-text="${{ dot: '.', hyphen: '-', underscore: '_' }[x.leader]}"` : ''}/>`).join('')}</style:tab-stops>`;
+    }
+  }
+  if (p.dropCap) inner += `<style:drop-cap style:lines="${p.dropCap.lines}" style:length="1" style:distance="${pt(p.dropCap.gap)}"/>`;
+  if (!a && !inner) return '';
+  return inner ? `<style:paragraph-properties${a}>${inner}</style:paragraph-properties>` : `<style:paragraph-properties${a}/>`;
 }
 
 function textPropsXml(f, fonts) {
@@ -168,12 +189,43 @@ function textPropsXml(f, fonts) {
   if (f.smallCaps) a += ' fo:font-variant="small-caps"';
   if (f.caps) a += ' fo:text-transform="uppercase"';
   if (f.spacing) a += ` fo:letter-spacing="${pt(f.spacing)}"`;
+  if (f.outline) a += ' style:text-outline="true"';
+  if (f.emboss || f.engrave) a += ` style:font-relief="${f.emboss ? 'embossed' : 'engraved'}"`;
+  else if (f.shadow) a += ' fo:text-shadow="1pt 1pt"';
+  if (f.hidden) a += ' text:display="none"';
+  if (f.charBorder) a += ' fo:border="0.5pt solid #000000" fo:padding="0.5pt"';
+  if (f.emphasis) a += ` style:text-emphasize="${{ dot: 'dot below', circle: 'circle above', disc: 'disc above', accent: 'accent above' }[f.emphasis]}"`;
+  if (f.raise && !f.vertAlign) a += ` style:text-position="${Math.round(f.raise / (f.size || 11) * 100)}% 100%"`;
+  if (f.noHyphen) a += ' fo:hyphenate="false"';
+  if (f.hyphenate) a += ' fo:hyphenate="true" fo:hyphenation-remain-char-count="2" fo:hyphenation-push-char-count="2"';
   if (f.noProof) a += ' fo:language="zxx" fo:country="none"';
   else if (f.lang) a += langAttrs(f.lang);
   return a ? `<style:text-properties${a}/>` : '';
 }
 
 // fo:language and fo:country of a language tag ("de-DE").
+// The margins of the page layout; with a page border they are its distance from the page edge
+// and the distance to the text is the border's padding (as LibreOffice).
+function pageMargins(page, top, bottom) {
+  const m = { top, bottom, left: page.margins.left, right: page.margins.right };
+  const b = page.border;
+  if (!b || !b.style || b.style === 'none') {
+    return `fo:margin-top="${mm(m.top)}" fo:margin-bottom="${mm(m.bottom)}" fo:margin-left="${mm(m.left)}" fo:margin-right="${mm(m.right)}"`;
+  }
+  const off = (b.offset ?? 24) * 25.4 / 72;
+  let a = '';
+  for (const side of ['top', 'bottom', 'left', 'right']) {
+    const edge = Math.min(off, m[side]);
+    a += ` fo:margin-${side}="${mm(edge)}" fo:padding-${side}="${mm(Math.max(0, m[side] - edge))}"`;
+  }
+  const color = /^#[0-9a-f]{6}$/i.test(b.color || '') ? b.color : '#000000';
+  return `${a.trim()} fo:border="${pt(b.width || 1)} ${b.style} ${color}"`;
+}
+
+function pageColor(page) {
+  return /^#[0-9a-f]{6}$/i.test(page.color || '') ? ` fo:background-color="${page.color}"` : '';
+}
+
 function langAttrs(lang) {
   const [language, country] = String(lang).split('-');
   if (!/^[a-zA-Z]{2,3}$/.test(language || '')) return '';
@@ -320,9 +372,11 @@ class OdtWriter {
       if (this.doc.hf.firstNumber !== 1) props.pageNumber = this.doc.hf.firstNumber;
     }
     let inner = paraPropsXml(props);
-    // the language of the paragraph, if it is not the document's
+    // the language of the paragraph, if it is not the document's; no hyphenation
     const lang = block.closest?.('[lang]')?.getAttribute('lang');
-    if (lang && lang !== this.lang) inner += `<style:text-properties${langAttrs(lang)}/>`;
+    let text = lang && lang !== this.lang ? langAttrs(lang) : '';
+    if (props.options?.noHyphen && this.doc.page.hyphenate) text += ' fo:hyphenate="false"';
+    if (text) inner += `<style:text-properties${text}/>`;
     const name = inner || attrs.includes('master-page') ? this.auto('paragraph', 'P', inner, attrs) : named;
     return { name, id };
   }
@@ -704,14 +758,14 @@ class OdtWriter {
       `fo:${part === 'header' ? 'margin-bottom' : 'margin-top'}="${mm(HEADER_GAP_MM)}" style:dynamic-spacing="false"/></style:${part}-style>` : `<style:${part}-style/>`;
     return `<style:page-layout style:name="pm1"><style:page-layout-properties fo:page-width="${mm(w)}" fo:page-height="${mm(h)}" ` +
       `style:print-orientation="${page.orientation === 'landscape' ? 'landscape' : 'portrait'}" style:num-format="${PAGE_FORMATS[this.doc.hf.numberFormat] || '1'}" ` +
-      `fo:margin-top="${mm(top)}" fo:margin-bottom="${mm(bottom)}" fo:margin-left="${mm(m.left)}" fo:margin-right="${mm(m.right)}" style:writing-mode="lr-tb"/>` +
+      `${pageMargins(page, top, bottom)} style:writing-mode="lr-tb"${pageColor(page)}>${page.color ? `<style:background-image/>` : ''}</style:page-layout-properties>` +
       `${hfStyle('header', hasHeader)}${hfStyle('footer', hasFooter)}</style:page-layout>`;
   }
 
   namedStyles() {
     const normal = this.doc.styles.get('normal');
     let xml = '<style:default-style style:family="paragraph"><style:paragraph-properties style:tab-stop-distance="1.25cm"/>' +
-      textPropsXml({ font: normal.family || 'Calibri', size: normal.size || 11, lang: this.lang }, this.fonts) + '</style:default-style>' +
+      textPropsXml({ font: normal.family || 'Calibri', size: normal.size || 11, lang: this.lang, hyphenate: !!this.doc.page.hyphenate }, this.fonts) + '</style:default-style>' +
       '<style:default-style style:family="graphic"><style:graphic-properties style:wrap="none"/></style:default-style>';
     for (const s of this.doc.styles.styles) {
       const name = styleName(s.id);

@@ -8,7 +8,7 @@
 // prints the result or writes a PDF file (with text, links, tags and the outline of the headings).
 
 import { CONTENT_CSS } from './content-css.js';
-import { PAGE_GAP, pageSizeMm } from './pages.js';
+import { PAGE_GAP, pageDecoration, pageSizeMm } from './pages.js';
 import { escapeHtml } from './ui.js';
 import { kindOf, noteLabels } from './notes.js';
 import { isSection } from './columns.js';
@@ -71,9 +71,10 @@ export function printHtml(view, doc, title) {
   const sheets = pages.map((page, i) => {
     const header = view.fillFields(view.partHtml('header', i).html, i);
     const footer = view.fillFields(view.partHtml('footer', i).html, i);
-    return `<div class="ws-page">
+    return `<div class="ws-page"${view.page.color ? ` style="background:${/^#[0-9a-f]{6}$/i.test(view.page.color) ? view.page.color : '#ffffff'}"` : ''}>
+${pageDecoration(view.page, g)}
 <div class="ws-hf ws-hf-header" style="left:${g.ml}px;right:${g.mr}px;bottom:${g.H - g.mt + 8}px">${header}</div>
-<div class="ws-doc ws-body" style="left:${g.ml}px;top:${g.mt}px;width:${g.contentW}px">${bodyHtml(page.body, root)}</div>
+<div class="ws-doc ws-body${view.page.hyphenate ? ' ws-hyphenate' : ''}" style="left:${g.ml}px;top:${g.mt}px;width:${g.contentW}px">${bodyHtml(page.body, root)}</div>
 <div class="ws-doc">${page.rules.join('')}${page.notes.join('')}</div>
 <div class="ws-hf ws-hf-footer" style="left:${g.ml}px;right:${g.mr}px;top:${g.H - g.mb + 8}px">${footer}</div>
 </div>`;
@@ -89,6 +90,7 @@ export function printHtml(view, doc, title) {
 <style>
 @page { size: ${wMm}mm ${hMm}mm; margin: 0; }
 html, body { margin: 0; padding: 0; background: #fff; }
+* { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 .ws-page { position: relative; width: ${wMm}mm; height: calc(${hMm}mm - 1px); overflow: hidden; break-after: page; }
 .ws-page:last-child { break-after: auto; }
 .ws-body { position: absolute; display: flow-root; }

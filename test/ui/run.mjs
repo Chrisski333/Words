@@ -568,6 +568,142 @@ try {
     assert.ok(r.pageWidth);
     assert.equal(r.frLang, 'fr-FR');
   });
+  await test('formatting: effects, paragraph options, tabs, drop caps, page design in all formats', async () => {
+    const r = await s.run(`
+      const [dw, dr, ow, or, rw, rr, st, pg, nt, tx, fm] = await Promise.all(['formats/docx-write.js', 'formats/docx-read.js',
+        'formats/odt-write.js', 'formats/odt-read.js', 'formats/rtf-write.js', 'formats/rtf-read.js', 'styles.js', 'pages.js', 'notes.js', 'formats/txtp.js', 'formatting.js']
+        .map((f) => import(new URL(f, location.href).href)));
+      const page = { ...pg.defaultPage(), color: '#fff2cc', hyphenate: true, border: { style: 'double', width: 1.5, color: '#1f4e79', offset: 24 },
+        watermark: { text: 'ENTWURF', font: '', color: '#c0c0c0', layout: 'diagonal', semitransparent: true } };
+      const doc = {
+        html: '<p>A <span data-fx="outline">kontur</span> <span data-fx="emboss">relief</span> <span data-fx="hidden">verborgen</span> <span data-fx="border">rahmen</span> <span data-fx="emph-dot">betont</span> <span data-fx="shadow">schatten</span> <span style="vertical-align: 3pt">hoch</span></p>' +
+          '<p style="break-after: avoid; break-inside: avoid; widows: 1; orphans: 1; hyphens: manual; -webkit-hyphens: manual">Optionen</p>' +
+          '<p style="border-top: 0.75pt solid #ff0000; padding-top: 1pt; border-bottom: 1.5pt double #0000ff; padding-bottom: 4pt">Rahmen</p>' +
+          '<p data-tabs="72l 216c. 360r-">Eins\\tZwei\\tDrei\\tVier</p>' +
+          '<p data-dropcap="drop" data-drop-lines="3" data-drop-gap="2">Initiale mit Text</p>',
+        page, hf: pg.defaultHeaderFooter(), styles: new st.StyleSet(), noteFormats: nt.defaultNoteFormats(), extras: [], comments: [], lang: 'de-DE', properties: {},
+      };
+      const wsd = [(d) => tx.writeTxtp(d, 'wordspace', '0'), (b) => tx.parseTxtp(typeof b === 'string' ? b : new TextDecoder().decode(b))];
+      const out = {};
+      for (const [name, write, read] of [['docx', dw.writeDocx, dr.parseDocx], ['odt', ow.writeOdt, or.parseOdt], ['rtf', rw.writeRtf, rr.parseRtf], ['wsd', ...wsd]]) {
+        let bytes = await write(doc);
+        if (typeof bytes === 'string') bytes = new TextEncoder().encode(bytes);
+        const back = await read(bytes);
+        const h = document.createElement('div');
+        h.innerHTML = back.html;
+        const ps = [...h.querySelectorAll('p')];
+        const byText = (t) => ps.find((p) => p.textContent.includes(t));
+        const fx = [...h.querySelectorAll('[data-fx]')].map((e) => e.getAttribute('data-fx') + '=' + e.textContent).join(',');
+        const raised = [...h.querySelectorAll('span')].find((e) => e.textContent === 'hoch');
+        const o = fm.paragraphOptions(byText('Optionen'));
+        const b = fm.paragraphOptions(byText('Rahmen')).borders;
+        const tabs = fm.paragraphOptions(byText('Eins')).tabs;
+        const drop = byText('nitiale');
+        out[name] = {
+          fx, raise: raised ? raised.style.verticalAlign : '',
+          options: [o.keepNext, o.keepLines, o.widowControl, o.noHyphen].join(),
+          borders: Object.entries(b).map(([k, v]) => k + ':' + v.style + ':' + v.width + ':' + v.color).sort().join(','),
+          tabs: tabs.map((t) => Math.round(t.pos) + t.align[0] + (t.leader || '')).join(' '),
+          tabText: byText('Eins').textContent,
+          drop: drop ? [drop.dataset.dropcap, drop.dataset.dropLines, drop.textContent].join(':') : '',
+          page: [back.page.color || '', back.page.hyphenate || false, back.page.border ? back.page.border.style + ':' + back.page.border.color : '', back.page.watermark?.text || ''].join('|'),
+        };
+      }
+      return out;
+    `);
+    assert.ok(!r.error, r.error);
+    for (const f of ['docx', 'odt', 'rtf', 'wsd']) {
+      const x = r[f];
+      assert.match(x.fx, /outline=kontur/, f);
+      assert.match(x.fx, /emboss=relief/, f);
+      assert.match(x.fx, /hidden=verborgen/, f);
+      assert.match(x.fx, /border=rahmen/, f);
+      assert.match(x.fx, /emph-dot=betont/, f);
+      assert.match(x.fx, /shadow=schatten/, f);
+      assert.equal(x.raise, '3pt', f);
+      assert.equal(x.options, 'true,true,false,true', f);
+      assert.equal(x.borders, 'bottom:double:1.5:#0000ff,top:solid:0.75:#ff0000', f);
+      assert.equal(x.tabs, '72l 216cdot 360rhyphen', f);
+      assert.equal(x.tabText, 'Eins\tZwei\tDrei\tVier', f);
+      assert.equal(x.drop, 'drop:3:Initiale mit Text', f);
+      const [color, hyph, border, mark] = x.page.split('|');
+      assert.equal(hyph, 'true', f);
+      assert.equal(border, 'double:#1f4e79', f);
+      if (f !== 'rtf') assert.equal(color, '#fff2cc', f);
+      if (f === 'docx' || f === 'wsd') assert.equal(mark, 'ENTWURF', f);
+    }
+  });
+  await test('formatting in the editor: font effects, paragraph dialog, tabs, drop cap, keep with next, design', async () => {
+    // font dialog: effects and raised position
+    await s.exec("const e = document.getElementById('editor'); e.innerHTML = '<p>Ein Wort hier</p>'; e.focus(); const t = e.firstChild.firstChild; const r = document.createRange(); r.setStart(t, 4); r.setEnd(t, 8); getSelection().removeAllRanges(); getSelection().addRange(r);");
+    await s.keys('#editor', '\uE009d\uE009');
+    await wait(600);
+    const labels = await s.exec("return [...document.querySelectorAll('.dialog label')].map((l) => l.textContent.trim())");
+    assert.ok(labels.includes('Outline') && labels.includes('Hidden'), labels.join('|'));
+    await s.exec(`const box = (text) => [...document.querySelectorAll('.dialog label')].find((l) => l.textContent.trim() === text).querySelector('input');
+      box('Outline').click(); box('Character border').click();
+      [...document.querySelectorAll('.dialog .dialog-buttons button')].find((b) => b.textContent === 'OK').click(); return 1`);
+    await wait(500);
+    assert.equal(await s.exec("return document.querySelector('#editor [data-fx]')?.getAttribute('data-fx') + '=' + document.querySelector('#editor [data-fx]')?.textContent"), 'outline border=Wort');
+    // tabs: a right tab with dots goes to its stop
+    await s.exec("const e = document.getElementById('editor'); e.innerHTML = '<p data-tabs=\"300r.\">Kapitel\\t12</p><p>A\\tB</p>'; e.dispatchEvent(new InputEvent('input', { bubbles: true })); return 1");
+    await wait(800);
+    const tab = await s.exec(`const p = document.querySelector('#editor p'); const tab = p.querySelector('.ws-tab'); const num = p.lastChild;
+      const r = document.createRange(); r.selectNodeContents(num); const box = r.getBoundingClientRect(); const left = p.getBoundingClientRect().left;
+      return [tab ? tab.dataset.leader : 'none', Math.round(box.right - left), document.querySelectorAll('#editor p')[1].querySelector('.ws-tab') ? 1 : 0]`);
+    assert.equal(tab[0], 'dot');
+    assert.ok(Math.abs(tab[1] - 400) < 3, `right tab ends at ${tab[1]}`);
+    assert.equal(tab[2], 1);
+    // the saved text has its tab characters back
+    const saved = await s.run("const m = await import(new URL('sanitize.js', location.href).href); return m.cleanForSave(document.getElementById('editor')).innerHTML");
+    assert.ok(saved.includes('Kapitel\t12') && !saved.includes('ws-tab'), saved);
+    // paragraph dialog: keep with next, first line, borders
+    await s.exec("const e = document.getElementById('editor'); e.innerHTML = '<p>Absatz eins</p>'; e.focus(); const r = document.createRange(); r.setStart(e.firstChild.firstChild, 2); r.collapse(true); getSelection().removeAllRanges(); getSelection().addRange(r);");
+    await s.exec("document.querySelector('button[aria-label=\"Paragraph...\"]').click(); return 1");
+    await wait(600);
+    const tabs = await s.exec("return [...document.querySelectorAll('.dialog .dlg-tabs button')].map((b) => b.textContent)");
+    assert.deepEqual(tabs, ['Indents and Spacing', 'Line and Page Breaks', 'Borders and Shading', 'Tabs']);
+    await s.exec(`document.querySelectorAll('.dialog .dlg-tabs button')[1].click();
+      const box = (text) => [...document.querySelectorAll('.dialog label')].find((l) => l.textContent.trim() === text).querySelector('input');
+      box('Keep with next').click(); box('Keep lines together').click();
+      [...document.querySelectorAll('.dialog .dialog-buttons button')].find((b) => b.textContent === 'OK').click(); return 1`);
+    await wait(500);
+    assert.equal(await s.exec("return document.querySelector('#editor p').style.breakAfter + ',' + document.querySelector('#editor p').style.breakInside"), 'avoid,avoid');
+    // drop cap
+    await s.exec("document.querySelector('button[aria-label=\"Drop Cap...\"]').click(); return 1");
+    await wait(600);
+    await s.exec("[...document.querySelectorAll('.dialog .dialog-buttons button')].find((b) => b.textContent === 'OK').click(); return 1");
+    await wait(500);
+    const drop = await s.exec(`const p = document.querySelector('#editor p'); return [p.dataset.dropcap, p.dataset.dropLines, getComputedStyle(p, '::first-letter').getPropertyValue('-webkit-initial-letter')]`);
+    assert.equal(drop[0], 'drop');
+    assert.equal(drop[1], '3');
+    assert.match(drop[2], /3/);
+    // keep with next in the page view: a heading at the end of a page goes with its text
+    await s.exec(`const e = document.getElementById('editor'); let html = '';
+      for (let i = 0; i < 200; i++) html += '<p>Zeile ' + i + '</p>';
+      e.innerHTML = html; e.dispatchEvent(new InputEvent('input', { bubbles: true })); return 1`);
+    await wait(1500);
+    const lastOnPage = await s.exec(`const sheets = document.querySelectorAll('.sheet'); const ps = [...document.querySelectorAll('#editor > p')];
+      const top2 = sheets[1].getBoundingClientRect().top; const before = ps.filter((p) => p.getBoundingClientRect().top < top2); return before.length`);
+    await s.exec(`const ps = [...document.querySelectorAll('#editor > p')]; const h = document.createElement('h2'); h.textContent = 'Überschrift';
+      ps[${lastOnPage - 1}].before(h); document.getElementById('editor').dispatchEvent(new InputEvent('input', { bubbles: true })); return 1`);
+    await wait(1500);
+    const keep = await s.exec(`const h = document.querySelector('#editor h2'); const n = h.nextElementSibling; const sheets = [...document.querySelectorAll('.sheet')];
+      const pageOf = (el) => sheets.findIndex((s) => { const r = s.getBoundingClientRect(); const t = el.getBoundingClientRect().top + 2; return t >= r.top && t < r.bottom; });
+      return [pageOf(h), pageOf(n)]`);
+    assert.equal(keep[0], keep[1], `heading on page ${keep[0]}, its text on page ${keep[1]}`);
+    // design: page colour, border, watermark on the sheets
+    await s.exec("document.querySelector('[data-tab=design]').click(); return 1");
+    await wait(300);
+    const designItems = await s.exec("return [...document.querySelectorAll('.ribbon-page:not([hidden]) .rb-label')].map((l) => l.firstChild.textContent)");
+    assert.ok(designItems.includes('Watermark') && designItems.includes('Page Color') && designItems.includes('Page Borders...'), designItems.join('|'));
+    await s.exec("[...document.querySelectorAll('.ribbon-page:not([hidden]) .rb-button')].find((b) => b.querySelector('.rb-label')?.firstChild?.textContent === 'Watermark').click(); return 1");
+    await wait(300);
+    await s.exec("[...document.querySelectorAll('.popup-menu .popup-item')].find((i) => i.textContent === 'DRAFT').click(); return 1");
+    await wait(800);
+    assert.equal(await s.exec("return document.querySelector('.sheet .ws-watermark')?.textContent"), 'DRAFT');
+    await s.exec("document.querySelector('[data-tab=home]').click(); return 1");
+  });
   await test('thesaurus: lookup, pane, insert, context menu', async () => {
     const langs = await s.run("return await ws.thesaurusLanguages()");
     assert.ok(Array.isArray(langs), JSON.stringify(langs));

@@ -17,6 +17,7 @@ import { el } from './ui.js';
 import { formatNumber } from './numbering.js';
 import { defaultNoteFormats, kindOf, noteLabels, noteMarks } from './notes.js';
 import { sanitizeNoteHtml } from './sanitize.js';
+import { layoutTabs } from './formatting.js';
 
 const NOTE_SEPARATOR = 14;  // space above the footnotes of a page (with the short rule)
 const ENDNOTE_GAP = 24;     // space between the text and the endnotes
@@ -128,6 +129,7 @@ export class PageView extends EventTarget {
     const g = this.geometry();
     const root = this.editor.root;
     this.editor.contentWidth = g.contentW;
+    root.classList.toggle('ws-hyphenate', !!this.page.hyphenate);
     if (this.printLayout) {
       root.style.width = g.contentW + 'px';
       root.style.left = g.ml + 'px';
@@ -140,6 +142,7 @@ export class PageView extends EventTarget {
       this.paginate(g);
     } else {
       this.clearHelpers();
+      layoutTabs(root);
       this.editor.keepSelection(() => {
         mergeContinuations(root);
         styleSections(root);
@@ -233,6 +236,8 @@ export class PageView extends EventTarget {
       flowColumns(root, g.contentH);
       if (!COLUMN_WRAP) splitSections(root, g.contentH);
     });
+    // the tabs to their stops (formatting.js), before anything is measured
+    layoutTabs(root);
     const z = this.zoom;
     const base = root.getBoundingClientRect();
     const step = g.H + PAGE_GAP;
@@ -367,21 +372,46 @@ export class PageView extends EventTarget {
         d = Math.max(0, (previousPage + 1) * step - top);
       } else if (top > pageEnd(page) - 0.5) {
         d = (page + 1) * step - top;  // the unit would start in the bottom margin or the gap
+      } else if (bottom <= pageEnd(page) + 0.5 && top > page * step + 0.5 && keepNext(u) && i + 1 < measured.length) {
+        // "keep with next": the unit goes to the next page when the first line of the next one
+        // (all of it, if it is kept together) does not fit on this page
+        const n = measured[i + 1];
+        let end = n.bottom;
+        if (splittable(n.el) && !keepTogether(n.el)) {
+          if (!n.lines) n.lines = lineBoxes(n.el, base, z);
+          if (n.lines.length) end = n.lines[0].bottom;
+        }
+        const nextBreaks = n.el.style.breakBefore === 'page' || isSection(n.el) || (u.nodeName === 'HR' && u.classList.contains('ws-page-break'));
+        if (!nextBreaks && end + S > pageEnd(page) + 0.5) d = (page + 1) * step - top;
       } else if (bottom > pageEnd(page) + 0.5) {
-        if (!splittable(u)) {
+        if (!splittable(u) || keepTogether(u)) {
           if (top > page * step + 0.5) d = (page + 1) * step - top;
         } else {
           // Split between lines; the lines that do not fit go to the next page.
           if (!m.lines) m.lines = lineBoxes(u, base, z);
           const lines = m.lines;
           let current = page;
+          // widow and orphan control (as Word, on unless the paragraph turns it off): no single
+          // line of a paragraph alone at the bottom or the top of a page
+          const widows = widowControl(u) && lines.length > 1;
           for (let k = 0; k < lines.length; k++) {
             const lt = lines[k].top + S + d + extra;
             const lb = lines[k].bottom + S + d + extra;
             const limit = pageEnd(current);
             const atPageTop = lt <= current * step + 0.5;
             if (lt > limit - 0.5 || (lb > limit + 0.5 && !atPageTop)) {
-              const h = (current + 1) * step - lt;
+              // the break would leave one line alone: one line earlier (or the whole paragraph)
+              if (widows && k > 0 && current === page && (k === 1 || k === lines.length - 1)) {
+                const back = k === 1 || k < 3 ? 0 : k - 1;
+                if (back === 0) {
+                  d += (current + 1) * step - (lines[0].top + S + d + extra);
+                  current++;
+                  k = -1;
+                  continue;
+                }
+                k = back;
+              }
+              const h = (current + 1) * step - (lines[k].top + S + d + extra);
               if (k === 0) {
                 d += h;
               } else {
@@ -641,6 +671,21 @@ export class PageView extends EventTarget {
       Object.assign(sheet.style, { top: i * (g.H + PAGE_GAP) + 'px', width: g.W + 'px', height: g.H + 'px' });
       const header = sheet.firstChild;
       const footer = sheet.lastChild;
+      // page colour, page border and watermark (Design tab)
+      sheet.style.background = this.page.color || '';
+      const deco = pageDecoration(this.page, g);
+      let decoNode = header.nextSibling !== footer ? header.nextSibling : null;
+      if (deco && !decoNode) {
+        decoNode = el('div', { class: 'sheet-deco' });
+        header.after(decoNode);
+      }
+      if (decoNode) {
+        if (!deco) decoNode.remove();
+        else if (decoNode.dataset.html !== deco) {
+          decoNode.innerHTML = deco;
+          decoNode.dataset.html = deco;
+        }
+      }
       Object.assign(header.style, { left: g.ml + 'px', right: g.mr + 'px', bottom: g.H - g.mt + 8 + 'px' });
       Object.assign(footer.style, { left: g.ml + 'px', right: g.mr + 'px', top: g.H - g.mb + 8 + 'px' });
       for (const [part, node] of [['header', header], ['footer', footer]]) {
@@ -660,6 +705,52 @@ export class PageView extends EventTarget {
     return html.replace(/\{PAGE\}/g, formatNumber(n, this.hf.numberFormat))
       .replace(/\{PAGES\}/g, formatNumber(total, this.hf.numberFormat));
   }
+}
+
+// The page border and the watermark of a page as HTML (page view, printing and PDF).
+export function pageDecoration(page, g) {
+  let html = '';
+  const b = page.border;
+  if (b && b.style && b.style !== 'none') {
+    const off = (b.offset ?? 24) * 96 / 72;
+    const w = Math.max(0.5, b.width || 1) * 96 / 72;
+    const style = b.style === 'double' ? 'double' : b.style;
+    html += `<div class="ws-page-border" style="position:absolute;left:${off}px;top:${off}px;width:${g.W - 2 * off}px;height:${g.H - 2 * off}px;` +
+      `box-sizing:border-box;border:${b.style === 'double' ? Math.max(3, w * 3) : w}px ${style} ${safeColor(b.color)};pointer-events:none"></div>`;
+  }
+  const m = page.watermark;
+  if (m && m.text) {
+    const diagonal = m.layout !== 'horizontal';
+    const length = diagonal ? Math.hypot(g.W, g.H) * 0.75 : g.W * 0.8;
+    const size = Math.max(12, Math.min(220, length / Math.max(1, [...m.text].length) * 1.6));
+    const font = m.font ? `font-family:${JSON.stringify(m.font).replace(/"/g, '&quot;')},sans-serif;` : 'font-family:Calibri,Carlito,Arial,sans-serif;';
+    const angle = diagonal ? -Math.atan2(g.H, g.W) * 180 / Math.PI : 0;
+    html += `<div class="ws-watermark" style="position:absolute;left:0;top:0;width:${g.W}px;height:${g.H}px;display:flex;align-items:center;` +
+      `justify-content:center;overflow:hidden;pointer-events:none"><span style="${font}font-size:${Math.round(size)}px;color:${safeColor(m.color || '#c0c0c0')};` +
+      `opacity:${m.semitransparent === false ? 1 : 0.5};transform:rotate(${angle.toFixed(1)}deg);white-space:nowrap;font-weight:bold">` +
+      `${escapeText(m.text)}</span></div>`;
+  }
+  return html;
+}
+
+function safeColor(c) {
+  return /^#[0-9a-fA-F]{6}$/.test(c || '') ? c : '#000000';
+}
+
+function escapeText(text) {
+  return String(text).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
+function keepTogether(u) {
+  return u.style.breakInside === 'avoid' || u.style.pageBreakInside === 'avoid';
+}
+
+function keepNext(u) {
+  return u.style.breakAfter === 'avoid' || u.style.pageBreakAfter === 'avoid' || /^H[1-6]$/.test(u.nodeName);
+}
+
+function widowControl(u) {
+  return u.style.widows !== '1' && u.style.orphans !== '1';
 }
 
 function splittable(u) {

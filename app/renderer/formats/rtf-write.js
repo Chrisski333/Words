@@ -7,6 +7,7 @@
 // hyperlinks and PAGE/NUMPAGES fields, footnotes and endnotes, headers and footers and the page
 // setup. Text outside ASCII is written as \uN with a "?" for old readers.
 
+import { dropCapOf, paragraphOptions, splitFirstLetter } from '../formatting.js';
 import { sectionGroups } from '../columns.js';
 import { imageToPngBase64, tableGrid, cssColorToHex, cleanProperties } from './txtp.js';
 import { LANG_IDS } from './rtf-read.js';
@@ -205,6 +206,21 @@ class RtfWriter {
     if (right) p += `\\ri${Math.round(right * 20)}`;
     const bg = cssColorToHex(s.backgroundColor);
     if (bg) p += `\\cbpat${this.color(bg)}`;
+    const o = paragraphOptions(block);
+    if (o.keepNext) p += '\\keepn';
+    if (o.keepLines) p += '\\keep';
+    p += o.widowControl ? '\\widctlpar' : '\\nowidctlpar';
+    if (o.noHyphen) p += '\\hyphpar0';
+    if (o.rtl) p += '\\rtlpar';
+    for (const [side, b] of Object.entries(o.borders)) {
+      const kind = { solid: '\\brdrs', double: '\\brdrdb', dotted: '\\brdrdot', dashed: '\\brdrdash' }[b.style] || '\\brdrs';
+      p += `\\brdr${side[0]}${kind}\\brdrw${Math.round(b.width * 20)}\\brsp${Math.round(b.space * 20)}\\brdrcf${this.color(b.color)}`;
+    }
+    for (const x of o.tabs) {
+      p += { center: '\\tqc', right: '\\tqr', decimal: '\\tqdec' }[x.align] || '';
+      p += { dot: '\\tldot', hyphen: '\\tlhyph', underscore: '\\tlul' }[x.leader] || '';
+      p += `\\tx${Math.round(x.pos * 20)}`;
+    }
     return p;
   }
 
@@ -249,6 +265,18 @@ class RtfWriter {
   }
 
   async paragraph(block, context, extra = {}) {
+    // a drop cap: the letter in a framed paragraph of its own (as Word)
+    const drop = dropCapOf(block);
+    const split = drop && !extra.inTable && !context.inTable && splitFirstLetter(block);
+    if (split) {
+      const size = points(block.style.fontSize) || this.doc.styles.get('normal')?.size || 11;
+      const letterProps = `\\pard\\plain\\s0\\keepn\\dropcapli${drop.lines}\\dropcapt${drop.mode === 'margin' ? 2 : 1}\\absw0\\wraparound\\nowrap` +
+        `\\dxfrtext${Math.round(drop.gap * 20)}\\sl-${Math.round(size * 1.2 * drop.lines * 20)}\\slmult0\\sa0`;
+      const letterRuns = await this.inline(split.letter, { size: Math.round(size * 1.2 * drop.lines * 2) / 2 }, context, 0);
+      const rest = await this.paragraph(split.rest, context, extra);
+      return `${letterProps} ${letterRuns}\\par
+${rest}`;
+    }
     const props = this.paragraphProps(block, { ...extra, inTable: extra.inTable || context.inTable });
     // the language of the paragraph, if it is not the document's
     const lang = block.closest?.('[lang]')?.getAttribute('lang');
@@ -326,6 +354,14 @@ class RtfWriter {
     return out;
   }
 
+  // Page borders of the section, measured from the page edge (\\pgbrdropt32).
+  pageBorder(b) {
+    if (!b || !b.style || b.style === 'none') return '';
+    const kind = { solid: '\\brdrs', double: '\\brdrdb', dotted: '\\brdrdot', dashed: '\\brdrdash' }[b.style] || '\\brdrs';
+    const side = (s) => `\\pgbrdr${s}${kind}\\brdrw${Math.round((b.width || 1) * 20)}\\brsp${Math.round((b.offset ?? 24) * 20)}\\brdrcf${this.color(b.color || '#000000')}`;
+    return `\\pgbrdropt32${side('t')}${side('l')}${side('b')}${side('r')}`;
+  }
+
   run(text, f, context) {
     let p = '';
     if (f.font) p += `\\f${this.font(f.font)}`;
@@ -345,6 +381,14 @@ class RtfWriter {
     if (f.caps) p += '\\caps';
     if (f.smallCaps) p += '\\scaps';
     if (f.spacing) p += `\\expndtw${Math.round(f.spacing * 20)}`;
+    if (f.outline) p += '\\outl';
+    if (f.emboss) p += '\\embo';
+    else if (f.engrave) p += '\\impr';
+    else if (f.shadow) p += '\\shad';
+    if (f.hidden) p += '\\v';
+    if (f.charBorder) p += '\\chbrdr\\brdrs\\brdrw10';
+    if (f.emphasis) p += { dot: '\\accdot', disc: '\\accdot', circle: '\\acccircle', accent: '\\acccomma' }[f.emphasis];
+    if (f.raise && !f.vertAlign) p += f.raise > 0 ? `\\up${Math.round(f.raise * 2)}` : `\\dn${Math.round(-f.raise * 2)}`;
     if (f.rev === 'ins') p += `\\revised\\revauth${f.revAuthor}${f.revDate ? `\\revdttm${f.revDate}` : ''}`;
     else if (f.rev === 'del') p += `\\deleted\\revauthdel${f.revAuthor}${f.revDate ? `\\revdttmdel${f.revDate}` : ''}`;
     if (f.noProof) p += '\\noproof';
@@ -680,8 +724,10 @@ class RtfWriter {
     const page = `\\paperw${Math.round(w * MM_TWIPS)}\\paperh${Math.round(h * MM_TWIPS)}\\margl${Math.round(m.left * MM_TWIPS)}` +
       `\\margr${Math.round(m.right * MM_TWIPS)}\\margt${Math.round(m.top * MM_TWIPS)}\\margb${Math.round(m.bottom * MM_TWIPS)}` +
       `${doc.page.orientation === 'landscape' ? '\\landscape' : ''}${hf.differentOddEven ? '\\facingp' : ''}` +
-      `\\fet2\\ftnbj\\aenddoc\\ftnn${NOTE_FORMATS[formats.foot] || 'ar'}\\aftnn${NOTE_FORMATS[formats.end] || 'ruc'}`;
+      `\\fet2\\ftnbj\\aenddoc\\ftnn${NOTE_FORMATS[formats.foot] || 'ar'}\\aftnn${NOTE_FORMATS[formats.end] || 'ruc'}` +
+      `${doc.page.hyphenate ? '\\hyphauto1' : ''}`;
     const section = `\\sectd\\pgwsxn${Math.round(w * MM_TWIPS)}\\pghsxn${Math.round(h * MM_TWIPS)}${doc.page.orientation === 'landscape' ? '\\lndscpsxn' : ''}` +
+      this.pageBorder(doc.page.border) +
       `${hf.differentFirstPage ? '\\titlepg' : ''}${PAGE_FORMATS[hf.numberFormat] || '\\pgndec'}${hf.firstNumber !== 1 ? `\\pgnrestart\\pgnstarts${hf.firstNumber}` : ''}`;
     // the tables last: fonts and colours are collected while writing
     const fonts = `{\\fonttbl${this.fonts.map((f, i) => `{\\f${i}\\fnil\\fcharset0 ${rtfText(f)};}`).join('')}}`;
@@ -691,10 +737,14 @@ class RtfWriter {
     const props = cleanProperties(doc.properties);
     const info = `{\\info${['title', 'subject', 'author', 'keywords'].map((k) => (props[k] ? `{\\${k} ${rtfText(props[k])}}` : '')).join('')}` +
       '{\\*\\generator AUTEVICO Bureau Words;}}';
+    // the page colour (Word: a background shape, shown with \\viewbksp1)
+    const bgr = /^#[0-9a-f]{6}$/i.test(doc.page.color || '')
+      ? parseInt(doc.page.color.slice(5, 7) + doc.page.color.slice(3, 5) + doc.page.color.slice(1, 3), 16) : null;
+    const background = bgr === null ? '' : `\\viewbksp1{\\*\\background{\\shp{\\*\\shpinst{\\sp{\\sn shapeType}{\\sv 1}}{\\sp{\\sn fFilled}{\\sv 1}}{\\sp{\\sn fillColor}{\\sv ${bgr}}}}}}\n`;
     const cols = (def) => (def && def.count > 1
       ? `\\cols${def.count}\\colsx${Math.round(def.gap * MM_TWIPS)}${def.separator ? '\\linebetcol' : ''}` : '');
     body = body.replace(/\u0000SECT(\d+)\u0000/g, (_, i) => section + cols(groups[Number(i)].def));
-    const rtf = `{\\rtf1\\ansi\\ansicpg1252\\deff0${LANG_IDS[this.lang] ? `\\deflang${LANG_IDS[this.lang]}` : ''}\\uc1\n${fonts}\n${colors}\n${sheet}\n${lists}\n${this.revAuthors.length ? `{\\*\\revtbl {Unknown;}${this.revAuthors.map((a) => `{${rtfText(a)};}`).join('')}}\n` : ''}${info}\n${doc.trackChanges ? '\\revisions' : ''}${page}\n${section}${cols(groups[0].def)}\n${headers}${body}}\n`;
+    const rtf = `{\\rtf1\\ansi\\ansicpg1252\\deff0${LANG_IDS[this.lang] ? `\\deflang${LANG_IDS[this.lang]}` : ''}\\uc1\n${fonts}\n${colors}\n${sheet}\n${lists}\n${this.revAuthors.length ? `{\\*\\revtbl {Unknown;}${this.revAuthors.map((a) => `{${rtfText(a)};}`).join('')}}\n` : ''}${info}\n${background}${doc.trackChanges ? '\\revisions' : ''}${page}\n${section}${cols(groups[0].def)}\n${headers}${body}}\n`;
     return new TextEncoder().encode(rtf);
   }
 }

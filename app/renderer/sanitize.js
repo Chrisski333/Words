@@ -8,6 +8,7 @@
 
 import { definitionToString, parseDefinition, stripListRendering } from './lists.js';
 import { createMath, fromMathml, toLinear } from './math.js';
+import { fxTokens, parseTabs, tabsToString } from './formatting.js';
 
 const MATHML_NS = 'http://www.w3.org/1998/Math/MathML';
 const KEEP = new Set([
@@ -37,6 +38,7 @@ const CSS_KEEP = new Set([
   'border-top', 'border-right', 'border-bottom', 'border-left', 'border-color', 'border-width', 'border-style',
   'border-collapse', 'border-spacing', 'list-style-type', 'white-space', '-webkit-text-stroke', 'text-shadow',
   'overline', 'break-before', 'break-after', 'page-break-before', 'page-break-after', 'top', 'left',
+  'break-inside', 'page-break-inside', 'widows', 'orphans', 'hyphens', '-webkit-hyphens', 'direction',
 ]);
 const CLASS_KEEP = /^(ws-[a-z-]+|ml-[a-z0-9-]+|dash|checked)$/;
 const DATA_KEEP = new Set(['data-style', 'data-wrap', 'data-kind', 'data-id', 'data-comment', 'data-cite',
@@ -222,6 +224,16 @@ function copyAttributes(from, to, tag, depth = 0) {
     } else if (name === 'data-note' && tag === 'SUP' && depth === 0) {
       // the text of a footnote or endnote: sanitized like the document, without nested notes
       to.setAttribute('data-note', sanitizeNoteHtml(value));
+    } else if (name === 'data-fx') {
+      // character effects (formatting.js); empty: the effects of an outer span end
+      to.setAttribute('data-fx', fxTokens(value).join(' '));
+    } else if (name === 'data-tabs') {
+      const tabs = parseTabs(value);
+      if (tabs.length) to.setAttribute('data-tabs', tabsToString(tabs));
+    } else if (name === 'data-dropcap' && /^(drop|margin)$/.test(value)) {
+      to.setAttribute(name, value);
+    } else if ((name === 'data-drop-lines' || name === 'data-drop-gap') && /^\d{1,2}$/.test(value)) {
+      to.setAttribute(name, value);
     } else if (DATA_KEEP.has(name)) {
       to.setAttribute(name, value.slice(0, 2000));
     } else if (name === 'lang' && /^[a-zA-Z]{2,3}(-[a-zA-Z0-9]{2,8})*$/.test(value)) {
@@ -301,6 +313,8 @@ export function cleanForSave(root) {
   const clone = root.cloneNode(true);
   clone.removeAttribute?.('contenteditable');
   for (const spacer of clone.querySelectorAll('.ws-push')) spacer.remove();
+  // the tabs laid out to their stops (formatting.js): tab characters again
+  for (const tab of clone.querySelectorAll('span.ws-tab')) tab.replaceWith(document.createTextNode('\t'));
   for (const pushed of clone.querySelectorAll('[data-pm]')) {
     const original = pushed.getAttribute('data-pm');
     if (original) pushed.style.marginTop = original;
