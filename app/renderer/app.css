@@ -604,3 +604,17 @@ body[data-view="print"] #editor .ws-columns, body[data-view="outline"] #editor .
 .para-preview { border: 1px solid var(--border); background: #fff; color: #000; padding: 10px 14px; height: 90px; overflow: hidden; border-radius: 4px; font-size: 11px; }
 .para-preview p { margin: 0; }
 .tab-list { width: 100%; margin-top: 6px; }
+
+/* table styles gallery */
+.table-style-grid { display: grid; grid-template-columns: repeat(6, 52px); gap: 4px; padding: 6px; max-height: 340px; overflow: auto; }
+.table-style-item { padding: 3px; border: 1px solid transparent; border-radius: 3px; background: #ffffff; cursor: pointer; }
+.table-style-item:hover, .table-style-item:focus { border-color: var(--accent, #2b579a); }
+.table-style-item.checked { border-color: var(--accent, #2b579a); box-shadow: 0 0 0 1px var(--accent, #2b579a) inset; }
+.table-style-preview { border-collapse: collapse; width: 44px; table-layout: fixed; }
+.table-style-preview td { height: 6px; padding: 0; font-size: 0; }
+.inline-fields { display: inline-flex; gap: 6px; align-items: center; }
+.inline-fields input { width: 6em; }
+.picture-style-grid { display: grid; grid-template-columns: repeat(4, 64px); gap: 6px; padding: 6px; }
+.picture-style-item { width: 64px; height: 56px; padding: 6px; border: 1px solid transparent; border-radius: 3px; background: #f3f3f3; cursor: pointer; display: flex; align-items: center; justify-content: center; }
+.picture-style-item:hover, .picture-style-item:focus { border-color: var(--accent, #2b579a); }
+.picture-style-sample { max-width: 46px; max-height: 38px; }

@@ -498,7 +498,7 @@ export async function noteOptionsDialog(formats, kind = 'foot') {
     ['upper', 'A, B, C, ...'], ['symbols', '*, †, ‡, ...']];
   const which = select([['foot', t('Footnotes')], ['end', t('Endnotes')]], kind);
   const footPos = select([['page', t('Bottom of page')], ['text', t('Below text')]], f.footPos);
-  const endPos = select([['document', t('End of document')]], 'document');
+  const endPos = select([['document', t('End of document')], ['section', t('End of section')]], f.endPos || 'document');
   const format = select(choices, f[kind]);
   const custom = el('input', { type: 'text', maxlength: '10', size: '6' });
   const start = numberInput(f[`${kind}Start`], 1, 9999);
@@ -542,6 +542,7 @@ export async function noteOptionsDialog(formats, kind = 'foot') {
   if (!answer) return null;
   store();
   f.footPos = footPos.value;
+  f.endPos = endPos.value;
   f.ruleLength = readNumber(ruleLength, 0, 100, 33);
   f.ruleWidth = readNumber(ruleWidth, 0, 6, 0.75);
   f.ruleColor = ruleColor.value || '#000000';
@@ -770,4 +771,174 @@ export async function watermarkDialog(mark, fonts) {
   if (!await dialog(t('Watermark'), content, okCancel())) return undefined;
   if (!text.value.trim()) return null;
   return { text: text.value.trim().slice(0, 200), font: font.value, color: color.value || '#c0c0c0', layout: layout.value, semitransparent: semi.input.checked };
+}
+
+// ---------------------------------------------------------------------------
+// Tables and captions
+// ---------------------------------------------------------------------------
+
+// Table properties (Word's "Table Properties", Writer's "Table Properties"):
+// p = {align, indent (px), width ('' | 'NN%' | 'NNpx'), padding (px), allowBreak, title}.
+export async function tablePropertiesDialog(p) {
+  const align = select([['left', t('Left')], ['center', t('Center')], ['right', t('Right')]], p.align);
+  const indent = numberInput(Math.round(p.indent / (96 / 2.54) * 100) / 100, 0, 30, 0.1);
+  const widthMode = select([['auto', t('Automatic')], ['percent', t('Percent')], ['cm', 'cm']],
+    !p.width ? 'auto' : p.width.endsWith('%') ? 'percent' : 'cm');
+  const widthValue = numberInput(!p.width ? 100 : p.width.endsWith('%') ? parseFloat(p.width)
+    : Math.round(parseFloat(p.width) / (96 / 2.54) * 100) / 100, 0.1, 500, 0.1);
+  const padding = numberInput(Math.round(p.padding / (96 / 2.54) * 100) / 100, 0, 5, 0.01);
+  const allowBreak = checkbox(t('Allow row to break across pages'), p.allowBreak);
+  const title = el('input', { type: 'text', value: p.title || '' });
+  const sync = () => { indent.disabled = align.value !== 'left'; widthValue.disabled = widthMode.value === 'auto'; };
+  align.addEventListener('change', sync);
+  widthMode.addEventListener('change', sync);
+  sync();
+  const content = el('div', { class: 'form-grid' },
+    field(t('Alignment:'), align), field(t('Indent from left:') + ' (cm)', indent),
+    field(t('Preferred width:'), el('span', { class: 'inline-fields' }, widthMode, widthValue)),
+    field(t('Cell margins:') + ' (cm)', padding), allowBreak.node,
+    field(t('Alternative text (title):'), title));
+  if (!await dialog(t('Table Properties'), content, okCancel())) return null;
+  const cm = (input, max, fallback) => readNumber(input, 0, max, fallback) * 96 / 2.54;
+  let width = '';
+  if (widthMode.value === 'percent') width = `${readNumber(widthValue, 1, 100, 100)}%`;
+  else if (widthMode.value === 'cm') width = `${Math.round(cm(widthValue, 500, 10))}px`;
+  return {
+    align: align.value, indent: align.value === 'left' ? Math.round(cm(indent, 30, 0)) : 0, width,
+    padding: Math.round(cm(padding, 5, 0) * 10) / 10, allowBreak: allowBreak.input.checked, title: title.value.trim(),
+  };
+}
+
+// The separator of "Convert text to table" and "Convert table to text": tab, comma, semicolon,
+// paragraph or another character. Resolves with the separator text.
+export async function separatorDialog(title, withParagraph = true) {
+  const choices = [['tab', t('Tabs')], ['comma', t('Commas')], ['semicolon', t('Semicolons')]];
+  if (withParagraph) choices.push(['paragraph', t('Paragraph marks')]);
+  choices.push(['other', t('Other:')]);
+  const kind = select(choices, 'tab');
+  const other = el('input', { type: 'text', value: '-', maxlength: 3, size: 3 });
+  const sync = () => { other.disabled = kind.value !== 'other'; };
+  kind.addEventListener('change', sync);
+  sync();
+  const content = el('div', { class: 'form-grid' }, field(t('Separate text at:'), kind), field(t('Other:'), other));
+  if (!await dialog(title, content, okCancel())) return null;
+  return kind.value === 'other' ? (other.value || '-') : { tab: '\t', comma: ',', semicolon: ';', paragraph: '\n' }[kind.value];
+}
+
+// Word's "Formula": the formula (=SUM(ABOVE)) and the number format.
+export async function formulaDialog(current, functions, formats) {
+  const formula = el('input', { type: 'text', value: current?.formula || '=SUM(ABOVE)', size: 30 });
+  const format = el('input', { type: 'text', value: current?.numberFormat || '', list: 'formula-formats', size: 12 });
+  const list = el('datalist', { id: 'formula-formats' }, formats.filter(Boolean).map((f) => el('option', { value: f })));
+  const paste = select([['', t('Paste function')], ...functions.map((f) => [f, f])], '');
+  paste.addEventListener('change', () => {
+    if (!paste.value) return;
+    const pos = formula.selectionStart ?? formula.value.length;
+    const text = `${paste.value}()`;
+    formula.value = formula.value.slice(0, pos) + text + formula.value.slice(formula.selectionEnd ?? pos);
+    formula.focus();
+    formula.setSelectionRange(pos + text.length - 1, pos + text.length - 1);
+    paste.value = '';
+  });
+  const content = el('div', { class: 'form-grid' }, field(t('Formula:'), formula), field(t('Number format:'), format), list,
+    field(t('Function:'), paste),
+    el('p', { class: 'hint' }, t('References: ABOVE, BELOW, LEFT, RIGHT, cells such as A1 or ranges such as A1:B3')));
+  if (!await dialog(t('Formula'), content, okCancel())) return null;
+  let f = formula.value.trim();
+  if (!f) return null;
+  if (!f.startsWith('=')) f = `=${f}`;
+  return { formula: f.slice(0, 500), numberFormat: format.value.trim().slice(0, 20) };
+}
+
+// Insert caption: label (figure, table, equation), text, position, numbering format, exclude label.
+export async function captionDialog(kind, labels) {
+  const label = select(Object.entries(labels), kind);
+  const text = el('input', { type: 'text', value: '', size: 36 });
+  const position = select([['below', t('Below selected item')], ['above', t('Above selected item')]], kind === 'table' ? 'above' : 'below');
+  const format = select([['arabic', '1, 2, 3'], ['upper', 'A, B, C'], ['lower', 'a, b, c'], ['roman', 'I, II, III'], ['lowerRoman', 'i, ii, iii']], 'arabic');
+  const separator = select([[': ', ':'], ['. ', '.'], [' – ', '–'], [' ', t('Space')]], ': ');
+  const exclude = checkbox(t('Exclude label from caption'), false);
+  const content = el('div', { class: 'form-grid' }, field(t('Label:'), label), field(t('Caption:'), text),
+    field(t('Position:'), position), field(t('Numbering:'), format), field(t('Separator:'), separator), exclude.node);
+  if (!await dialog(t('Caption'), content, okCancel())) return null;
+  return {
+    kind: label.value, label: labels[label.value], text: text.value.trim(), position: position.value,
+    format: format.value, separator: separator.value, excludeLabel: exclude.input.checked,
+  };
+}
+
+// Insert table of figures: the kind of captions to list.
+export async function tableOfFiguresDialog(labels) {
+  const kind = select(Object.entries(labels), 'figure');
+  const pages = checkbox(t('Show page numbers'), true);
+  const content = el('div', { class: 'form-grid' }, field(t('Caption label:'), kind), pages.node);
+  if (!await dialog(t('Table of Figures'), content, okCancel())) return null;
+  return { kind: kind.value, pages: pages.input.checked };
+}
+
+// ---------------------------------------------------------------------------
+// Pictures
+// ---------------------------------------------------------------------------
+
+const PX_CM = 96 / 2.54;
+
+// Size of a picture (Word's "Layout > Size"): height, width, scale, lock aspect ratio and the
+// original size. Resolves with {width, height} in px.
+export async function pictureSizeDialog({ width, height, naturalWidth, naturalHeight }) {
+  const ratio = height / (width || 1);
+  const w = numberInput((width / PX_CM).toFixed(2), 0.1, 100, 0.01);
+  const h = numberInput((height / PX_CM).toFixed(2), 0.1, 100, 0.01);
+  const scale = numberInput(Math.round(width / (naturalWidth || width) * 100), 1, 1000, 1);
+  const lock = checkbox(t('Lock aspect ratio'), true);
+  const original = el('span', { class: 'hint' }, `${t('Original size:')} ${(naturalWidth / PX_CM).toFixed(2)} × ${(naturalHeight / PX_CM).toFixed(2)} cm`);
+  const reset = el('button', { type: 'button', class: 'btn' }, t('Reset'));
+  const fromWidth = () => {
+    if (lock.input.checked) h.value = (Number(w.value) * ratio).toFixed(2);
+    scale.value = String(Math.round(Number(w.value) * PX_CM / (naturalWidth || 1) * 100));
+  };
+  w.addEventListener('input', fromWidth);
+  h.addEventListener('input', () => {
+    if (lock.input.checked) w.value = (Number(h.value) / ratio).toFixed(2);
+    scale.value = String(Math.round(Number(w.value) * PX_CM / (naturalWidth || 1) * 100));
+  });
+  scale.addEventListener('input', () => {
+    const f = Number(scale.value) / 100;
+    if (!(f > 0)) return;
+    w.value = (naturalWidth * f / PX_CM).toFixed(2);
+    h.value = ((lock.input.checked ? naturalWidth * f * ratio : naturalHeight * f) / PX_CM).toFixed(2);
+  });
+  reset.addEventListener('click', () => {
+    w.value = (naturalWidth / PX_CM).toFixed(2);
+    h.value = (naturalHeight / PX_CM).toFixed(2);
+    scale.value = '100';
+  });
+  const content = el('div', { class: 'form-grid' }, field(t('Width:') + ' (cm)', w), field(t('Height:') + ' (cm)', h),
+    field(t('Scale:') + ' (%)', scale), lock.node, el('div', null, original, ' ', reset));
+  if (!await dialog(t('Picture size'), content, okCancel())) return null;
+  return {
+    width: Math.max(1, Math.round(readNumber(w, 0.1, 100, width / PX_CM) * PX_CM)),
+    height: Math.max(1, Math.round(readNumber(h, 0.1, 100, height / PX_CM) * PX_CM)),
+  };
+}
+
+// Alternative text of a picture (for screen readers, HTML, EPUB, PDF tags, DOCX and ODT).
+export async function altTextDialog(current) {
+  const text = el('textarea', { rows: 4, cols: 44, maxlength: 2000 });
+  text.value = current || '';
+  const decorative = checkbox(t('Mark as decorative'), current === '');
+  decorative.input.addEventListener('change', () => { text.disabled = decorative.input.checked; });
+  const content = el('div', { class: 'form-grid' },
+    el('p', { class: 'hint' }, t('How would you describe this picture to someone who cannot see it?')), text, decorative.node);
+  if (!await dialog(t('Alt text'), content, okCancel())) return null;
+  return decorative.input.checked ? '' : text.value.trim();
+}
+
+// Compress pictures: resolution and whether all pictures of the document are compressed.
+export async function compressDialog() {
+  const ppi = select([['220', t('Print (220 ppi)')], ['150', t('Web (150 ppi)')], ['96', t('E-mail (96 ppi)')]], '150');
+  const all = checkbox(t('Apply to all pictures in the document'), false);
+  const content = el('div', { class: 'form-grid' }, field(t('Resolution:'), ppi), all.node,
+    el('p', { class: 'hint' }, t('Pictures without transparency are stored as JPEG.')));
+  if (!await dialog(t('Compress pictures'), content, okCancel())) return null;
+  return { ppi: Number(ppi.value), all: all.input.checked };
 }

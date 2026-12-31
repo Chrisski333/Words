@@ -47,8 +47,10 @@ import * as images from './images.js';
 import { findAll, findNext, replaceRange, selectRange } from './find.js';
 import {
   cropDialog, fontDialog, sortDialog, paragraphDialog, dropCapDialog, pageBorderDialog, watermarkDialog, headerFooterOptionsDialog, insertTableDialog, noteOptionsDialog, pageSetupDialog, settingsDialog,
-  equationDialog, shapeDialog, styleDialog, styleLabel, textBoxDialog,
+  equationDialog, shapeDialog, styleDialog, styleLabel, textBoxDialog, tablePropertiesDialog, separatorDialog, formulaDialog,
+  captionDialog, tableOfFiguresDialog, pictureSizeDialog, altTextDialog, compressDialog,
 } from './dialogs.js';
+import { captionsOf, createCaption, numberCaptions } from './captions.js';
 import { ComboBox } from './combobox.js';
 import { sortTarget } from './sort.js';
 import { TEXT_LANGUAGES, languageAt, languageName as textLanguageName } from './textlang.js';
@@ -380,7 +382,12 @@ function buildCommands() {
       message(t('Table'), t('Place the cursor in a table first.'));
       return;
     }
-    editor.edit(() => fn(cell));
+    const table = cell.closest('table');
+    editor.edit(() => {
+      fn(cell);
+      // a table style is applied again after rows or columns changed
+      if (table.isConnected && table.hasAttribute('data-table-style')) tables.applyTableStyle(table);
+    });
   };
   const imageCmd = (fn) => async () => {
     const img = editor.currentImage();
@@ -552,6 +559,25 @@ function buildCommands() {
       checked: () => !!editor.currentCell()?.closest('table')?.tHead,
     }),
     exportTable: cmd(t('Export table...'), 'exporttable', () => exportTable()),
+    tableProperties: cmd(t('Table properties...'), 'tableproperties', () => tablePropertiesCommand(), {
+      tip: t('Alignment, indent, width, cell margins and page breaks of the table'),
+    }),
+    distributeRows: cmd(t('Distribute rows'), 'distributerows', tableCmd((c) => tables.distributeRows(c.closest('table')))),
+    distributeColumns: cmd(t('Distribute columns'), 'distributecols', tableCmd((c) => tables.distributeColumns(c.closest('table')))),
+    splitTable: cmd(t('Split table'), 'splittable', () => splitTableCommand(), { tip: t('Splits the table above the row of the cursor') }),
+    deleteTable: cmd(t('Delete table'), 'deletetable', () => deleteTableCommand()),
+    textToTable: cmd(t('Convert text to table...'), 'texttotable', () => convertTextToTable(), { enabled: () => doc.kind === 'rich' }),
+    tableToText: cmd(t('Convert to text...'), 'tabletotext', () => convertTableToText()),
+    formula: cmd(t('Formula...'), 'formula', () => insertFormula(), {
+      tip: t('Calculates sums and other values from the cells of the table'),
+    }),
+    updateFields: cmd(t('Update fields'), 'updatefields', () => updateAllFields(), {
+      tip: t('Updates formulas, caption numbers and tables of figures'), shortcut: 'F9',
+    }),
+    caption: cmd(t('Insert caption...'), 'caption', () => insertCaption(), {
+      tip: t('Adds a numbered caption to a table, picture or equation'), enabled: () => doc.kind === 'rich',
+    }),
+    tableOfFigures: cmd(t('Insert table of figures...'), 'tableoffigures', () => insertTableOfFigures(), { enabled: () => doc.kind === 'rich' }),
 
     rotateLeft: cmd(t('Rotate left'), 'rotateleft', imageCmd((img) => images.rotate(img, false))),
     rotateRight: cmd(t('Rotate right'), 'rotateright', imageCmd((img) => images.rotate(img, true))),
@@ -561,14 +587,21 @@ function buildCommands() {
       const result = await cropDialog();
       if (result) await images.crop(img, result);
     })),
-    imageSize: cmd(t('Size...'), 'pagesize', imageCmd(async (img) => {
-      const cm = await prompt(t('Picture size'), t('Width in centimetres:'), (img.width / (96 / 2.54)).toFixed(2),
-        { type: 'number', min: 0.1, max: 100, step: 0.1 });
-      if (cm) {
-        img.setAttribute('width', String(Math.round(cm * 96 / 2.54)));
-        img.removeAttribute('height');
-      }
-    })),
+    imageSize: cmd(t('Size...'), 'pagesize', () => pictureSize(), { tip: t('Height, width and scale of the picture') }),
+    altText: cmd(t('Alt text...'), 'alttext', () => pictureAltText(), {
+      tip: t('Describes the picture for people who cannot see it (screen readers, HTML, EPUB, PDF)'),
+    }),
+    compressPictures: cmd(t('Compress pictures...'), 'compress', () => compressPictures(), {
+      tip: t('Reduces the resolution of pictures to make the document smaller'),
+    }),
+    resetPicture: cmd(t('Reset picture'), 'resetpicture', imageCmd((img) => { images.resetPicture(img); }), {
+      tip: t('Discards the changes to the picture made in this session'),
+      enabled: () => { const img = editor.currentImage(); return !!img && images.hasOriginal(img); },
+    }),
+    changePicture: cmd(t('Change picture...'), 'changepicture', () => changePictureFile(), {
+      tip: t('Replaces the picture and keeps its size and format'),
+    }),
+    savePicture: cmd(t('Save as picture...'), 'savepicture', () => savePictureAs()),
 
     readAloud: cmd(t('Read aloud'), 'readaloud', () => readAloud(), {
       tip: t('Reads the selected text, or the text from the cursor on, aloud'), shortcut: 'Mod+Alt+Space',
@@ -705,7 +738,7 @@ function buildRibbon() {
 
   ribbon.addTab('insert', t('Insert'), [
     { label: t('Pages'), items: ['pageBreak'] },
-    { label: t('Tables'), items: ['table'] },
+    { label: t('Tables'), items: ['table', { small: ['textToTable'] }] },
     { label: t('Illustrations'), items: ['image', 'shape', 'media'] },
     { label: t('Text'), items: ['textBox', 'dropCap'] },
     { label: t('Symbols'), items: ['equation'] },
@@ -722,13 +755,14 @@ function buildRibbon() {
   ]);
 
   ribbon.addTab('references', t('References'), [
-    { label: t('Table of contents'), items: ['toc'] },
+    { label: t('Table of contents'), items: ['toc', { small: ['updateFields'] }] },
     { label: t('Footnotes'), items: ['footnote', 'endnote', { small: [
       ribbon.item({ menu: () => nextNoteMenu(), icon: 'nextnote', label: t('Next footnote'), large: false }),
       'showNotes'] }, { small: [
       ribbon.item({ menu: () => convertNotesMenu(), icon: 'convertnotes', label: t('Convert notes'), large: false }),
       'noteOptions'] }] },
     { label: t('Citations and bibliography'), items: ['citation', 'sources', 'bibliography', { small: ['updateBibliography'] }] },
+    { label: t('Captions'), items: ['caption', { small: ['tableOfFigures'] }] },
   ]);
 
   spaceBeforeBox = el('input', { type: 'number', class: 'rb-spacing', min: 0, max: 500, step: 1, title: t('Space before'),
@@ -797,26 +831,47 @@ function buildRibbon() {
   ]);
 
   ribbon.addTab('table', t('Table'), [
+    { label: t('Table'), items: ['tableProperties', { small: ['splitTable', 'deleteTable'] }] },
+    { label: t('Table styles'), items: [
+      ribbon.item({ menu: (node) => tableStylesMenu(node), direct: true, icon: 'tablestyles', label: t('Table styles') })] },
     { label: t('Rows and columns'), items: ['rowAbove', { small: ['rowBelow', 'columnLeft', 'columnRight'] }, { small: ['deleteRow', 'deleteColumn'] }] },
     { label: t('Merge'), items: [{ small: ['merge', 'split'] }] },
-    { label: t('Cell size'), items: [{ small: ['columnWidth', 'rowHeight'] }] },
-    { label: t('Borders and shading'), items: [{ small: ['cellColor', 'borderColor', 'borderWidth'] }] },
+    { label: t('Cell size'), items: [{ small: ['columnWidth', 'rowHeight',
+      ribbon.item({ menu: () => autoFitMenu(), icon: 'autofit', label: t('AutoFit'), large: false })] }] },
+    { label: t('Borders and shading'), items: [{ small: ['cellColor',
+      ribbon.item({ menu: () => cellBordersMenu(), icon: 'borders', label: t('Borders'), large: false }), 'borderColor'] }, { small: ['borderWidth'] }] },
     { label: t('Alignment'), items: [{ small: ['alignTop', 'alignMiddle', 'alignBottom'] }, 'repeatHeader'] },
-    { label: t('Data'), items: ['sort', 'exportTable'] },
+    { label: t('Data'), items: ['sort', { small: ['formula', 'tableToText', 'exportTable'] }] },
   ], { contextual: true });
 
   ribbon.addTab('picture', t('Picture'), [
+    { label: t('Adjust'), items: [
+      ribbon.item({ menu: () => correctionsMenu(), icon: 'corrections', label: t('Corrections') }),
+      ribbon.item({ menu: () => pictureColorMenu(), icon: 'picturecolor', label: t('Color') }),
+      { small: [ribbon.item({ menu: () => transparencyMenu(), icon: 'transparency', label: t('Transparency'), large: false }),
+        'changePicture', 'resetPicture'] }, { small: ['savePicture'] }] },
+    { label: t('Picture styles'), items: [
+      ribbon.item({ menu: (node) => pictureStylesMenu(node), direct: true, icon: 'picturestyles', label: t('Picture styles') })] },
     { label: t('Arrange'), items: [
       { menu: () => [
         ['inline', t('In line with text'), 'wrapinline'], ['left', t('Left, text on the right'), 'wrapleft'],
         ['right', t('Right, text on the left'), 'wrapright'],
+        ['block', t('Top and bottom'), 'wrapblock'],
         ['behind', t('Behind text'), 'wrapbehind'], ['front', t('In front of text'), 'wrapfront'],
       ].map(([mode, label, iconName]) => ({
         label, icon: iconName, checked: (editor.currentImage()?.dataset.wrap || 'inline') === mode, run: () => setImageWrap(mode),
       })), icon: 'wrap', label: t('Wrap text') },
+      { menu: () => [['left', t('Align left'), 'alignleft'], ['center', t('Center'), 'aligncenter'], ['right', t('Align right'), 'alignright']]
+        .map(([align, label, iconName]) => ({
+          label, icon: iconName, run: () => setImageAlign(align),
+          checked: editor.currentImage()?.dataset.wrap === 'block' && (editor.currentImage()?.dataset.align || 'left') === align,
+        })), icon: 'position', label: t('Position') },
       { small: ['rotateLeft', 'rotateRight'] }, { small: ['flipH', 'flipV'] }] },
     { label: t('Media'), items: ['playMedia'] },
-    { label: t('Picture size'), items: ['crop', 'imageSize'] },
+    { label: t('Picture size'), items: ['crop', { small: [
+      ribbon.item({ menu: () => cropShapeMenu(), icon: 'cropshape', label: t('Crop to shape'), large: false }),
+      'imageSize', 'compressPictures'] }] },
+    { label: t('Accessibility'), items: ['altText', { small: ['caption'] }] },
   ], { contextual: true });
 
   for (const id of ['save', 'undo', 'redo']) ribbon.addQuick(id);
@@ -1993,12 +2048,12 @@ function bordersMenu() {
     set([...on]);
   };
   return [
-    { label: t('Bottom border'), icon: 'borders', run: () => add('bottom') },
-    { label: t('Top border'), run: () => add('top') },
-    { label: t('Left border'), run: () => add('left') },
-    { label: t('Right border'), run: () => add('right') },
-    { label: t('No border'), run: () => set([]) },
-    { label: t('Outside borders'), run: () => set(['top', 'right', 'bottom', 'left']) },
+    { label: t('Bottom border'), icon: 'borderbottom', run: () => add('bottom') },
+    { label: t('Top border'), icon: 'bordertop', run: () => add('top') },
+    { label: t('Left border'), icon: 'borderleft', run: () => add('left') },
+    { label: t('Right border'), icon: 'borderright', run: () => add('right') },
+    { label: t('No border'), icon: 'bordernone', run: () => set([]) },
+    { label: t('Outside borders'), icon: 'borderoutside', run: () => set(['top', 'right', 'bottom', 'left']) },
     { separator: true },
     { label: t('Borders and Shading...'), run: () => openParagraphDialog() },
   ];
@@ -2508,7 +2563,7 @@ function insertToc() {
     return;
   }
   editor.edit(() => {
-    const old = [...editor.root.querySelectorAll('p[data-toc]')];
+    const old = [...editor.root.querySelectorAll('p[data-toc="1"]')];
     const entries = headings.map((h) => {
       const p = document.createElement('p');
       p.dataset.toc = '1';
@@ -2535,7 +2590,7 @@ function insertToc() {
   // The page numbers are right only after the layout: update them once more.
   requestAnimationFrame(() => {
     view.layoutNow();
-    const entries = [...editor.root.querySelectorAll('p[data-toc]')];
+    const entries = [...editor.root.querySelectorAll('p[data-toc="1"]')];
     entries.forEach((p, i) => {
       const page = p.querySelector('.ws-toc-page');
       if (page && headings[i] && view.printLayout) page.textContent = String(view.pageOf(headings[i]) + Number(view.hf.firstNumber || 1));
@@ -2753,12 +2808,605 @@ async function exportTable() {
   toast(t('Table exported'));
 }
 
+// The table of the cursor (with a message when there is none).
+function currentTable() {
+  const cell = editor.currentCell();
+  if (!cell) {
+    message(t('Table'), t('Place the cursor in a table first.'));
+    return null;
+  }
+  return cell.closest('table');
+}
+
+const LOOK_LABELS = () => ({
+  header: t('Header row'), total: t('Total row'), banded: t('Banded rows'),
+  first: t('First column'), last: t('Last column'), bandedColumns: t('Banded columns'),
+});
+
+function tableStyleLabel(id) {
+  if (id === 'grid') return t('Table Grid');
+  if (id === 'plain') return t('Plain Table');
+  if (id === 'simple') return t('Simple Table');
+  const [family, color] = id.split('-');
+  const families = { light: t('Light'), list: t('List'), gridcolor: t('Grid'), dark: t('Dark') };
+  const colors = { blue: t('Blue'), orange: t('Orange'), gray: t('Gray'), gold: t('Gold'), green: t('Green'), teal: t('Teal') };
+  return `${families[family] || family} – ${colors[color] || color}`;
+}
+
+// A small table drawn with a style (for the gallery).
+function tableStylePreview(id, look) {
+  const table = tables.createTable(4, 5);
+  table.className = 'table-style-preview';
+  table.style.width = '';
+  table.querySelector(':scope > colgroup')?.remove();
+  for (const cell of table.querySelectorAll('td')) cell.replaceChildren();
+  tables.applyTableStyle(table, id, look);
+  table.removeAttribute('data-table-style');
+  table.removeAttribute('data-table-look');
+  return table;
+}
+
+// Table styles with the style options (Word's "Table Style Options").
+function tableStylesMenu(anchor) {
+  const table = currentTable();
+  if (!table) return;
+  const look = tables.tableLook(table);
+  const current = table.getAttribute('data-table-style');
+  const grid = el('div', { class: 'table-style-grid' }, tables.tableStyleIds().map((id) => el('button', {
+    type: 'button', class: 'table-style-item' + (id === current ? ' checked' : ''), title: tableStyleLabel(id),
+    'aria-label': tableStyleLabel(id), 'data-table-style': id,
+    onmousedown: (e) => e.preventDefault(),
+    onclick: () => runFromMenu(() => editor.edit(() => tables.applyTableStyle(table, id, look))),
+  }, tableStylePreview(id, look))));
+  const labels = LOOK_LABELS();
+  const options = tables.LOOK_OPTIONS.map((k) => ({
+    label: labels[k], checked: look.includes(k),
+    run: () => {
+      const next = look.includes(k) ? look.filter((x) => x !== k) : [...look, k];
+      editor.edit(() => {
+        if (table.hasAttribute('data-table-style')) tables.applyTableStyle(table, undefined, next);
+        else table.setAttribute('data-table-look', next.join(' '));
+      });
+    },
+  }));
+  popupMenu(anchor, [{ element: grid }, { separator: true }, ...options, { separator: true },
+    { label: t('Clear table style'), icon: 'clearformat', enabled: !!current, run: () => editor.edit(() => tables.clearTableStyle(table)) }]);
+}
+
+async function tablePropertiesCommand() {
+  const table = currentTable();
+  if (!table) return;
+  const result = await tablePropertiesDialog(tables.tableProperties(table));
+  if (result) editor.edit(() => tables.setTableProperties(table, result));
+}
+
+function autoFitMenu() {
+  const run = (mode) => () => {
+    const table = currentTable();
+    if (table) editor.edit(() => tables.autoFit(table, mode));
+  };
+  return [
+    { label: t('AutoFit contents'), icon: 'autofitcontents', run: run('contents') },
+    { label: t('AutoFit window'), icon: 'autofitwindow', run: run('window') },
+    { label: t('Fixed column width'), icon: 'colwidth', run: run('fixed') },
+    { separator: true },
+    { label: t('Distribute rows'), icon: 'distributerows', run: () => { const tb = currentTable(); if (tb) editor.edit(() => tables.distributeRows(tb)); } },
+    { label: t('Distribute columns'), icon: 'distributecols', run: () => { const tb = currentTable(); if (tb) editor.edit(() => tables.distributeColumns(tb)); } },
+  ];
+}
+
+function cellBordersMenu() {
+  const presets = [
+    ['all', t('All borders'), 'borderall'], ['outside', t('Outside borders'), 'borderoutside'],
+    ['inside', t('Inside borders'), 'borderinside'], ['none', t('No border'), 'bordernone'],
+    ['top', t('Top border'), 'bordertop'], ['bottom', t('Bottom border'), 'borderbottom'],
+    ['left', t('Left border'), 'borderleft'], ['right', t('Right border'), 'borderright'],
+    ['insideH', t('Inside horizontal border'), 'borderinsideh'], ['insideV', t('Inside vertical border'), 'borderinsidev'],
+  ];
+  return presets.map(([preset, label, iconName]) => ({
+    label, icon: iconName,
+    run: () => {
+      const cell = editor.currentCell();
+      if (!cell) return message(t('Table'), t('Place the cursor in a table first.'));
+      const cells = selectedCells(cell);
+      // a single cell: the preset applies to the whole table (as Word does without a selection)
+      const target = cells.length > 1 ? cells : tables.cellsOfTable(cell);
+      const color = rgbToHex(getComputedStyle(cell).borderTopColor) || '#000000';
+      const width = Math.max(1, parseFloat(getComputedStyle(cell).borderTopWidth) || 1);
+      editor.edit(() => tables.setCellBorders(target, preset, `${width}px solid ${color}`));
+    },
+  }));
+}
+
+function splitTableCommand() {
+  const cell = editor.currentCell();
+  if (!cell) return message(t('Table'), t('Place the cursor in a table first.'));
+  editor.edit(() => {
+    const p = tables.splitTable(cell);
+    if (p) placeCaret(p, false);
+  });
+}
+
+function deleteTableCommand() {
+  const table = currentTable();
+  if (!table) return;
+  editor.edit(() => {
+    const p = document.createElement('p');
+    p.append(document.createElement('br'));
+    // a caption directly before or after the table goes with it
+    for (const sibling of [table.previousElementSibling, table.nextElementSibling]) {
+      if (sibling?.dataset.style === 'caption' && sibling.querySelector('span.ws-seq[data-seq="table"]')) sibling.remove();
+    }
+    table.replaceWith(p);
+    placeCaret(p, false);
+  });
+}
+
+async function convertTextToTable() {
+  const blocks = editor.selectedBlocks().filter((b) => !b.closest('td, th') && b.parentElement !== null);
+  if (!blocks.length) {
+    message(t('Convert text to table'), t('Select the paragraphs to convert first.'));
+    return;
+  }
+  const separator = await separatorDialog(t('Convert text to table'));
+  if (separator === null) return;
+  editor.edit(() => {
+    const table = tables.textToTable(blocks, separator);
+    blocks[0].before(table);
+    for (const b of blocks) b.remove();
+    if (!table.nextElementSibling) {
+      const p = document.createElement('p');
+      p.append(document.createElement('br'));
+      table.after(p);
+    }
+    const first = table.querySelector('td');
+    if (first) placeCaret(first, true);
+  });
+}
+
+async function convertTableToText() {
+  const table = currentTable();
+  if (!table) return;
+  const separator = await separatorDialog(t('Convert table to text'));
+  if (separator === null) return;
+  editor.edit(() => {
+    const paragraphs = tables.tableToText(table, separator);
+    table.before(...paragraphs);
+    table.remove();
+    if (paragraphs[0]) placeCaret(paragraphs[0], false);
+  });
+}
+
+// Word's Table > Formula: inserts a formula field into the cell (or changes the one there).
+async function insertFormula() {
+  const cell = editor.currentCell();
+  if (!cell) return message(t('Table'), t('Place the cursor in a table first.'));
+  const existing = cell.querySelector('span.ws-formula');
+  // the default formula as in Word: numbers above → SUM(ABOVE), else numbers left → SUM(LEFT)
+  let guess = '=SUM(ABOVE)';
+  if (!existing) {
+    const above = tables.evaluateFormula(cell, '=COUNT(ABOVE)', docLanguage());
+    const left = tables.evaluateFormula(cell, '=COUNT(LEFT)', docLanguage());
+    if (!above && left) guess = '=SUM(LEFT)';
+  }
+  const result = await formulaDialog(existing ? { formula: existing.dataset.formula, numberFormat: existing.dataset.numberFormat }
+    : { formula: guess }, tables.FORMULA_FUNCTIONS, tables.NUMBER_FORMATS);
+  if (!result) return;
+  editor.edit(() => {
+    if (existing) {
+      existing.dataset.formula = result.formula;
+      if (result.numberFormat) existing.dataset.numberFormat = result.numberFormat;
+      else delete existing.dataset.numberFormat;
+    } else {
+      const span = tables.createFormula(result.formula, result.numberFormat);
+      const r = editor.range() || editor.lastRange;
+      if (r && cell.contains(r.startContainer)) {
+        r.collapse(true);
+        r.insertNode(span);
+      } else {
+        (cell.querySelector('p') || cell).append(span);
+      }
+      placeCaretAfter(span);
+    }
+    tables.updateFormulas(editor.root, docLanguage(), t('!Error'));
+  });
+}
+
+function placeCaretAfter(node) {
+  const r = document.createRange();
+  r.setStartAfter(node);
+  r.collapse(true);
+  const sel = window.getSelection();
+  sel.removeAllRanges();
+  sel.addRange(r);
+}
+
+function updateAllFields() {
+  editor.edit(() => {
+    tables.updateFormulas(editor.root, docLanguage(), t('!Error'));
+    numberCaptions(editor.root);
+    for (const kind of ['figure', 'table', 'equation']) if (editor.root.querySelector(`p[data-toc="${kind}"]`)) buildTableOfFigures(kind, null, true);
+  });
+  toast(t('Fields updated'));
+}
+
+function docLanguage() {
+  return editor.lang || document.documentElement.lang || language();
+}
+
+const CAPTION_LABELS = () => ({ figure: t('Figure'), table: t('Table'), equation: t('Equation') });
+
+// Insert caption: for the table, picture or equation at the cursor (above or below it), or a
+// caption paragraph at the cursor.
+async function insertCaption(kind) {
+  const cell = editor.currentCell();
+  const img = editor.currentImage();
+  const r = editor.range() || editor.lastRange;
+  const block = r ? editor.blockOf(r.startContainer) : null;
+  const math = block?.querySelector?.('.ws-math');
+  const guess = kind || (cell ? 'table' : img ? 'figure' : math ? 'equation' : 'figure');
+  const result = await captionDialog(guess, CAPTION_LABELS());
+  if (!result) return;
+  editor.edit(() => {
+    const caption = createCaption(result.kind, result.excludeLabel ? '' : result.label, result.text,
+      { format: result.format, separator: result.separator });
+    let target = cell ? cell.closest('table') : img ? (img.closest('p, h1, h2, h3, h4, h5, h6') || img) : block;
+    while (target && target.parentElement && target.parentElement !== editor.root && !isSection(target.parentElement) &&
+           !['TD', 'TH'].includes(target.parentElement.nodeName) && !target.parentElement.classList.contains('ws-col')) {
+      target = target.parentElement;
+    }
+    if (target && !cell && !img && !math) {
+      // no object: the caption is a new paragraph after the current one (or replaces an empty one)
+      if (isEmptyParagraph(target)) target.replaceWith(caption);
+      else target.after(caption);
+    } else if (target) {
+      if (result.position === 'above') target.before(caption);
+      else target.after(caption);
+    } else {
+      editor.root.append(caption);
+    }
+    numberCaptions(editor.root);
+    // the caret at the end of the caption text
+    const range = document.createRange();
+    range.selectNodeContents(caption);
+    range.collapse(false);
+    const sel = window.getSelection();
+    sel.removeAllRanges();
+    sel.addRange(range);
+  });
+}
+
+function isEmptyParagraph(node) {
+  return node?.nodeName === 'P' && !node.textContent.trim() && !node.querySelector('img, table, .ws-math, sup');
+}
+
+// A table of figures (Word's "Insert Table of Figures"): one entry per caption of a kind.
+async function insertTableOfFigures() {
+  const result = await tableOfFiguresDialog(CAPTION_LABELS());
+  if (!result) return;
+  if (!captionsOf(editor.root, result.kind).length) {
+    message(t('Table of Figures'), t('The document has no captions of this kind. Insert a caption first.'));
+    return;
+  }
+  editor.edit(() => buildTableOfFigures(result.kind, result.pages));
+}
+
+function buildTableOfFigures(kind, pages, update = false) {
+  const old = [...editor.root.querySelectorAll(`p[data-toc="${kind}"]`)];
+  if (pages === null) pages = !old.length || !!old[0].querySelector('.ws-toc-page')?.textContent;
+  if (update && !old.length) return;
+  const items = captionsOf(editor.root, kind).filter(({ caption }) => !caption.closest('[data-toc]'));
+  const entries = items.map(({ caption, text }) => {
+    const p = document.createElement('p');
+    p.dataset.toc = kind;
+    p.dataset.level = '1';
+    p.classList.add('ws-tof');
+    const page = pages && view.printLayout ? view.pageOf(caption) + Number(view.hf.firstNumber || 1) : '';
+    p.append(el('span', { class: 'ws-toc-text' }, text), el('span', { class: 'ws-toc-page' }, String(page)));
+    return p;
+  });
+  if (!entries.length) {
+    const p = document.createElement('p');
+    p.dataset.toc = kind;
+    p.append(el('span', { class: 'ws-toc-text' }, t('No table of figures entries found.')), el('span', { class: 'ws-toc-page' }, ''));
+    entries.push(p);
+  }
+  const fragment = document.createDocumentFragment();
+  fragment.append(...entries);
+  if (old.length) {
+    old[0].before(fragment);
+    old.forEach((p) => p.remove());
+  } else {
+    const r = editor.range() || editor.lastRange;
+    let block = r ? editor.blockOf(r.startContainer) : editor.root.firstElementChild;
+    while (block && block.parentElement !== editor.root && !isSection(block.parentElement)) block = block.parentElement;
+    if (block) block.before(fragment);
+    else editor.root.prepend(fragment);
+  }
+  if (pages && view.printLayout) {
+    requestAnimationFrame(() => {
+      view.layoutNow();
+      const list = [...editor.root.querySelectorAll(`p[data-toc="${kind}"]`)];
+      list.forEach((p, i) => {
+        const pageNode = p.querySelector('.ws-toc-page');
+        if (pageNode && items[i]) pageNode.textContent = String(view.pageOf(items[i].caption) + Number(view.hf.firstNumber || 1));
+      });
+    });
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Picture format (Word's "Picture Format", Writer's "Image", Pages' "Image")
+// ---------------------------------------------------------------------------
+
+// Runs an async change of the picture of the cursor as one undo step.
+async function changePicture(fn) {
+  const img = editor.currentImage();
+  if (!img) {
+    message(t('Picture'), t('Click an image first.'));
+    return;
+  }
+  editor.history.record();
+  try {
+    await fn(img);
+  } catch (e) {
+    message(t('Picture'), String(e?.message || e));
+  }
+  editor.changed('command');
+  editor.history.record(true);
+  view.schedule();
+}
+
+function correctionsMenu() {
+  const items = [];
+  for (const b of [-40, -20, 20, 40]) {
+    items.push({ label: `${t('Brightness:')} ${b > 0 ? '+' : ''}${b} %`, icon: b > 0 ? 'brightnessup' : 'brightnessdown',
+      run: () => changePicture((img) => images.adjust(img, { brightness: b })) });
+  }
+  items.push({ separator: true });
+  for (const c of [-40, -20, 20, 40]) {
+    items.push({ label: `${t('Contrast:')} ${c > 0 ? '+' : ''}${c} %`, icon: c > 0 ? 'contrastup' : 'contrastdown',
+      run: () => changePicture((img) => images.adjust(img, { contrast: c })) });
+  }
+  items.push({ separator: true });
+  for (const v of [-50, -25, 25, 50]) {
+    items.push({ label: `${v > 0 ? t('Sharpen:') : t('Soften:')} ${Math.abs(v)} %`, icon: v > 0 ? 'sharpen' : 'soften',
+      run: () => changePicture((img) => images.sharpen(img, v)) });
+  }
+  return items;
+}
+
+function pictureColorMenu() {
+  const run = (mode, value) => () => changePicture((img) => images.recolor(img, mode, value));
+  return [
+    { label: t('Grayscale'), icon: 'grayscale', run: run('grayscale') },
+    { label: t('Sepia'), swatch: '#a0805a', run: run('sepia') },
+    { label: t('Washout'), swatch: '#e8e8e8', run: run('washout') },
+    { label: t('Black and white'), swatch: '#000000', run: run('bw') },
+    { separator: true },
+    { label: `${t('Saturation:')} 0 %`, run: run('saturation', 0) },
+    { label: `${t('Saturation:')} 50 %`, run: run('saturation', 0.5) },
+    { label: `${t('Saturation:')} 200 %`, run: run('saturation', 2) },
+    { separator: true },
+    ...[['#4472c4', t('Blue')], ['#ed7d31', t('Orange')], ['#70ad47', t('Green')], ['#7f6000', t('Gold')]].map(([color, name]) => ({
+      label: `${t('Recolor:')} ${name}`, swatch: color, run: run('tint', color),
+    })),
+    { separator: true },
+    { label: t('Set transparent color'), icon: 'transparentcolor', run: () => pickTransparentColor() },
+  ];
+}
+
+function transparencyMenu() {
+  return [15, 30, 50, 65, 80].map((p) => ({
+    label: `${t('Transparency:')} ${p} %`, icon: 'transparency', run: () => changePicture((img) => images.setTransparency(img, p)),
+  }));
+}
+
+// The next click on the picture chooses the colour that becomes transparent.
+function pickTransparentColor() {
+  const img = editor.currentImage();
+  if (!img) return message(t('Picture'), t('Click an image first.'));
+  toast(t('Click the color in the picture that should become transparent.'));
+  img.classList.add('ws-pick-color');
+  const done = () => {
+    img.classList.remove('ws-pick-color');
+    if (!img.classList.length) img.removeAttribute('class');
+    document.removeEventListener('mousedown', pick, true);
+    document.removeEventListener('keydown', cancel, true);
+  };
+  const pick = (e) => {
+    if (e.target !== img) {
+      done();
+      return;
+    }
+    e.preventDefault();
+    e.stopPropagation();
+    const r = img.getBoundingClientRect();
+    const fx = (e.clientX - r.left) / (r.width || 1);
+    const fy = (e.clientY - r.top) / (r.height || 1);
+    done();
+    editor.selectedImage = img;
+    changePicture(() => images.setTransparentColor(img, fx, fy));
+  };
+  const cancel = (e) => { if (e.key === 'Escape') done(); };
+  setTimeout(() => {
+    document.addEventListener('mousedown', pick, true);
+    document.addEventListener('keydown', cancel, true);
+  }, 0);
+}
+
+const PICTURE_STYLE_LABELS = () => ({
+  none: t('No style'), simpleFrame: t('Simple frame'), thinFrame: t('Thin frame'), whiteFrame: t('White frame with shadow'),
+  thickFrame: t('Thick frame'), rounded: t('Rounded corners'), roundedFrame: t('Rounded frame'), softShadow: t('Soft shadow'),
+  roundedShadow: t('Rounded with shadow'), oval: t('Oval'), ovalFrame: t('Oval with frame'), accentFrame: t('Accent frame'),
+});
+
+function pictureStylesMenu(anchor) {
+  const img = editor.currentImage();
+  if (!img) return message(t('Picture'), t('Click an image first.'));
+  const labels = PICTURE_STYLE_LABELS();
+  const grid = el('div', { class: 'picture-style-grid' }, Object.keys(images.PICTURE_STYLES).map((id) => {
+    const sample = el('img', { src: img.src, alt: '', class: 'picture-style-sample' });
+    images.applyPictureStyle(sample, id);
+    // the effects at the size of the sample
+    if (sample.style.borderWidth) sample.style.borderWidth = `${Math.max(1, Math.round(parseFloat(sample.style.borderWidth) / 2))}px`;
+    if (sample.style.borderRadius && sample.style.borderRadius.endsWith('px')) sample.style.borderRadius = '6px';
+    if (sample.style.boxShadow) sample.style.boxShadow = '2px 2px 3px rgba(0, 0, 0, 0.45)';
+    return el('button', {
+      type: 'button', class: 'picture-style-item', title: labels[id], 'aria-label': labels[id], 'data-picture-style': id,
+      onmousedown: (e) => e.preventDefault(),
+      onclick: () => runFromMenu(() => {
+        editor.selectedImage = img;
+        changePicture((target) => images.applyPictureStyle(target, id));
+      }),
+    }, sample);
+  }));
+  popupMenu(anchor, [{ element: grid }, { separator: true },
+    { label: t('Picture border...'), icon: 'bordercolor', run: () => pictureBorder(img) }]);
+}
+
+function pictureBorder(img) {
+  colorPalette(commandAnchor('pictureSize') || document.body, {
+    value: rgbToHex(img.style.borderTopColor) || '', empty: 'none', title: t('Picture border...'),
+    onPick: (color) => {
+      editor.selectedImage = img;
+      changePicture((target) => {
+        if (!color) target.style.removeProperty('border');
+        else target.style.border = `${Math.max(1, parseFloat(target.style.borderTopWidth) || 2)}px solid ${color}`;
+        if (!target.getAttribute('style')) target.removeAttribute('style');
+      });
+    },
+  });
+}
+
+function cropShapeMenu() {
+  return [['ellipse', t('Oval'), 'shapeellipse'], ['rounded', t('Rounded rectangle'), 'shaperounded'],
+    ['triangle', t('Triangle'), 'shapetriangle'], ['diamond', t('Diamond'), 'shapediamond'], ['hexagon', t('Hexagon'), 'shapehexagon']]
+    .map(([kind, label, iconName]) => ({ label, icon: iconName, run: () => changePicture((img) => images.cropToShape(img, kind)) }));
+}
+
+async function pictureSize() {
+  const img = editor.currentImage();
+  if (!img) return message(t('Picture'), t('Click an image first.'));
+  const width = Number(img.getAttribute('width')) || img.width || img.naturalWidth;
+  const height = Number(img.getAttribute('height')) || img.height || Math.round(width * img.naturalHeight / (img.naturalWidth || 1));
+  const result = await pictureSizeDialog({ width, height, naturalWidth: img.naturalWidth || width, naturalHeight: img.naturalHeight || height });
+  if (!result) return;
+  editor.selectedImage = img;
+  changePicture((target) => {
+    target.setAttribute('width', String(result.width));
+    const proportional = Math.abs(result.height - result.width * (target.naturalHeight || 1) / (target.naturalWidth || 1)) < 2;
+    if (proportional) target.removeAttribute('height');
+    else target.setAttribute('height', String(result.height));
+  });
+}
+
+async function pictureAltText() {
+  const img = editor.currentImage();
+  if (!img) return message(t('Picture'), t('Click an image first.'));
+  const result = await altTextDialog(img.getAttribute('alt'));
+  if (result === null) return;
+  editor.edit(() => img.setAttribute('alt', result));
+}
+
+async function compressPictures() {
+  const img = editor.currentImage();
+  const result = await compressDialog();
+  if (!result) return;
+  const targets = result.all || !img ? [...editor.root.querySelectorAll('img')].filter((i) => !i.dataset.media) : [img];
+  if (!targets.length) return message(t('Compress pictures'), t('The document has no pictures.'));
+  editor.history.record();
+  let before = 0;
+  let after = 0;
+  for (const target of targets) {
+    try {
+      const r = await images.compress(target, result.ppi);
+      before += r.before;
+      after += r.after;
+    } catch {
+      // a picture that cannot be decoded stays as it is
+    }
+  }
+  editor.changed('command');
+  editor.history.record(true);
+  view.schedule();
+  toast(`${t('Compress pictures')}: ${Math.round(before * 0.75 / 1024)} KB → ${Math.round(after * 0.75 / 1024)} KB`);
+}
+
+async function changePictureFile() {
+  const img = editor.currentImage();
+  if (!img) return message(t('Picture'), t('Click an image first.'));
+  const file = await ws.pickFile([{ name: plain(t('Insert image')), extensions: ['png', 'jpg', 'jpeg', 'gif', 'bmp', 'webp', 'svg'] }]);
+  if (!file) return;
+  const ext = file.name.split('.').pop().toLowerCase();
+  const type = { jpg: 'jpeg', jpeg: 'jpeg', png: 'png', gif: 'gif', bmp: 'bmp', webp: 'webp', svg: 'svg+xml' }[ext] || 'png';
+  const src = await new Promise((resolve) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result);
+    reader.readAsDataURL(new Blob([file.data], { type: `image/${type}` }));
+  });
+  editor.selectedImage = img;
+  changePicture(async (target) => {
+    const width = Number(target.getAttribute('width')) || target.width;
+    target.src = src;
+    await target.decode().catch(() => {});
+    // the size of the old picture: its width, the height of the new one
+    if (width) target.setAttribute('width', String(width));
+    target.removeAttribute('height');
+  });
+}
+
+async function savePictureAs() {
+  const img = editor.currentImage();
+  if (!img) return message(t('Picture'), t('Click an image first.'));
+  const jpeg = /^data:image\/jpeg/.test(img.src);
+  const path = await ws.saveDialog(jpeg ? 'picture.jpg' : 'picture.png', [
+    { name: 'PNG', extensions: ['png'] }, { name: 'JPEG', extensions: ['jpg', 'jpeg'] },
+  ]);
+  if (!path) return;
+  const wantJpeg = /\.jpe?g$/i.test(path);
+  let data = img.src;
+  if (wantJpeg !== jpeg || !/^data:image\/(png|jpeg);base64,/.test(data)) {
+    const image = new Image();
+    image.src = img.src;
+    await image.decode();
+    const canvas = document.createElement('canvas');
+    canvas.width = image.naturalWidth;
+    canvas.height = image.naturalHeight;
+    const ctx = canvas.getContext('2d');
+    if (wantJpeg) {
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+    }
+    ctx.drawImage(image, 0, 0);
+    data = canvas.toDataURL(wantJpeg ? 'image/jpeg' : 'image/png', 0.92);
+  }
+  const binary = atob(data.slice(data.indexOf(',') + 1));
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  await ws.writeFile(path, bytes, false);
+  toast(t('Picture saved'));
+}
+
+function setImageAlign(align) {
+  const img = editor.currentImage();
+  if (!img) return;
+  editor.edit(() => {
+    img.dataset.wrap = 'block';
+    if (align === 'left') delete img.dataset.align;
+    else img.dataset.align = align;
+    delete img.dataset.offsetX;
+    delete img.dataset.offsetY;
+  });
+}
+
 function setImageWrap(mode) {
   const img = editor.currentImage();
   if (!img) return;
   editor.edit(() => {
     if (mode === 'inline') delete img.dataset.wrap;
     else img.dataset.wrap = mode;
+    if (mode !== 'block') delete img.dataset.align;
     if (mode !== 'behind' && mode !== 'front') {
       delete img.dataset.offsetX;
       delete img.dataset.offsetY;
@@ -3933,7 +4581,7 @@ async function exportLatexFile() {
       const name = (path.split(/[\\/]/).pop() || 'document').replace(/\.zip$/i, '').replace(/[^\p{L}\p{N}._-]+/gu, '_') || 'document';
       data = await exportLatexZip(state, name);
     } else {
-      data = new TextEncoder().encode(writeLatex(state).text);
+      data = new TextEncoder().encode((await writeLatex(state)).text);
     }
     await ws.writeFile(path, data, false);
     toast(pictures && !/\.zip$/i.test(path) ? t('LaTeX exported (the pictures are only in the ZIP archive)') : t('LaTeX exported'));

@@ -142,7 +142,7 @@ function parseNotes(el, formats) {
   if (NOTE_FORMATS.includes(foot)) formats.foot = foot;
   if (NOTE_FORMATS.includes(end)) formats.end = end;
   // the other options (Word's "Footnote and Endnote" dialog, the separator line)
-  for (const key of ['footStart', 'endStart', 'footRestart', 'footPos', 'ruleLength', 'ruleWidth', 'ruleColor']) {
+  for (const key of ['footStart', 'endStart', 'footRestart', 'footPos', 'endPos', 'ruleLength', 'ruleWidth', 'ruleColor']) {
     if (el.hasAttribute(key)) formats[key] = el.getAttribute(key);
   }
   Object.assign(formats, cleanNoteFormats(formats));
@@ -342,6 +342,7 @@ function paragraph(node, depth) {
   readParagraphOptions(node, block);
   if (flag(node, 'bibliography')) block.dataset.bibliography = '1';
   if (flag(node, 'toc')) block.dataset.toc = '1';
+  else if (/^(table|figure|equation)$/.test(node.getAttribute('toc') || '')) block.dataset.toc = node.getAttribute('toc');
   if (node.getAttribute('columns')) block.dataset.columns = node.getAttribute('columns').slice(0, 200);
   if (node.getAttribute('bookmark')) block.dataset.bookmark = node.getAttribute('bookmark').slice(0, 2000);
   const lang = node.getAttribute('lang');
@@ -471,6 +472,21 @@ function run(node) {
   if (charStyle) span.dataset.style = charStyle.slice(0, 64);
   const cite = node.getAttribute('cite');
   if (cite) span.dataset.cite = cite.slice(0, 2000);
+  // caption numbers and formulas in table cells (captions.js, tables.js)
+  const seq = node.getAttribute('seq');
+  if (/^(figure|table|equation)$/.test(seq || '')) {
+    span.className = 'ws-seq';
+    span.contentEditable = 'false';
+    span.dataset.seq = seq;
+    if (/^(upper|lower|roman|lowerRoman)$/.test(node.getAttribute('seqFormat') || '')) span.dataset.seqFormat = node.getAttribute('seqFormat');
+  }
+  const formula = node.getAttribute('formula');
+  if (formula) {
+    span.className = 'ws-formula';
+    span.contentEditable = 'false';
+    span.dataset.formula = formula.slice(0, 500);
+    if (node.getAttribute('numberFormat')) span.dataset.numberFormat = node.getAttribute('numberFormat').slice(0, 20);
+  }
   // Words' character effects (formatting.js) and a raised or lowered position in points
   const fx = fxTokens(node.getAttribute('fx'));
   if (fx.length) span.setAttribute('data-fx', fx.join(' '));
@@ -532,7 +548,17 @@ function image(node) {
   if (w) img.width = Math.round(w);
   if (h) img.height = Math.round(h);
   const float = node.getAttribute('float');
-  if (['left', 'right', 'behind', 'front'].includes(float)) img.dataset.wrap = float;
+  if (['left', 'right', 'behind', 'front', 'block'].includes(float)) img.dataset.wrap = float;
+  if (float === 'block' && /^(center|right)$/.test(node.getAttribute('align') || '')) img.dataset.align = node.getAttribute('align');
+  const alt = node.getAttribute('alt');
+  if (alt) img.alt = alt.slice(0, 2000);
+  // picture style (images.js): border, rounded corners, shadow
+  const border = node.getAttribute('border');
+  if (border && /^[\d.]+px (solid|double|dashed|dotted) #[0-9a-f]{6}$/i.test(border)) img.style.border = border;
+  const radius = num(node, 'radius', 0, 0, 2000);
+  if (radius) img.style.borderRadius = `${radius}px`;
+  const shadow = node.getAttribute('shadow');
+  if (shadow && /^[-\d.px #a-f(),rgb]+$/i.test(shadow) && shadow.length < 100) img.style.boxShadow = shadow;
   if (node.getAttribute('offsetX')) img.dataset.offsetX = String(num(node, 'offsetX', 0, -100000, 100000));
   if (node.getAttribute('offsetY')) img.dataset.offsetY = String(num(node, 'offsetY', 0, -100000, 100000));
   if (node.getAttribute('media')) img.dataset.media = String(Math.round(num(node, 'media', 0, 0, 1e9)));
@@ -560,6 +586,16 @@ function parseTable(node, depth) {
   const headerRows = Math.round(num(node, 'headerRows', 0, 0, rows));
   const float = node.getAttribute('float');
   if (float === 'left' || float === 'right') table.dataset.wrap = float;
+  // table properties (tables.js)
+  const align = node.getAttribute('align');
+  if (align === 'center') table.style.marginLeft = table.style.marginRight = 'auto';
+  else if (align === 'right') {
+    table.style.marginLeft = 'auto';
+    table.style.marginRight = '0px';
+  } else if (num(node, 'indent', 0, 0, 5000)) table.style.marginLeft = `${num(node, 'indent', 0, 0, 5000)}px`;
+  if (node.getAttribute('layout') === 'fixed') table.style.tableLayout = 'fixed';
+  if (node.getAttribute('title')) table.setAttribute('data-title', node.getAttribute('title').slice(0, 500));
+  const keepRows = new Set((node.getAttribute('keepRows') || '').split(',').filter(Boolean).map(Number));
   const widths = (node.getAttribute('columnWidths') || '').split(',').map(lengthCss);
   if (widths.some(Boolean)) {
     const colgroup = document.createElement('colgroup');
@@ -577,6 +613,7 @@ function parseTable(node, depth) {
   const trs = [];
   for (let r = 0; r < rows; r++) {
     const tr = document.createElement('tr');
+    if (keepRows.has(r)) tr.style.breakInside = 'avoid';
     (r < headerRows ? head : body).append(tr);
     trs.push(tr);
   }
@@ -596,8 +633,14 @@ function parseTable(node, depth) {
     const sides = ['Top', 'Right', 'Bottom', 'Left'];
     for (const side of sides) {
       const value = cell.hasAttribute(`border${side}`) ? num(cell, `border${side}`, border, 0, 50) : border;
-      td.style[`border${side}`] = value ? `${value}px solid ${cellBorder}` : 'none';
+      const sideColor = color(cell.getAttribute(`border${side}Color`)) || cellBorder;
+      td.style[`border${side}`] = value ? `${value}px solid ${sideColor}` : 'none';
     }
+    const fg = color(cell.getAttribute('color'));
+    if (fg) td.style.color = fg;
+    if (flag(cell, 'bold')) td.style.fontWeight = 'bold';
+    const height = num(cell, 'height', 0, 0, 5000);
+    if (height) td.style.height = `${height}px`;
     td.style.padding = `${padding}px`;
     if (cell.hasAttribute('paddingTop')) td.style.paddingTop = `${num(cell, 'paddingTop', padding, 0, 1000)}px`;
     if (cell.hasAttribute('paddingBottom')) td.style.paddingBottom = `${num(cell, 'paddingBottom', padding, 0, 1000)}px`;
@@ -614,6 +657,11 @@ function parseTable(node, depth) {
       delete c.dataset.column;
       tr.append(c);
     }
+  }
+  const tableStyle = node.getAttribute('tableStyle');
+  if (tableStyle && /^[a-z-]{1,30}$/.test(tableStyle)) {
+    table.setAttribute('data-table-style', tableStyle);
+    table.setAttribute('data-table-look', (node.getAttribute('tableLook') || '').replace(/[^a-zA-Z ]/g, '').slice(0, 100));
   }
   return table;
 }
@@ -859,7 +907,7 @@ async function writeParagraph(w, block, list) {
   if (s.breakAfter === 'page') attrs.pageBreakAfter = 1;
   paragraphOptionAttributes(block, attrs);
   if (block.dataset.bibliography) attrs.bibliography = 1;
-  if (block.dataset.toc) attrs.toc = 1;
+  if (block.dataset.toc) attrs.toc = /^(table|figure|equation)$/.test(block.dataset.toc) ? block.dataset.toc : 1;
   if (block.dataset.columns) attrs.columns = block.dataset.columns;
   if (block.dataset.bookmark) attrs.bookmark = block.dataset.bookmark;
   const lang = block.getAttribute('lang') || (list ? block.closest('li')?.getAttribute('lang') : null);
@@ -937,6 +985,14 @@ function mergeFormat(format, el) {
   if (el.nodeName === 'SPAN' && el.dataset.style) f.charStyle = el.dataset.style;
   if (el.dataset?.comment) f.comment = el.dataset.comment;
   if (el.dataset?.cite) f.cite = el.dataset.cite;
+  if (el.dataset?.seq) {
+    f.seq = el.dataset.seq;
+    f.seqFormat = el.dataset.seqFormat;
+  }
+  if (el.dataset?.formula) {
+    f.formula = el.dataset.formula;
+    f.numberFormat = el.dataset.numberFormat;
+  }
   if (el.hasAttribute?.('data-fx')) f.fx = fxTokens(el.getAttribute('data-fx')).join(' ') || undefined;
   if (tag === 'INS' || tag === 'DEL') {
     f.rev = tag.toLowerCase();
@@ -987,7 +1043,8 @@ function runAttributes(f) {
     href: f.href, cite: f.cite, lang: f.lang, noProof: f.noProof ? 1 : undefined, charStyle: f.charStyle, smallCaps: f.smallCaps ? 1 : undefined, valign: f.valign,
     kerning: f.kerning, spacing: f.spacing, caps: f.caps, ulStyle: f.ulStyle, ulColor: f.ulColor,
     overline: f.overline ? 1 : undefined, outline: f.outline, stretch: f.stretch, wordSpacing: f.wordSpacing,
-    baseline: f.baseline, features: f.features, fx: f.fx, raise: f.raise, rev: f.rev, revAuthor: f.rev ? f.revAuthor : undefined, revDate: f.rev ? f.revDate : undefined,
+    baseline: f.baseline, features: f.features, fx: f.fx, raise: f.raise,
+    seq: f.seq, seqFormat: f.seqFormat, formula: f.formula, numberFormat: f.numberFormat, rev: f.rev, revAuthor: f.rev ? f.revAuthor : undefined, revDate: f.rev ? f.revDate : undefined,
   };
 }
 
@@ -1016,8 +1073,14 @@ async function writeImage(w, img) {
   if (!png) return;
   const attrs = {
     width: img.getAttribute('width') || undefined, height: img.getAttribute('height') || undefined,
-    float: ['left', 'right', 'behind', 'front'].includes(img.dataset.wrap) ? img.dataset.wrap : undefined,
+    float: ['left', 'right', 'behind', 'front', 'block'].includes(img.dataset.wrap) ? img.dataset.wrap : undefined,
+    align: img.dataset.wrap === 'block' && img.dataset.align ? img.dataset.align : undefined,
     offsetX: img.dataset.offsetX, offsetY: img.dataset.offsetY, media: img.dataset.media,
+    alt: img.getAttribute('alt') || undefined,
+    border: img.style.borderStyle && img.style.borderStyle !== 'none'
+      ? `${parseFloat(img.style.borderWidth) || 1}px ${img.style.borderStyle} ${cssColorToHex(img.style.borderColor) || '#000000'}` : undefined,
+    radius: parseFloat(img.style.borderRadius) || undefined,
+    shadow: img.style.boxShadow && img.style.boxShadow !== 'none' ? img.style.boxShadow : undefined,
   };
   w.element('img', attrs, png);
 }
@@ -1062,6 +1125,13 @@ async function writeTable(w, table, depth) {
     columnWidths: widths.length ? widths.join(',') : undefined,
     headerRows: table.tHead ? table.tHead.rows.length : undefined,
     float: table.dataset.wrap === 'left' || table.dataset.wrap === 'right' ? table.dataset.wrap : undefined,
+    align: table.style.marginLeft === 'auto' ? (table.style.marginRight === 'auto' ? 'center' : 'right') : undefined,
+    indent: table.style.marginLeft !== 'auto' && parseFloat(table.style.marginLeft) > 0 ? Math.round(parseFloat(table.style.marginLeft)) : undefined,
+    layout: table.style.tableLayout === 'fixed' ? 'fixed' : undefined,
+    title: table.getAttribute('data-title') || undefined,
+    keepRows: [...table.rows].map((r, i) => (r.style.breakInside === 'avoid' ? i : -1)).filter((i) => i >= 0).join(',') || undefined,
+    tableStyle: table.getAttribute('data-table-style') || undefined,
+    tableLook: table.hasAttribute('data-table-style') ? table.getAttribute('data-table-look') || '' : undefined,
   });
   for (const { cell, row, column } of grid.cells) {
     const s = cell.style;
@@ -1076,6 +1146,13 @@ async function writeTable(w, table, depth) {
     }
     const bc = cssColorToHex(s.borderTopColor);
     if (bc && bc !== tableBorderColor) attrs.borderColor = bc;
+    for (const side of ['Right', 'Bottom', 'Left']) {
+      const sc = cssColorToHex(s[`border${side}Color`]);
+      if (sc && sc !== (bc || tableBorderColor)) attrs[`border${side}Color`] = sc;
+    }
+    if (s.color) attrs.color = cssColorToHex(s.color);
+    if (s.fontWeight === 'bold' || Number(s.fontWeight) >= 600) attrs.bold = 1;
+    if (parseFloat(s.height) > 0) attrs.height = Math.round(parseFloat(s.height));
     w.open('cell', attrs);
     const inner = document.createElement('div');
     for (const c of cell.childNodes) inner.append(c.cloneNode(true));

@@ -329,3 +329,76 @@ I['moveup'] = lines([5, 9], 8, 17) + '<rect x="7.5" y="12" width="10" height="4"
 I['movedown'] = '<rect x="7.5" y="4" width="10" height="4" rx=".6" fill="{ac}" fill-opacity=".3" stroke="{ac}" stroke-width="1.1"/>' + lines([11, 15], 8, 17) + '<path d="M4 5v10M1.8 12.8L4 15l2.2-2.2" ' + A + '/>'
 I['unnumbered'] = txt(4.5, 8, '1.', 5.5, 'bold', col='{ac}') + lines([6], 9, 17) + lines([10.5, 14.5], 9, 17)
 I['latex'] = PAGE_PLAIN + txt(10, 13.5, 'TeX', 5.2, 'bold', col='{ac}')
+# ---- 0.5.3: tables
+BOX = '<rect x="3" y="3" width="14" height="14" fill="none" stroke="{fg}" stroke-width=".8" stroke-dasharray="1 1.2"/><path d="M10 3v14M3 10h14" fill="none" stroke="{fg}" stroke-width=".8" stroke-dasharray="1 1.2"/>'
+def bord(d):
+    return BOX + f'<path d="{d}" fill="none" stroke="{{ac}}" stroke-width="1.8" stroke-linecap="square"/>'
+I['borderall'] = bord('M3 3h14v14H3zM10 3v14M3 10h14')
+I['borderoutside'] = bord('M3 3h14v14H3z')
+I['borderinside'] = bord('M10 3v14M3 10h14')
+I['bordernone'] = BOX
+I['bordertop'] = bord('M3 3h14')
+I['borderbottom'] = bord('M3 17h14')
+I['borderleft'] = bord('M3 3v14')
+I['borderright'] = bord('M17 3v14')
+I['borderinsideh'] = bord('M3 10h14')
+I['borderinsidev'] = bord('M10 3v14')
+I['tableproperties'] = GRID + '<circle cx="14.5" cy="14.5" r="3.6" fill="{bg}" stroke="{ac}" stroke-width="1.3"/><circle cx="14.5" cy="14.5" r="1.2" fill="{ac}"/>'
+I['tablestyles'] = ('<rect x="2.5" y="3.5" width="15" height="13" rx="1" fill="{bg}" stroke="{fg}" stroke-width="1.3"/>'
+                    '<rect x="3.1" y="4.1" width="13.8" height="3.6" fill="{ac}"/><rect x="3.1" y="10.9" width="13.8" height="2.8" fill="{ac}" fill-opacity=".3"/>'
+                    '<path d="M2.5 7.8h15M2.5 13.7h15M7.5 7.8v8.7M12.5 7.8v8.7" ' + S + '/>')
+I['distributerows'] = ('<rect x="3.5" y="2.5" width="13" height="15" rx="1" fill="{bg}" stroke="{fg}" stroke-width="1.3"/>'
+                       '<path d="M3.5 7.5h13M3.5 12.5h13" ' + S + '/><path d="M10 3.8v2.4M10 8.8v2.4M10 13.8v2.4" ' + A + '/>')
+I['distributecols'] = ('<rect x="2.5" y="3.5" width="15" height="13" rx="1" fill="{bg}" stroke="{fg}" stroke-width="1.3"/>'
+                       '<path d="M7.5 3.5v13M12.5 3.5v13" ' + S + '/><path d="M3.8 10h2.4M8.8 10h2.4M13.8 10h2.4" ' + A + '/>')
+I['splittable'] = ('<rect x="3.5" y="2.5" width="13" height="6" rx="1" fill="{bg}" stroke="{fg}" stroke-width="1.3"/>'
+                   '<rect x="3.5" y="11.5" width="13" height="6" rx="1" fill="{bg}" stroke="{fg}" stroke-width="1.3"/>'
+                   '<path d="M10 2.5v6M10 11.5v6" ' + S + '/><path d="M1.5 10h17" stroke="{ac}" stroke-width="1.3" stroke-dasharray="1.5 1.2"/>')
+I['deletetable'] = GRID + CROSS(15, 15)
+I['texttotable'] = lines([4, 7, 10], 2.5, 9) + '<path d="M10.5 7h3M12.3 5.3L14 7l-1.7 1.7" ' + A + '/>' + gridsmall('').replace('x="3.5" y="5.5" width="13" height="11"', 'x="9.5" y="9.5" width="8" height="8"').replace('M3.5 11h13M10 5.5v11', 'M9.5 13.5h8M13.5 9.5v8')
+I['tabletotext'] = ('<rect x="2.5" y="2.5" width="8" height="8" rx="1" fill="{bg}" stroke="{fg}" stroke-width="1.3"/><path d="M2.5 6.5h8M6.5 2.5v8" ' + S + '/>'
+                    '<path d="M11.5 6.5h3M13.3 4.8L15 6.5l-1.7 1.7" ' + A + '/>' + lines([12.5, 15, 17.5], 7, 17.5))
+I['formula'] = GRID.replace('M2.5 7.8h15M2.5 12.2h15M7.5 3.5v13M12.5 3.5v13', 'M2.5 7.8h15M7.5 3.5v4.3M12.5 3.5v4.3') + txt(10, 15.3, 'fx', 7, 'bold', 'italic', col='{ac}')
+I['caption'] = ('<rect x="3.5" y="2.5" width="13" height="9" rx="1" fill="{bg}" stroke="{fg}" stroke-width="1.3"/>'
+                '<path d="M4.5 10.5l3.5-3.5 2.5 2.5 2-2 3 3" fill="none" stroke="{ac}" stroke-width="1.1"/>' + lines([14.5], 3.5, 16.5, A) + lines([17.2], 3.5, 12))
+I['tableoffigures'] = PAGE + '<rect x="7" y="7" width="3" height="2.4" fill="{ac}" fill-opacity=".5"/><rect x="7" y="11" width="3" height="2.4" fill="{ac}" fill-opacity=".5"/>' + lines([8.2, 12.2], 11, 13.5) + lines([15.5], 7, 13.5)
+I['autofit'] = ('<rect x="2.5" y="4.5" width="15" height="11" rx="1" fill="{bg}" stroke="{fg}" stroke-width="1.3"/>'
+                '<path d="M10 4.5v11" ' + S + '/><path d="M4.5 10h3.5M6.2 8.3L8 10l-1.8 1.7M15.5 10H12M13.8 8.3L12 10l1.8 1.7" ' + A + '/>')
+I['autofitcontents'] = ('<rect x="5.5" y="5.5" width="9" height="9" rx="1" fill="{bg}" stroke="{fg}" stroke-width="1.3"/>' + lines([8.5, 11.5], 7, 13, A)
+                        + '<path d="M2 10h2M16 10h2" ' + S + '/>')
+I['autofitwindow'] = ('<path d="M2.5 3v14M17.5 3v14" ' + S + '/><rect x="4.5" y="5.5" width="11" height="9" rx="1" fill="{bg}" stroke="{ac}" stroke-width="1.3"/>'
+                      '<path d="M4.5 10h11" ' + A + '/>')
+# ---- 0.5.3: pictures
+PIC = ('<rect x="2.5" y="3.5" width="12" height="11" rx="1.2" fill="{bg}" stroke="{fg}" stroke-width="1.3"/>'
+       '<path d="M3 13l3.5-3.5 2.5 2.5 2-2 3 3" fill="none" stroke="{fg}" stroke-width="1.1" stroke-linejoin="round"/>')
+SUN = lambda cx, cy: (f'<circle cx="{cx}" cy="{cy}" r="2.2" fill="{{ac}}"/>' +
+                      ''.join(f'<path d="M{cx + 3.4*dx:.2f} {cy + 3.4*dy:.2f}l{1.3*dx:.2f} {1.3*dy:.2f}" {A}/>' for dx, dy in [(1,0),(-1,0),(0,1),(0,-1),(.7,.7),(-.7,.7),(.7,-.7),(-.7,-.7)]))
+I['corrections'] = PIC + SUN(14.5, 14.5)
+I['brightnessup'] = SUN(10, 10) + txt(17, 6, '+', 7, 'bold', col='{fg}')
+I['brightnessdown'] = SUN(10, 10) + txt(17, 6, '−', 7, 'bold', col='{fg}')
+I['contrastup'] = '<circle cx="10" cy="10" r="6" fill="{bg}" stroke="{fg}" stroke-width="1.3"/><path d="M10 4a6 6 0 0 1 0 12z" fill="{fg}"/>' + txt(17.5, 6, '+', 7, 'bold', col='{ac}')
+I['contrastdown'] = '<circle cx="10" cy="10" r="6" fill="{bg}" stroke="{fg}" stroke-width="1.3"/><path d="M10 4a6 6 0 0 1 0 12z" fill="{fg}" fill-opacity=".4"/>' + txt(17.5, 6, '−', 7, 'bold', col='{ac}')
+I['sharpen'] = '<path d="M10 3l6 14H4z" fill="{bg}" stroke="{fg}" stroke-width="1.3" stroke-linejoin="miter"/><path d="M10 7l3 7H7z" fill="{ac}"/>'
+I['soften'] = '<circle cx="10" cy="10" r="6.5" fill="{ac}" fill-opacity=".25"/><circle cx="10" cy="10" r="4.5" fill="{ac}" fill-opacity=".45"/><circle cx="10" cy="10" r="2.5" fill="{ac}"/>'
+I['picturecolor'] = PIC + '<circle cx="13" cy="13" r="2.4" fill="#e04040"/><circle cx="16" cy="13" r="2.4" fill="#40a040" fill-opacity=".85"/><circle cx="14.5" cy="15.6" r="2.4" fill="#4060e0" fill-opacity=".85"/>'
+I['grayscale'] = '<rect x="3" y="4" width="14" height="12" rx="1" fill="{bg}" stroke="{fg}" stroke-width="1.3"/><rect x="3.6" y="4.6" width="4.3" height="10.8" fill="#333333"/><rect x="7.9" y="4.6" width="4.3" height="10.8" fill="#888888"/>'
+I['transparency'] = ('<rect x="2.5" y="2.5" width="15" height="15" rx="1" fill="{bg}" stroke="{fg}" stroke-width="1.3"/>'
+                     '<path d="M2.5 2.5h5v5h-5zM12.5 2.5h5v5h-5zM7.5 7.5h5v5h-5zM2.5 12.5h5v5h-5zM12.5 12.5h5v5h-5z" fill="{fg}" fill-opacity=".35"/>')
+I['transparentcolor'] = PIC + '<path d="M13 17l5-5M16.5 10.5l2 2-1 1-2-2z" ' + A + '/>'
+I['picturestyles'] = ('<rect x="2.5" y="2.5" width="15" height="15" rx="3" fill="{ac}" fill-opacity=".25"/>'
+                      '<rect x="4.5" y="4.5" width="11" height="10" rx="2" fill="{bg}" stroke="{fg}" stroke-width="1.3"/>'
+                      '<path d="M5 13l3-3 2 2 2-2 3 3" fill="none" stroke="{fg}" stroke-width="1.1"/>')
+I['cropshape'] = '<path d="M5.5 2.5v12h12" ' + S + '/><path d="M2.5 5.5h12v12" ' + S + '/><ellipse cx="10" cy="10" rx="3.8" ry="3" fill="{ac}" fill-opacity=".35" stroke="{ac}" stroke-width="1.2"/>'
+I['shapeellipse'] = '<ellipse cx="10" cy="10" rx="7.5" ry="5.5" fill="{ac}" fill-opacity=".3" stroke="{ac}" stroke-width="1.3"/>'
+I['shaperounded'] = '<rect x="2.5" y="4.5" width="15" height="11" rx="3" fill="{ac}" fill-opacity=".3" stroke="{ac}" stroke-width="1.3"/>'
+I['shapetriangle'] = '<path d="M10 3l7.5 13.5h-15z" fill="{ac}" fill-opacity=".3" stroke="{ac}" stroke-width="1.3" stroke-linejoin="round"/>'
+I['shapediamond'] = '<path d="M10 2.5l7.5 7.5-7.5 7.5L2.5 10z" fill="{ac}" fill-opacity=".3" stroke="{ac}" stroke-width="1.3" stroke-linejoin="round"/>'
+I['shapehexagon'] = '<path d="M6 3.5h8l4 6.5-4 6.5H6L2 10z" fill="{ac}" fill-opacity=".3" stroke="{ac}" stroke-width="1.3" stroke-linejoin="round"/>'
+I['alttext'] = PIC + '<rect x="9.5" y="11" width="9" height="6.5" rx="1" fill="{ac}"/>' + txt(14, 16, 'Alt', 4.6, 'bold', col='#ffffff')
+I['compress'] = PIC + '<path d="M17.5 9v-4M15.5 7l2 2 2-2M17.5 11v4M15.5 13l2-2 2 2" ' + A + '/>'
+I['resetpicture'] = PIC + '<path d="M18 13.5a3.5 3.5 0 1 1-1-2.5" ' + A + '/><path d="M17.5 9v2.3h-2.3" ' + A + '/>'
+I['changepicture'] = PIC + '<path d="M12.5 15.5h5M15.5 13.5l2 2-2 2M17.5 11.5h-5M14.5 9.5l-2 2 2 2" ' + A + '/>'
+I['savepicture'] = PIC + '<rect x="11" y="10.5" width="7.5" height="7.5" rx=".8" fill="{ac}"/><rect x="12.6" y="10.5" width="4.3" height="2.5" fill="#ffffff"/>'
+I['wrapblock'] = (lines([4], 2.5, 17.5) + '<rect x="6" y="6.5" width="8" height="7" rx="1" fill="{ac}" fill-opacity=".3" stroke="{ac}" stroke-width="1.3"/>' + lines([16], 2.5, 17.5))
+I['position'] = ('<rect x="2.5" y="2.5" width="15" height="15" rx="1" fill="{bg}" stroke="{fg}" stroke-width="1.3"/>'
+                 '<rect x="7" y="7" width="6" height="6" rx=".8" fill="{ac}" fill-opacity=".35" stroke="{ac}" stroke-width="1.2"/>' + lines([5], 5, 15) + lines([15], 5, 15))

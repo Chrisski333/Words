@@ -1157,3 +1157,135 @@ Swap footnotes and endnotes|Fuß- und Endnoten vertauschen|Intervertir notes de 
 Unnumbered entry|Eintrag ohne Nummer|Entrée non numérotée|Voce non numerata|Item zonder nummer|Entrada sem número|Entrada sin numerar
 Weight (pt):|Stärke (pt):|Épaisseur (pt) :|Spessore (pt):|Dikte (pt):|Espessura (pt):|Grosor (pt):
 with pictures|mit Bildern|avec images|con immagini|met afbeeldingen|com imagens|con imágenes
+!Error|!Fehler|!Erreur|!Errore|!Fout|!Erro|!Error
+Above selected item|Über dem ausgewählten Element|Au-dessus de l'élément sélectionné|Sopra l'elemento selezionato|Boven het geselecteerde item|Acima do item selecionado|Encima del elemento seleccionado
+Accent frame|Akzentrahmen|Cadre d'accentuation|Cornice evidenziata|Accentkader|Moldura de destaque|Marco de énfasis
+Accessibility|Barrierefreiheit|Accessibilité|Accessibilità|Toegankelijkheid|Acessibilidade|Accesibilidad
+Adds a numbered caption to a table, picture or equation|Fügt einer Tabelle, einem Bild oder einer Formel eine nummerierte Beschriftung hinzu|Ajoute une légende numérotée à un tableau, une image ou une équation|Aggiunge una didascalia numerata a una tabella, un'immagine o un'equazione|Voegt een genummerd bijschrift toe aan een tabel, afbeelding of vergelijking|Adiciona uma legenda numerada a uma tabela, imagem ou equação|Agrega un título numerado a una tabla, imagen o ecuación
+Adjust|Anpassen|Ajuster|Regola|Aanpassen|Ajustar|Ajustar
+Alignment, indent, width, cell margins and page breaks of the table|Ausrichtung, Einzug, Breite, Zellenränder und Seitenumbrüche der Tabelle|Alignement, retrait, largeur, marges des cellules et sauts de page du tableau|Allineamento, rientro, larghezza, margini delle celle e interruzioni di pagina della tabella|Uitlijning, inspringing, breedte, celmarges en pagina-einden van de tabel|Alinhamento, recuo, largura, margens das células e quebras de página da tabela|Alineación, sangría, ancho, márgenes de celda y saltos de página de la tabla
+All borders|Alle Rahmenlinien|Toutes les bordures|Tutti i bordi|Alle randen|Todas as margens|Todos los bordes
+Allow row to break across pages|Zeilenwechsel auf Seiten zulassen|Autoriser le fractionnement des lignes sur plusieurs pages|Consenti divisione righe tra le pagine|Rij mag over pagina's worden afgebroken|Permitir quebra de linha entre páginas|Permitir dividir las filas entre páginas
+Alt text|Alternativtext|Texte de remplacement|Testo alternativo|Alternatieve tekst|Texto alternativo|Texto alternativo
+Alt text...|Alternativtext...|Texte de remplacement...|Testo alternativo...|Alternatieve tekst...|Texto alternativo...|Texto alternativo...
+Alternative text (title):|Alternativtext (Titel):|Texte de remplacement (titre) :|Testo alternativo (titolo):|Alternatieve tekst (titel):|Texto alternativo (título):|Texto alternativo (título):
+Apply to all pictures in the document|Auf alle Bilder im Dokument anwenden|Appliquer à toutes les images du document|Applica a tutte le immagini del documento|Toepassen op alle afbeeldingen in het document|Aplicar a todas as imagens do documento|Aplicar a todas las imágenes del documento
+AutoFit|AutoAnpassen|Ajustement automatique|Adatta|AutoAanpassen|Ajuste automático|Autoajustar
+AutoFit contents|Automatisch an Inhalt anpassen|Ajuster au contenu|Adatta al contenuto|Automatisch aanpassen aan inhoud|Ajustar automaticamente ao conteúdo|Autoajustar al contenido
+AutoFit window|Automatisch an Fenster anpassen|Ajuster à la fenêtre|Adatta alla finestra|Automatisch aanpassen aan venster|Ajustar automaticamente à janela|Autoajustar a la ventana
+Banded columns|Gebänderte Spalten|Colonnes à bandes|Colonne alternate|Gestreepte kolommen|Colunas em faixas|Columnas con bandas
+Banded rows|Gebänderte Zeilen|Lignes à bandes|Righe alternate|Gestreepte rijen|Linhas em faixas|Filas con bandas
+Below selected item|Unter dem ausgewählten Element|Au-dessous de l'élément sélectionné|Sotto l'elemento selezionato|Onder het geselecteerde item|Abaixo do item selecionado|Debajo del elemento seleccionado
+Black and white|Schwarzweiß|Noir et blanc|Bianco e nero|Zwart-wit|Preto e branco|Blanco y negro
+Brightness:|Helligkeit:|Luminosité :|Luminosità:|Helderheid:|Brilho:|Brillo:
+Calculates sums and other values from the cells of the table|Berechnet Summen und andere Werte aus den Zellen der Tabelle|Calcule des sommes et d'autres valeurs à partir des cellules du tableau|Calcola somme e altri valori dalle celle della tabella|Berekent sommen en andere waarden uit de cellen van de tabel|Calcula somas e outros valores a partir das células da tabela|Calcula sumas y otros valores a partir de las celdas de la tabla
+Caption label:|Bezeichnung:|Étiquette :|Etichetta:|Label:|Rótulo:|Rótulo:
+Caption:|Beschriftung:|Légende :|Didascalia:|Bijschrift:|Legenda:|Título:
+Captions|Beschriftungen|Légendes|Didascalie|Bijschriften|Legendas|Títulos
+Cell margins:|Zellenbegrenzungen:|Marges des cellules :|Margini delle celle:|Celmarges:|Margens das células:|Márgenes de celda:
+Change picture...|Bild ändern...|Modifier l'image...|Cambia immagine...|Afbeelding wijzigen...|Alterar imagem...|Cambiar imagen...
+Clear table style|Tabellenformat löschen|Effacer le style de tableau|Cancella stile tabella|Tabelstijl wissen|Limpar estilo da tabela|Borrar estilo de tabla
+Click the color in the picture that should become transparent.|Klicken Sie im Bild auf die Farbe, die transparent werden soll.|Cliquez dans l'image sur la couleur qui doit devenir transparente.|Fai clic nell'immagine sul colore che deve diventare trasparente.|Klik in de afbeelding op de kleur die transparant moet worden.|Clique na imagem na cor que deve ficar transparente.|Haga clic en la imagen en el color que debe volverse transparente.
+Color|Farbe|Couleur|Colore|Kleur|Cor|Color
+Commas|Kommas|Virgules|Virgole|Komma's|Vírgulas|Comas
+Compress pictures|Bilder komprimieren|Compresser les images|Comprimi immagini|Afbeeldingen comprimeren|Comprimir imagens|Comprimir imágenes
+Compress pictures...|Bilder komprimieren...|Compresser les images...|Comprimi immagini...|Afbeeldingen comprimeren...|Comprimir imagens...|Comprimir imágenes...
+Contrast:|Kontrast:|Contraste :|Contrasto:|Contrast:|Contraste:|Contraste:
+Convert table to text|Tabelle in Text umwandeln|Convertir le tableau en texte|Converti tabella in testo|Tabel converteren naar tekst|Converter tabela em texto|Convertir tabla en texto
+Convert text to table|Text in Tabelle umwandeln|Convertir le texte en tableau|Converti testo in tabella|Tekst converteren naar tabel|Converter texto em tabela|Convertir texto en tabla
+Convert text to table...|Text in Tabelle umwandeln...|Convertir le texte en tableau...|Converti testo in tabella...|Tekst converteren naar tabel...|Converter texto em tabela...|Convertir texto en tabla...
+Convert to text...|In Text umwandeln...|Convertir en texte...|Converti in testo...|Converteren naar tekst...|Converter em texto...|Convertir en texto...
+Corrections|Korrekturen|Corrections|Correzioni|Correcties|Correções|Correcciones
+Crop to shape|Auf Form zuschneiden|Rogner à la forme|Ritaglia a forma|Bijsnijden tot vorm|Recortar para forma|Recortar a la forma
+Delete table|Tabelle löschen|Supprimer le tableau|Elimina tabella|Tabel verwijderen|Excluir tabela|Eliminar tabla
+Describes the picture for people who cannot see it (screen readers, HTML, EPUB, PDF)|Beschreibt das Bild für Menschen, die es nicht sehen können (Bildschirmleser, HTML, EPUB, PDF)|Décrit l'image pour les personnes qui ne peuvent pas la voir (lecteurs d'écran, HTML, EPUB, PDF)|Descrive l'immagine per chi non può vederla (lettori di schermo, HTML, EPUB, PDF)|Beschrijft de afbeelding voor mensen die haar niet kunnen zien (schermlezers, HTML, EPUB, PDF)|Descreve a imagem para quem não a pode ver (leitores de ecrã, HTML, EPUB, PDF)|Describe la imagen para quienes no pueden verla (lectores de pantalla, HTML, EPUB, PDF)
+Discards the changes to the picture made in this session|Verwirft die in dieser Sitzung vorgenommenen Änderungen am Bild|Annule les modifications de l'image faites pendant cette session|Annulla le modifiche all'immagine fatte in questa sessione|Verwijdert de wijzigingen aan de afbeelding uit deze sessie|Descarta as alterações à imagem feitas nesta sessão|Descarta los cambios en la imagen hechos en esta sesión
+Distribute columns|Spalten verteilen|Distribuer les colonnes|Distribuisci colonne|Kolommen verdelen|Distribuir colunas|Distribuir columnas
+Distribute rows|Zeilen verteilen|Distribuer les lignes|Distribuisci righe|Rijen verdelen|Distribuir linhas|Distribuir filas
+E-mail (96 ppi)|E-Mail (96 ppi)|E-mail (96 ppp)|E-mail (96 ppi)|E-mail (96 ppi)|E-mail (96 ppp)|Correo electrónico (96 ppp)
+End of section|Ende des Abschnitts|Fin de la section|Fine della sezione|Einde van sectie|Fim da secção|Final de la sección
+Exclude label from caption|Bezeichnung nicht in der Beschriftung verwenden|Exclure l'étiquette de la légende|Escludi etichetta dalla didascalia|Label uitsluiten van bijschrift|Excluir rótulo da legenda|Excluir el rótulo del título
+Fields updated|Felder aktualisiert|Champs mis à jour|Campi aggiornati|Velden bijgewerkt|Campos atualizados|Campos actualizados
+Figure|Abbildung|Figure|Figura|Figuur|Figura|Figura
+First column|Erste Spalte|Première colonne|Prima colonna|Eerste kolom|Primeira coluna|Primera columna
+Fixed column width|Feste Spaltenbreite|Largeur de colonne fixe|Larghezza colonna fissa|Vaste kolombreedte|Largura de coluna fixa|Ancho de columna fijo
+Formula|Formel|Formule|Formula|Formule|Fórmula|Fórmula
+Formula...|Formel...|Formule...|Formula...|Formule...|Fórmula...|Fórmula...
+Formula:|Formel:|Formule :|Formula:|Formule:|Fórmula:|Fórmula:
+Function:|Funktion:|Fonction :|Funzione:|Functie:|Função:|Función:
+Grayscale|Graustufen|Nuances de gris|Scala di grigi|Grijswaarden|Escala de cinzentos|Escala de grises
+Grid|Gitternetz|Grille|Griglia|Raster|Grelha|Cuadrícula
+Height, width and scale of the picture|Höhe, Breite und Skalierung des Bildes|Hauteur, largeur et échelle de l'image|Altezza, larghezza e scala dell'immagine|Hoogte, breedte en schaal van de afbeelding|Altura, largura e escala da imagem|Alto, ancho y escala de la imagen
+Hexagon|Sechseck|Hexagone|Esagono|Zeshoek|Hexágono|Hexágono
+How would you describe this picture to someone who cannot see it?|Wie würden Sie dieses Bild jemandem beschreiben, der es nicht sehen kann?|Comment décririez-vous cette image à quelqu'un qui ne peut pas la voir ?|Come descriveresti questa immagine a chi non può vederla?|Hoe zou u deze afbeelding beschrijven aan iemand die haar niet kan zien?|Como descreveria esta imagem a alguém que não a pode ver?|¿Cómo describiría esta imagen a alguien que no puede verla?
+Indent from left:|Einzug von links:|Retrait à gauche :|Rientro da sinistra:|Inspringen vanaf links:|Recuo à esquerda:|Sangría desde la izquierda:
+Insert caption...|Beschriftung einfügen...|Insérer une légende...|Inserisci didascalia...|Bijschrift invoegen...|Inserir legenda...|Insertar título...
+Insert table of figures...|Abbildungsverzeichnis einfügen...|Insérer une table des illustrations...|Inserisci indice delle figure...|Lijst met afbeeldingen invoegen...|Inserir índice de ilustrações...|Insertar tabla de ilustraciones...
+Inside borders|Rahmenlinien innen|Bordures intérieures|Bordi interni|Binnenranden|Margens interiores|Bordes interiores
+Inside horizontal border|Innere horizontale Rahmenlinie|Bordure horizontale intérieure|Bordo orizzontale interno|Horizontale binnenrand|Margem horizontal interior|Borde horizontal interior
+Inside vertical border|Innere vertikale Rahmenlinie|Bordure verticale intérieure|Bordo verticale interno|Verticale binnenrand|Margem vertical interior|Borde vertical interior
+Label:|Bezeichnung:|Étiquette :|Etichetta:|Label:|Rótulo:|Rótulo:
+Last column|Letzte Spalte|Dernière colonne|Ultima colonna|Laatste kolom|Última coluna|Última columna
+List|Liste|Liste|Elenco|Lijst|Lista|Lista
+Lock aspect ratio|Seitenverhältnis sperren|Verrouiller les proportions|Blocca proporzioni|Hoogte-breedteverhouding vergrendelen|Bloquear proporção|Bloquear relación de aspecto
+Mark as decorative|Als dekorativ markieren|Marquer comme décoratif|Segna come decorativo|Markeren als decoratief|Marcar como decorativo|Marcar como decorativo
+No style|Kein Format|Aucun style|Nessuno stile|Geen stijl|Sem estilo|Sin estilo
+No table of figures entries found.|Keine Einträge für das Abbildungsverzeichnis gefunden.|Aucune entrée de table des illustrations trouvée.|Nessuna voce trovata per l'indice delle figure.|Geen items voor de lijst met afbeeldingen gevonden.|Não foram encontradas entradas para o índice de ilustrações.|No se encontraron entradas para la tabla de ilustraciones.
+Original size:|Originalgröße:|Taille d'origine :|Dimensioni originali:|Oorspronkelijke grootte:|Tamanho original:|Tamaño original:
+Other:|Andere:|Autre :|Altro:|Anders:|Outro:|Otro:
+Oval|Oval|Ovale|Ovale|Ovaal|Oval|Óvalo
+Oval with frame|Oval mit Rahmen|Ovale avec cadre|Ovale con cornice|Ovaal met kader|Oval com moldura|Óvalo con marco
+Paragraph marks|Absatzmarken|Marques de paragraphe|Segni di paragrafo|Alineamarkeringen|Marcas de parágrafo|Marcas de párrafo
+Paste function|Funktion einfügen|Coller une fonction|Incolla funzione|Functie plakken|Colar função|Pegar función
+Percent|Prozent|Pourcentage|Percentuale|Procent|Percentagem|Porcentaje
+Picture border...|Bildrahmen...|Bordure de l'image...|Bordo immagine...|Afbeeldingsrand...|Limite da imagem...|Borde de imagen...
+Picture saved|Bild gespeichert|Image enregistrée|Immagine salvata|Afbeelding opgeslagen|Imagem guardada|Imagen guardada
+Picture styles|Bildformatvorlagen|Styles d'image|Stili immagine|Afbeeldingsstijlen|Estilos de imagem|Estilos de imagen
+Pictures without transparency are stored as JPEG.|Bilder ohne Transparenz werden als JPEG gespeichert.|Les images sans transparence sont enregistrées en JPEG.|Le immagini senza trasparenza vengono salvate come JPEG.|Afbeeldingen zonder transparantie worden als JPEG opgeslagen.|As imagens sem transparência são guardadas como JPEG.|Las imágenes sin transparencia se guardan como JPEG.
+Plain Table|Einfache Tabelle|Tableau simple|Tabella semplice|Eenvoudige tabel|Tabela simples|Tabla normal
+Position|Position|Position|Posizione|Positie|Posição|Posición
+Preferred width:|Bevorzugte Breite:|Largeur préférée :|Larghezza preferita:|Voorkeursbreedte:|Largura preferida:|Ancho preferido:
+Print (220 ppi)|Druck (220 ppi)|Impression (220 ppp)|Stampa (220 ppi)|Afdrukken (220 ppi)|Impressão (220 ppp)|Impresión (220 ppp)
+Recolor:|Neu einfärben:|Recolorier :|Ricolora:|Opnieuw kleuren:|Recolorir:|Volver a colorear:
+Reduces the resolution of pictures to make the document smaller|Verringert die Auflösung der Bilder, um das Dokument zu verkleinern|Réduit la résolution des images pour alléger le document|Riduce la risoluzione delle immagini per ridurre le dimensioni del documento|Verlaagt de resolutie van afbeeldingen om het document kleiner te maken|Reduz a resolução das imagens para diminuir o documento|Reduce la resolución de las imágenes para que el documento sea más pequeño
+References: ABOVE, BELOW, LEFT, RIGHT, cells such as A1 or ranges such as A1:B3|Bezüge: ABOVE, BELOW, LEFT, RIGHT, Zellen wie A1 oder Bereiche wie A1:B3|Références : ABOVE, BELOW, LEFT, RIGHT, cellules comme A1 ou plages comme A1:B3|Riferimenti: ABOVE, BELOW, LEFT, RIGHT, celle come A1 o intervalli come A1:B3|Verwijzingen: ABOVE, BELOW, LEFT, RIGHT, cellen zoals A1 of bereiken zoals A1:B3|Referências: ABOVE, BELOW, LEFT, RIGHT, células como A1 ou intervalos como A1:B3|Referencias: ABOVE, BELOW, LEFT, RIGHT, celdas como A1 o rangos como A1:B3
+Replaces the picture and keeps its size and format|Ersetzt das Bild und behält Größe und Format bei|Remplace l'image en conservant sa taille et sa mise en forme|Sostituisce l'immagine mantenendo dimensioni e formato|Vervangt de afbeelding en behoudt grootte en opmaak|Substitui a imagem e mantém o tamanho e o formato|Reemplaza la imagen y conserva su tamaño y formato
+Reset|Zurücksetzen|Réinitialiser|Reimposta|Opnieuw instellen|Repor|Restablecer
+Reset picture|Bild zurücksetzen|Rétablir l'image|Reimposta immagine|Afbeelding opnieuw instellen|Repor imagem|Restablecer imagen
+Resolution:|Auflösung:|Résolution :|Risoluzione:|Resolutie:|Resolução:|Resolución:
+Rounded corners|Abgerundete Ecken|Coins arrondis|Angoli arrotondati|Afgeronde hoeken|Cantos arredondados|Esquinas redondeadas
+Rounded frame|Abgerundeter Rahmen|Cadre arrondi|Cornice arrotondata|Afgerond kader|Moldura arredondada|Marco redondeado
+Rounded with shadow|Abgerundet mit Schatten|Arrondi avec ombre|Arrotondato con ombra|Afgerond met schaduw|Arredondado com sombra|Redondeado con sombra
+Saturation:|Sättigung:|Saturation :|Saturazione:|Verzadiging:|Saturação:|Saturación:
+Save as picture...|Als Bild speichern...|Enregistrer en tant qu'image...|Salva come immagine...|Opslaan als afbeelding...|Guardar como imagem...|Guardar como imagen...
+Select the paragraphs to convert first.|Markieren Sie zuerst die umzuwandelnden Absätze.|Sélectionnez d'abord les paragraphes à convertir.|Seleziona prima i paragrafi da convertire.|Selecteer eerst de alinea's die u wilt converteren.|Selecione primeiro os parágrafos a converter.|Seleccione primero los párrafos que desea convertir.
+Semicolons|Semikolons|Points-virgules|Punti e virgola|Puntkomma's|Pontos e vírgulas|Puntos y comas
+Separate text at:|Text trennen bei:|Séparer le texte au niveau des :|Separa testo con:|Tekst scheiden bij:|Separar texto em:|Separar texto en:
+Separator:|Trennzeichen:|Séparateur :|Separatore:|Scheidingsteken:|Separador:|Separador:
+Sepia|Sepia|Sépia|Seppia|Sepia|Sépia|Sepia
+Set transparent color|Transparente Farbe bestimmen|Définir une couleur transparente|Imposta colore trasparente|Transparante kleur instellen|Definir cor transparente|Definir color transparente
+Sharpen:|Schärfen:|Accentuer :|Nitidezza:|Verscherpen:|Aumentar nitidez:|Enfocar:
+Soften:|Weichzeichnen:|Adoucir :|Sfocatura:|Verzachten:|Suavizar:|Suavizar:
+Show page numbers|Seitenzahlen anzeigen|Afficher les numéros de page|Mostra numeri di pagina|Paginanummers weergeven|Mostrar números de página|Mostrar números de página
+Simple Table|Einfache Tabelle mit Linien|Tableau avec lignes|Tabella con linee|Tabel met lijnen|Tabela com linhas|Tabla con líneas
+Simple frame|Einfacher Rahmen|Cadre simple|Cornice semplice|Eenvoudig kader|Moldura simples|Marco simple
+Soft shadow|Weicher Schatten|Ombre douce|Ombra morbida|Zachte schaduw|Sombra suave|Sombra suave
+Split table|Tabelle teilen|Fractionner le tableau|Dividi tabella|Tabel splitsen|Dividir tabela|Dividir tabla
+Splits the table above the row of the cursor|Teilt die Tabelle über der Zeile mit dem Cursor|Fractionne le tableau au-dessus de la ligne du curseur|Divide la tabella sopra la riga del cursore|Splitst de tabel boven de rij van de cursor|Divide a tabela acima da linha do cursor|Divide la tabla encima de la fila del cursor
+Table Grid|Tabellenraster|Grille du tableau|Griglia tabella|Tabelraster|Grelha da tabela|Tabla con cuadrícula
+Table Properties|Tabelleneigenschaften|Propriétés du tableau|Proprietà tabella|Tabeleigenschappen|Propriedades da tabela|Propiedades de tabla
+Table of Figures|Abbildungsverzeichnis|Table des illustrations|Indice delle figure|Lijst met afbeeldingen|Índice de ilustrações|Tabla de ilustraciones
+Table properties...|Tabelleneigenschaften...|Propriétés du tableau...|Proprietà tabella...|Tabeleigenschappen...|Propriedades da tabela...|Propiedades de tabla...
+Table styles|Tabellenformatvorlagen|Styles de tableau|Stili tabella|Tabelstijlen|Estilos de tabela|Estilos de tabla
+The document has no captions of this kind. Insert a caption first.|Das Dokument enthält keine Beschriftungen dieser Art. Fügen Sie zuerst eine Beschriftung ein.|Le document ne contient aucune légende de ce type. Insérez d'abord une légende.|Il documento non contiene didascalie di questo tipo. Inserisci prima una didascalia.|Het document bevat geen bijschriften van deze soort. Voeg eerst een bijschrift in.|O documento não tem legendas deste tipo. Insira primeiro uma legenda.|El documento no tiene títulos de este tipo. Inserte primero un título.
+The document has no pictures.|Das Dokument enthält keine Bilder.|Le document ne contient aucune image.|Il documento non contiene immagini.|Het document bevat geen afbeeldingen.|O documento não tem imagens.|El documento no tiene imágenes.
+Thick frame|Dicker Rahmen|Cadre épais|Cornice spessa|Dik kader|Moldura grossa|Marco grueso
+Thin frame|Dünner Rahmen|Cadre fin|Cornice sottile|Dun kader|Moldura fina|Marco fino
+Total row|Ergebniszeile|Ligne Total|Riga totale|Totaalrij|Linha de totais|Fila de totales
+Transparency|Transparenz|Transparence|Trasparenza|Transparantie|Transparência|Transparencia
+Transparency:|Transparenz:|Transparence :|Trasparenza:|Transparantie:|Transparência:|Transparencia:
+Update fields|Felder aktualisieren|Mettre à jour les champs|Aggiorna campi|Velden bijwerken|Atualizar campos|Actualizar campos
+Updates formulas, caption numbers and tables of figures|Aktualisiert Formeln, Beschriftungsnummern und Abbildungsverzeichnisse|Met à jour les formules, les numéros de légende et les tables des illustrations|Aggiorna formule, numeri delle didascalie e indici delle figure|Werkt formules, bijschriftnummers en lijsten met afbeeldingen bij|Atualiza fórmulas, números de legendas e índices de ilustrações|Actualiza fórmulas, números de títulos y tablas de ilustraciones
+Washout|Ausgewaschen|Délavé|Sbiadito|Vervaagd|Desbotado|Decolorar
+Web (150 ppi)|Web (150 ppi)|Web (150 ppp)|Web (150 ppi)|Web (150 ppi)|Web (150 ppp)|Web (150 ppp)
+White frame with shadow|Weißer Rahmen mit Schatten|Cadre blanc avec ombre|Cornice bianca con ombra|Wit kader met schaduw|Moldura branca com sombra|Marco blanco con sombra

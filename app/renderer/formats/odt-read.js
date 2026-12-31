@@ -22,6 +22,7 @@ import { addBookmark } from '../bookmarks.js';
 import { makeRevision } from '../revisions.js';
 import { applyTextBoxProps, createTextBox, DEFAULT_WIDTH } from '../textboxes.js';
 import { fromMathml, mathFromTree } from '../math.js';
+import { createSeq, fieldSpan, seqKindOf } from '../captions.js';
 import { FormatError, cleanProperties } from './txtp.js';
 import { t } from '../i18n.js';
 
@@ -412,6 +413,10 @@ class OdtReader {
         const start = parseInt(attr(s, 'start-value') || '', 10);
         if (Number.isFinite(start)) this.noteFormats[`${kind}Start`] = start + 1;
         if (kind === 'foot' && attr(s, 'start-numbering-at')) this.noteFormats.footRestart = attr(s, 'start-numbering-at') === 'page' ? 'page' : 'continuous';
+        // what ODF cannot say (Words' own attributes): footnotes below the text, endnotes per section
+        const WS = 'urn:padoffice:wordspace:1.0';
+        if (kind === 'foot' && s.getAttributeNS(WS, 'footnotes-position') === 'text') this.noteFormats.footPos = 'text';
+        if (kind === 'end' && s.getAttributeNS(WS, 'endnotes-position') === 'section') this.noteFormats.endPos = 'section';
         Object.assign(this.noteFormats, cleanNoteFormats(this.noteFormats));
         continue;
       }
@@ -768,6 +773,16 @@ class OdtReader {
           out.append(el('br'));
           break;
         case 'span': {
+          const formula = node.getAttributeNS('urn:padoffice:wordspace:1.0', 'formula');
+          if (formula) {
+            const span = fieldSpan(formula, node.textContent.trim());
+            if (span) {
+              const nf = node.getAttributeNS('urn:padoffice:wordspace:1.0', 'number-format');
+              if (nf) span.dataset.numberFormat = nf.slice(0, 20);
+              out.append(span);
+              break;
+            }
+          }
           const style = this.style('text', attr(node, 'style-name'));
           // a named text style (directly or as the parent of the automatic style) is a character style
           const namedText = style && !style.auto ? style.name : style?.parent || null;
@@ -811,6 +826,19 @@ class OdtReader {
           const holder = el('div');
           await this.blocks(child(node, 'note-body') || node, holder, depth + 1, { inNote: true });
           out.append(createMark(kind, holder.innerHTML, (attr(child(node, 'note-citation'), 'label') || '').trim()));
+          break;
+        }
+        case 'sequence': {
+          // a caption number (Writer's numbering range): Figure, Table, Illustration, Drawing, ...
+          const kind = seqKindOf(attr(node, 'name')) || (/^(illustration|drawing|zeichnung|abbildung)$/i.test(attr(node, 'name') || '') ? 'figure' : null);
+          if (kind) {
+            const format = { A: 'upper', a: 'lower', I: 'roman', i: 'lowerRoman' }[attr(node, 'num-format')] || '';
+            const span = createSeq(kind, format);
+            span.textContent = node.textContent.trim() || '1';
+            out.append(span);
+          } else {
+            out.append(node.textContent);
+          }
           break;
         }
         case 'page-number':
@@ -1049,14 +1077,29 @@ class OdtReader {
     if (w && w > 0 && w < 15000) img.setAttribute('width', String(Math.round(w / PX_PT)));
     if (h && h > 0 && h < 15000) img.setAttribute('height', String(Math.round(h / PX_PT)));
     const anchor = attr(node, 'anchor-type');
+    const gs = this.style('graphic', attr(node, 'style-name'));
+    const gp = child(gs?.raw, 'graphic-properties');
     if (anchor && anchor !== 'as-char') {
-      const gs = this.style('graphic', attr(node, 'style-name'));
-      const gp = child(gs?.raw, 'graphic-properties');
       const wrap = attr(gp, 'wrap');
-      if (wrap && wrap !== 'none' && wrap !== 'run-through') {
-        img.dataset.wrap = attr(gp, 'horizontal-pos') === 'right' || wrap === 'left' ? 'right' : 'left';
+      const hpos = attr(gp, 'horizontal-pos');
+      if (wrap === 'none') {
+        // top and bottom
+        img.dataset.wrap = 'block';
+        if (hpos === 'center' || hpos === 'right') img.dataset.align = hpos;
+      } else if (wrap === 'run-through') {
+        img.dataset.wrap = attr(gp, 'run-through') === 'background' ? 'behind' : 'front';
+        img.dataset.offsetX = String(Math.round((lengthPt(attr(node, 'x')) || 0) / PX_PT));
+        img.dataset.offsetY = String(Math.round((lengthPt(attr(node, 'y')) || 0) / PX_PT));
+      } else if (wrap) {
+        img.dataset.wrap = hpos === 'right' || wrap === 'left' ? 'right' : 'left';
       }
     }
+    // the frame's border and shadow
+    const border = attr(gp, 'border');
+    const bm = border && /^([\d.]+)(pt|cm|mm|in|px)\s+(solid|double|dotted|dashed)\s+(#[0-9a-f]{6})$/i.exec(border.trim());
+    if (bm) img.style.border = `${Math.max(1, Math.round(lengthPt(bm[1] + bm[2]) / PX_PT))}px ${bm[3]} ${bm[4]}`;
+    const shadow = attr(gp, 'shadow');
+    if (shadow && shadow !== 'none') img.style.boxShadow = '4px 4px 8px rgba(0, 0, 0, 0.4)';
     const title = child(node, 'desc') || child(node, 'title');
     if (title?.textContent) img.setAttribute('alt', title.textContent.slice(0, 2000));
     return img;
@@ -1191,7 +1234,14 @@ class OdtReader {
     if (attr(tp, 'align') === 'center') {
       table.style.marginLeft = 'auto';
       table.style.marginRight = 'auto';
+    } else if (attr(tp, 'align') === 'right') {
+      table.style.marginLeft = 'auto';
+      table.style.marginRight = '0px';
+    } else if (lengthPt(attr(tp, 'margin-left')) > 0) {
+      table.style.marginLeft = `${Math.round(lengthPt(attr(tp, 'margin-left')) / PX_PT)}px`;
     }
+    const title = child(node, 'title')?.textContent.trim();
+    if (title) table.setAttribute('data-title', title.slice(0, 500));
     const columns = [];
     const rows = [];
     const collect = (parent, header) => {
@@ -1224,6 +1274,7 @@ class OdtReader {
       const rp = child(rs?.raw, 'table-row-properties');
       const h = lengthPt(attr(rp, 'row-height') || attr(rp, 'min-row-height'));
       if (h) tr.style.height = `${Math.round(h / PX_PT)}px`;
+      if (attr(rp, 'keep-together') === 'always') tr.style.breakInside = 'avoid';
       let column = 0;
       for (const c of r.children) {
         if (c.localName === 'covered-table-cell') {
@@ -1263,6 +1314,15 @@ class OdtReader {
     }
     const bg = attr(cp, 'background-color');
     if (bg && bg !== 'transparent' && color(bg)) s.backgroundColor = color(bg);
+    // cell margins other than the default (left and right)
+    const left = attr(cp, 'padding-left');
+    if (left) {
+      const px = Math.round(lengthPt(left) / 0.75);
+      if (Number.isFinite(px) && px >= 0 && px <= 100) {
+        s.paddingLeft = `${px}px`;
+        s.paddingRight = `${Math.round((lengthPt(attr(cp, 'padding-right') || left) || 0) / 0.75)}px`;
+      }
+    }
     const va = attr(cp, 'vertical-align');
     if (va === 'middle') s.verticalAlign = 'middle';
     else if (va === 'bottom') s.verticalAlign = 'bottom';

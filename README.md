@@ -1,4 +1,4 @@
-# AUTEVICO Bureau Words 0.5.2
+# AUTEVICO Bureau Words 0.5.3
 
 **AUTEVICO Bureau Words** (kurz **Words**) ist die Textverarbeitung von **AUTEVICO Bureau**. Die
 Oberfläche ist in HTML und JavaScript geschrieben, das Programm darum herum in Rust mit
@@ -6,7 +6,7 @@ Oberfläche ist in HTML und JavaScript geschrieben, das Programm darum herum in 
 werden vorbereitet. Words ist der Nachfolger von WordSpace (Electron) und TextPAD (C++/Qt) und
 liest deren Dateien. Lizenz: GNU General Public License v3 oder neuer.
 
-> **Status:** Version 0.5.2 (frühe Entwicklungsversion). Funktionen und Oberfläche entsprechen
+> **Status:** Version 0.5.3 (frühe Entwicklungsversion). Funktionen und Oberfläche entsprechen
 > WordSpace 0.3.2; was noch fehlt, steht unter „Noch offen“.
 
 ## Starten und bauen
@@ -80,7 +80,7 @@ Vordergrund- und Monochrom-Ebene sowie rundem Symbol, iOS randlos ohne Transpare
 Akzentfarbe der Oberfläche ist das dunklere Grün `#00853a` (ausreichender Kontrast für weiße
 Schrift), im dunklen Design `#00cc66`.
 
-## Funktionen (Stand 0.5.2)
+## Funktionen (Stand 0.5.3)
 
 | Bereich | Stand |
 |---|---|
@@ -139,9 +139,12 @@ Schrift), im dunklen Design `#00cc66`.
 | Sprache des Textes: die Statusleiste zeigt die Sprache an der Cursorposition bzw. der Markierung („Mehrere Sprachen“, wenn sie gemischt ist; durchgestrichen bei „Nicht prüfen“); ein Klick darauf oder Überprüfen → Sprache öffnet die Auswahl (über 70 Sprachen und Varianten, mit Suche), „Rechtschreibung und Grammatik nicht prüfen“, „Als Standard festlegen“ (Sprache des Dokuments); ein Dokument kann beliebig viele Sprachen enthalten; Rechtschreibung und Thesaurus folgen der Sprache jedes Wortes; gespeichert in `.wsd`/`.txtp`, DOCX (`w:lang`, `w:noProof`), ODT (`fo:language`) und RTF (`\lang`, `\noproof`) | umgesetzt (0.5.0) |
 | Thesaurus (Überprüfen → Thesaurus, Umschalt+F7): Bereich rechts mit den Bedeutungen und Synonymen des Wortes am Cursor; Klick auf ein Synonym schlägt es nach, „Einfügen“ ersetzt das Wort (Großschreibung wird übernommen), Zurück-Schaltfläche, Sprachauswahl, alphabetische Liste, wenn das Wort fehlt; gebeugte Formen werden über die Affixregeln des Hunspell-Wörterbuchs auf ihre Grundform zurückgeführt („schnellere“ → „schnell“, „houses“ → „house“; bei mehreren Grundformen alle mit ihren Bedeutungen); im Kontextmenü eines Wortes bis zu sechs Synonyme; Thesauri von LibreOffice (MyThes) für Deutsch, Englisch, Französisch, Italienisch, Spanisch und Portugiesisch (PT, BR), für Niederländisch aus dem Open Dutch WordNet und dem niederländischen Wiktionary (beide CC BY-SA 4.0, umgewandelt von `tools/odwn-thesaurus.mjs` und `tools/wiktionary-thesaurus.mjs`; rund 100 000 Einträge, Bedeutungen mit kurzer Erklärung), dazu die Thesauri des Systems unter Linux | umgesetzt (0.5.0; Grundformen und Niederländisch 0.5.1) |
 | Export als HTML (Datei → Als HTML exportieren): eine Webseite in einer Datei, die Browser ohne weitere Dateien anzeigen – Bilder eingebettet, wahlweise Audio und Video (als Player), Kopf- und Fußzeile, Kommentare (als Liste mit Verweisen), Fuß- und Endnoten, Formatvorlagen, Sprache und Dokumenteigenschaften; Breite wie die Seite oder wie das Fenster; das Dokument behält seine Datei und sein Format | umgesetzt (0.5.0) |
-| Fuß- und Endnoten wie in Word, Writer und Pages: Dialog „Fuß- und Endnote“ (Verweise → Fußnoten, oder Rechtsklick auf eine Marke) mit Position (Seitenende oder unterhalb des Textes), Zahlenformat (1, I, i, a, A, Symbole), Beginnen bei, Nummerierung fortlaufend oder je Seite neu, benutzerdefinierte Zeichen (z. B. *, †) und Trennlinie (Länge, Stärke, Farbe); Fußnoten in Endnoten umwandeln und umgekehrt (einzeln oder alle, auch vertauschen), Nächste/Vorherige Fuß- bzw. Endnote, „Notizen anzeigen“; alles in `.wsd`/`.txtp`, DOCX, ODT und RTF gespeichert | umgesetzt (0.5.2) |
+| Fuß- und Endnoten wie in Word, Writer und Pages: Dialog „Fuß- und Endnote“ (Verweise → Fußnoten, oder Rechtsklick auf eine Marke) mit Position (Fußnoten am Seitenende oder unterhalb des Textes, Endnoten am Dokument- oder Abschnittsende), Zahlenformat (1, I, i, a, A, Symbole), Beginnen bei, Nummerierung fortlaufend oder je Seite neu, benutzerdefinierte Zeichen (z. B. *, †) und Trennlinie (Länge, Stärke, Farbe); Fußnoten in Endnoten umwandeln und umgekehrt (einzeln oder alle, auch vertauschen), Nächste/Vorherige Fuß- bzw. Endnote, „Notizen anzeigen“; alles in `.wsd`/`.txtp`, DOCX, ODT und RTF gespeichert | umgesetzt (0.5.2; Endnoten am Abschnittsende und Trennlinie in RTF 0.5.3) |
 | Listen und Überschriften wie in Word und Writer: Überschriftennummerierung (1 / 1.1, 1. / 1.1., I. / A. / 1., „Kapitel 1“, „Artikel I / Abschnitt 1.01“ oder selbst definiert mit 9 Ebenen; Writers „Kapitelnummerierung“), Überschrift ohne Nummer („Eintrag ohne Nummer“), Listeneintrag nach oben/unten verschieben (Alt+Umschalt+↑/↓), Nummern in Text umwandeln; Nummern auch im Inhaltsverzeichnis, in den PDF-Lesezeichen und im HTML-/EPUB-/Text-Export; gespeichert in `.wsd`/`.txtp`, DOCX (verknüpfte Liste), ODT (`text:outline-style`) und RTF | umgesetzt (0.5.2) |
-| Export als LaTeX (Datei → Als LaTeX exportieren): `.tex`-Datei für pdfLaTeX, XeLaTeX und LuaLaTeX oder ZIP-Archiv mit den Bildern (z. B. für Overleaf) – Seitenformat und Ränder, Sprache (babel), Überschriften mit der Nummerierung des Dokuments, Zeichen- und Absatzformat, Listen mit ihren Zahlenformaten, Tabellen mit verbundenen Zellen und Zellfarben, Bilder, Links und Textmarken, Fuß- und Endnoten mit ihren Optionen, Formeln, Textspalten, Textfelder, Initialen, Inhaltsverzeichnis, Kopf- und Fußzeile mit Seitenzahlen, Wasserzeichen, Seitenfarbe und Dokumenteigenschaften | umgesetzt (0.5.2) |
+| Export als LaTeX (Datei → Als LaTeX exportieren): `.tex`-Datei für pdfLaTeX, XeLaTeX und LuaLaTeX oder ZIP-Archiv mit den Bildern (z. B. für Overleaf) – Seitenformat und Ränder, Sprache (babel), Überschriften mit der Nummerierung des Dokuments, Zeichen- und Absatzformat, Listen mit ihren Zahlenformaten, Tabellen mit verbundenen Zellen und Zellfarben, Bilder, Links und Textmarken, Fuß- und Endnoten mit ihren Optionen, Formeln, Textspalten, Textfelder, Initialen, Inhaltsverzeichnis, Kopf- und Fußzeile mit Seitenzahlen, Wasserzeichen, Seitenfarbe und Dokumenteigenschaften; seit 0.5.3 auch Bilder in allen Formaten (umgewandelt in PNG, mit Bildformatvorlage), Textumfluss (`wrapfig`), Beschriftungen und Abbildungsverzeichnisse, Tabstopps (`tabto`), Kommentare am Rand (`marginnote`), Änderungsverfolgung mit Autoren (`changes`), Zeicheneffekte und Schriftarten (XeLaTeX/LuaLaTeX) | umgesetzt (0.5.2; Erweiterungen 0.5.3) |
+| Tabellen wie in Word, Writer und Pages (0.5.3): **Tabellenformatvorlagen** (Kontext-Tab *Tabelle* → Tabellenformatvorlagen: Tabellenraster, einfache Tabellen sowie *Hell*, *Liste*, *Gitternetz* und *Dunkel* in sechs Farben, mit Vorschau) und **Optionen** Kopfzeile, Ergebniszeile, gebänderte Zeilen und Spalten, erste und letzte Spalte; **Tabelleneigenschaften** (Ausrichtung links/zentriert/rechts, Einzug, bevorzugte Breite, Zellenbegrenzungen, „Zeilenwechsel auf Seiten zulassen“, Alternativtext/Titel); **AutoAnpassen** (an Inhalt, an Fenster, feste Spaltenbreite), Zeilen und Spalten gleichmäßig verteilen, Tabelle teilen und löschen; Menü **Rahmenlinien** für Zellen (alle, außen, innen, je Seite, keine); **Text in Tabelle** und **Tabelle in Text** umwandeln (Tabstopps, Semikolons, Kommas, Absatzmarken oder eigenes Zeichen); **Formeln** in Zellen wie in Word (`=SUM(ABOVE)`, `AVERAGE`, `MIN`, `MAX`, `COUNT`, `PRODUCT`, `ABS`, `ROUND`, `INT`, Bezüge wie `A1:B3`, LEFT/RIGHT/BELOW, Zahlenformate) mit **Felder aktualisieren** (F9); alles in `.wsd`/`.txtp`, DOCX (Tabellenformat als Zellformat, `w:jc`, `w:tblInd`, `w:tblLayout`, `w:tblCellMar`, `w:tblLook`, `w:tblCaption`, `w:cantSplit`, Formeln als `=`-Felder), ODT und RTF | umgesetzt (0.5.3) |
+| Bilder wie in Word, Writer und Pages (0.5.3): Kontext-Tab *Bild* mit **Korrekturen** (Helligkeit, Kontrast, Schärfen und Weichzeichnen), **Farbe** (Graustufen, Sepia, Ausgewaschen, Schwarzweiß, Sättigung, Einfärben), **Transparenz** und **transparente Farbe bestimmen**, **Bild ändern** (Größe und Format bleiben), **Bild zurücksetzen**, **Als Bild speichern**; **Bildformatvorlagen** (Rahmen dünn/einfach/dick/weiß mit Schatten, abgerundete Ecken, weicher Schatten, Oval, Akzentrahmen), **Bildrahmen** (Linie, Breite, Farbe); **Auf Form zuschneiden** (Ellipse, abgerundetes Rechteck, Dreieck, Raute, Sechseck); Dialog **Größe** (Höhe, Breite, Skalierung, Seitenverhältnis sperren, Originalgröße); Textumfluss **oben und unten** und **Position** (links, zentriert, rechts); **Alternativtext** (mit „Als dekorativ markieren“); **Bilder komprimieren** (E-Mail 96, Web 150, Druck 220 ppi, ein Bild oder alle) | umgesetzt (0.5.3) |
+| Beschriftungen und Verzeichnisse (Verweise → Beschriftungen): **Beschriftung einfügen** für Abbildungen, Tabellen und Formeln (Bezeichnung, Nummernformat 1/A/a/I/i, Position über oder unter dem Element, Bezeichnung weglassen) mit automatischer Nummerierung; **Abbildungsverzeichnis** (Abbildungen, Tabellen oder Formeln, mit Seitenzahlen, wird mit F9 aktualisiert); gespeichert als `SEQ`-Felder in DOCX und RTF, als `text:sequence` in ODT | umgesetzt (0.5.3) |
 | Mobile Geräte: Oberfläche für Touch und schmale Bildschirme (Menüband scrollt, Seite in Seitenbreite, sichere Bereiche bei Notch und Home-Indikator), Dateien über die Dateiauswahl des Systems | vorbereitet (0.4.0; noch nicht auf Geräten erprobt) |
 
 ## Noch offen
@@ -166,11 +169,18 @@ Schrift), im dunklen Design `#00cc66`.
   schwarzer Linie um weiße Buchstaben; noch nicht umgesetzt sind u. a. Zeilennummern, Zeilenabstand
   „mindestens“ (wird als „genau“ behandelt), Bundsteg und gespiegelte Ränder, gedrehter oder
   vertikaler Text, Bild-Wasserzeichen und Effektrahmen (ClipArt-Seitenränder)
-- Noten: Endnoten stehen immer am Dokumentende (nicht am Abschnittsende); „unterhalb des Textes“
-  kennt ODT nicht (dort stehen Fußnoten am Seitenende), die Trennlinie speichert RTF nicht
-- LaTeX-Export: Bilder außer PNG und JPEG erscheinen als Rahmen mit ihrem Alternativtext;
-  Textumfluss, Kommentare, Änderungsverfolgung (es gilt der Text wie angenommen), Zeicheneffekte
-  außer Kapitälchen und Tabstopps werden nicht übertragen; Schriftarten bleiben die von LaTeX
+- Noten: Endnoten „am Ende des Abschnitts“ stehen am Ende ihres Spaltenabschnitts (Words kennt keine
+  anderen Abschnitte); „unterhalb des Textes“ und „Abschnittsende“ speichert ODT mit eigenen
+  Attributen (LibreOffice zeigt dort Fußnoten am Seitenende und Endnoten am Dokumentende)
+- LaTeX-Export: zentrierte und dezimale Tabstopps werden wie linke gesetzt; Zeicheneffekte werden
+  angenähert (Kontur, Schatten und Relief mit `contour`, Betonungszeichen als Unterstreichung);
+  eigene Schriftarten nur mit XeLaTeX/LuaLaTeX und wenn sie installiert sind; Absätze, die kürzer als
+  ein umflossenes Bild sind, stehen neben dem Bild nicht, sondern darunter
+- Tabellen und Bilder: Tabellenformatvorlagen werden beim Speichern als Zellformat geschrieben (Word
+  und Writer zeigen sie richtig, kennen aber nicht die Vorlage); abgerundete Ecken und ovale Bilder
+  werden in ODT, RTF und LaTeX in das Bild gerechnet; RTF speichert weder Tabellentitel noch die
+  Position eines Bildes mit Umfluss oben und unten; Bildeffekte wie Leuchten, 3D-Drehung, künstlerische
+  Effekte und Freistellen fehlen
 - Ziehen von Text: der automatische UI-Test kann das Ablegen der Web-Ansicht nicht auslösen
   (WebDriver); geprüft werden die Ereignisse einzeln
 - Linux-Pakete (DEB, RPM, AppImage) werden nicht signiert

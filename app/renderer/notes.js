@@ -21,7 +21,7 @@ import { formatNumber } from './numbering.js';
 export const NOTE_FORMATS = ['arabic', 'roman', 'lowerRoman', 'lower', 'upper', 'symbols'];
 
 export function defaultNoteFormats() {
-  return { foot: 'arabic', end: 'roman', footStart: 1, endStart: 1, footRestart: 'continuous', footPos: 'page', ruleLength: 33, ruleWidth: 0.75, ruleColor: '#000000' };
+  return { foot: 'arabic', end: 'roman', footStart: 1, endStart: 1, footRestart: 'continuous', footPos: 'page', endPos: 'document', ruleLength: 33, ruleWidth: 0.75, ruleColor: '#000000' };
 }
 
 // The options with checked values (from a file, or of an older version with only foot and end).
@@ -36,6 +36,7 @@ export function cleanNoteFormats(raw) {
     endStart: Math.round(num(raw.endStart, 1, 9999, 1)),
     footRestart: raw.footRestart === 'page' ? 'page' : 'continuous',
     footPos: raw.footPos === 'text' ? 'text' : 'page',
+    endPos: raw.endPos === 'section' ? 'section' : 'document',
     ruleLength: Math.round(num(raw.ruleLength, 0, 100, 33)),
     ruleWidth: Math.round(num(raw.ruleWidth, 0, 6, 0.75) * 100) / 100,
     ruleColor: /^#[0-9a-f]{6}$/i.test(raw.ruleColor || '') ? raw.ruleColor.toLowerCase() : '#000000',

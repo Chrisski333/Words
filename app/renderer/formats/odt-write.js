@@ -7,6 +7,9 @@
 // automatic styles (P1, T1, ...); the paragraph styles become named styles in styles.xml. The
 // master page carries the page layout and the headers and footers (page numbers as fields).
 
+import { cellTextFormat } from '../tables.js';
+import { SEQ_NAMES } from '../captions.js';
+import { bakePictureStyle, pictureStyleOf } from '../images.js';
 import { isSection, odtSectionProps, parseColumns } from '../columns.js';
 import { ZipWriter } from './zip.js';
 import { imageToPngBase64, tableGrid, cssColorToHex, cleanProperties } from './txtp.js';
@@ -295,6 +298,8 @@ class OdtWriter {
     this.lang = /^[a-zA-Z]{2,3}(-[a-zA-Z0-9]{2,8})*$/.test(doc.lang || '') ? doc.lang : 'de-DE';
     this.fonts = new Set();
     this.changes = [];       // <text:changed-region> of tracked changes
+    this.sequences = new Set();  // the sequences of caption numbers (Figure, Table, Equation)
+    this.sequenceCount = 0;
     this.media = [];
     this.formulas = [];  // formula objects: {name, xml}
     this.pictureCount = 0;
@@ -459,6 +464,21 @@ class OdtWriter {
         if (context.space) context.space.space = false;
         continue;
       }
+      if (tag === 'SPAN' && child.dataset.seq && SEQ_NAMES[child.dataset.seq]) {
+        // a caption number: a sequence field of Writer
+        const name = SEQ_NAMES[child.dataset.seq];
+        const numFormat = { upper: 'A', lower: 'a', roman: 'I', lowerRoman: 'i' }[child.dataset.seqFormat] || '1';
+        this.sequences.add(name);
+        out += `<text:sequence text:ref-name="ref${name}${++this.sequenceCount}" text:name="${name}" text:formula="ooow:${name}+1" style:num-format="${numFormat}">${esc(child.textContent)}</text:sequence>`;
+        if (context.space) context.space.space = false;
+        continue;
+      }
+      if (tag === 'SPAN' && child.dataset.formula) {
+        // a formula in a table cell: its result (Writer's text documents have no cell formulas of Word)
+        const inner = await this.inline(child, mergeFormat(format, child), context, depth + 1);
+        out += `<text:span ws:formula="${esc(child.dataset.formula)}"${child.dataset.numberFormat ? ` ws:number-format="${esc(child.dataset.numberFormat)}"` : ''}>${inner}</text:span>`;
+        continue;
+      }
       if (tag === 'A' && child.getAttribute('href')) {
         const inner = await this.inline(child, mergeFormat(format, child), context, depth + 1);
         out += `<text:a xlink:type="simple" xlink:href="${esc(child.getAttribute('href'))}">${inner}</text:a>`;
@@ -589,16 +609,27 @@ class OdtWriter {
       }
     }
     const content = this.contentWidthPx();
+    [...table.querySelectorAll(':scope > colgroup > col')].forEach((col, i) => {
+      if (i >= widths.length || widths[i]) return;
+      const v = col.style.width || '';
+      if (v.endsWith('px')) widths[i] = parseFloat(v);
+      else if (v.endsWith('%')) widths[i] = content * parseFloat(v) / 100 * (table.style.width?.endsWith('%') ? parseFloat(table.style.width) / 100 : 1);
+    });
     const unknown = widths.filter((w) => !w).length;
     const rest = Math.max(40 * unknown, content - widths.reduce((a, b) => a + b, 0));
     for (let i = 0; i < widths.length; i++) if (!widths[i]) widths[i] = rest / unknown;
     const total = widths.reduce((a, b) => a + b, 0);
     let tp = `style:width="${pt(Math.min(total, 100000) * PX_PT)}"`;
     if (table.style.width?.endsWith('%')) tp += ` style:rel-width="${parseFloat(table.style.width)}%"`;
-    tp += table.style.marginLeft === 'auto' && table.style.marginRight === 'auto' ? ' table:align="center"' : ' table:align="left"';
+    const ml = table.style.marginLeft;
+    if (ml === 'auto') tp += table.style.marginRight === 'auto' ? ' table:align="center"' : ' table:align="right"';
+    else if (parseFloat(ml) > 0) tp += ` table:align="left" fo:margin-left="${pt(parseFloat(ml) * PX_PT)}"`;
+    else tp += ' table:align="left"';
     if (pageBreak) tp += ' fo:break-before="page"';
     const tableStyle = this.auto('table', 'Table', `<style:table-properties ${tp}/>`);
     let xml = `<table:table table:name="Table${n}" table:style-name="${tableStyle}">`;
+    const title = table.getAttribute('data-title');
+    if (title) xml += `<table:title>${esc(title)}</table:title>`;
     for (const w of widths) {
       xml += `<table:table-column table:style-name="${this.auto('table-column', 'Col', `<style:table-column-properties style:column-width="${pt(w * PX_PT)}"/>`)}"/>`;
     }
@@ -608,7 +639,9 @@ class OdtWriter {
     for (let r = 0; r < grid.rows; r++) {
       if (r === 0 && headerRows) xml += '<table:table-header-rows>';
       const h = parseFloat(rows[r]?.style.height);
-      const rowStyle = h ? ` table:style-name="${this.auto('table-row', 'Row', `<style:table-row-properties style:min-row-height="${pt(h * PX_PT)}"/>`)}"` : '';
+      const keep = rows[r]?.style.breakInside === 'avoid';
+      const rp = `${h ? ` style:min-row-height="${pt(h * PX_PT)}"` : ''}${keep ? ' fo:keep-together="always"' : ''}`;
+      const rowStyle = rp ? ` table:style-name="${this.auto('table-row', 'Row', `<style:table-row-properties${rp}/>`)}"` : '';
       xml += `<table:table-row${rowStyle}>`;
       for (let c = 0; c < grid.columns; c++) {
         const cell = grid.taken[r]?.[c];
@@ -633,6 +666,7 @@ class OdtWriter {
         } else {
           for (const x of cell.childNodes) holder.append(x.cloneNode(true));
         }
+        cellTextFormat(cell, holder);
         let body = await this.blocks(holder, depth + 1, { ...context, inCell: true });
         if (!body) body = '<text:p text:style-name="Standard"/>';
         xml += `<table:table-cell table:style-name="${this.cellStyle(cell)}" office:value-type="string"${spans}>${body}</table:table-cell>`;
@@ -645,7 +679,11 @@ class OdtWriter {
 
   cellStyle(cell) {
     const s = cell.style;
-    let a = ' fo:padding="0.049cm"';
+    // the cell margins of the table (left and right), else LibreOffice's default
+    const side = parseFloat(s.paddingLeft);
+    let a = Number.isFinite(side) && side >= 0
+      ? ` fo:padding-top="0.049cm" fo:padding-bottom="0.049cm" fo:padding-left="${pt(side * PX_PT)}" fo:padding-right="${pt((parseFloat(s.paddingRight) || side) * PX_PT)}"`
+      : ' fo:padding="0.049cm"';
     const bg = cssColorToHex(s.backgroundColor);
     if (bg) a += ` fo:background-color="${bg}"`;
     if (s.verticalAlign === 'middle') a += ' style:vertical-align="middle"';
@@ -721,7 +759,10 @@ class OdtWriter {
   // ---- pictures and notes -------------------------------------------------
 
   async picture(img) {
-    const data = await imageToPngBase64(img.getAttribute('src'));
+    // rounded corners and ovals are drawn into the picture (Writer's frames have no corner radius)
+    const st = pictureStyleOf(img);
+    const baked = st.radius ? await bakePictureStyle(img) : null;
+    const data = await imageToPngBase64(baked ? baked.src : img.getAttribute('src'));
     if (!data) return '';
     const n = ++this.pictureCount;
     const name = `Pictures/image${n}.png`;
@@ -729,6 +770,10 @@ class OdtWriter {
     let w = parseFloat(img.getAttribute('width')) || img.naturalWidth || 100;
     let h = parseFloat(img.getAttribute('height')) || img.naturalHeight || 100;
     if (!img.getAttribute('height') && img.naturalWidth) h = w * img.naturalHeight / img.naturalWidth;
+    if (baked) {
+      w = baked.width;
+      h = baked.height;
+    }
     const max = this.contentWidthPx();
     if (w > max) {
       h = h * max / w;
@@ -737,14 +782,28 @@ class OdtWriter {
     const wrap = img.dataset.wrap;
     let anchor = 'as-char';
     let gp = 'style:vertical-pos="top" style:vertical-rel="baseline"';
+    let position = '';
     if (wrap === 'left' || wrap === 'right') {
       anchor = 'char';
       gp = `style:wrap="${wrap === 'left' ? 'right' : 'left'}" style:number-wrapped-paragraphs="no-limit" style:horizontal-pos="${wrap}" ` +
         'style:horizontal-rel="paragraph" style:vertical-pos="top" style:vertical-rel="paragraph" fo:margin-left="6pt" fo:margin-right="6pt" fo:margin-bottom="4pt"';
+    } else if (wrap === 'block') {
+      // top and bottom: no text beside the picture
+      anchor = 'char';
+      const align = ['center', 'right'].includes(img.dataset.align) ? img.dataset.align : 'left';
+      gp = `style:wrap="none" style:horizontal-pos="${align}" style:horizontal-rel="paragraph" style:vertical-pos="top" style:vertical-rel="paragraph" fo:margin-top="4pt" fo:margin-bottom="4pt"`;
+    } else if (wrap === 'behind' || wrap === 'front') {
+      // behind or in front of the text at its offset from the paragraph
+      anchor = 'char';
+      gp = `style:wrap="run-through" style:run-through="${wrap === 'behind' ? 'background' : 'foreground'}" style:horizontal-pos="from-left" ` +
+        'style:horizontal-rel="paragraph" style:vertical-pos="from-top" style:vertical-rel="paragraph"';
+      position = ` svg:x="${pt((parseFloat(img.dataset.offsetX) || 0) * PX_PT)}" svg:y="${pt((parseFloat(img.dataset.offsetY) || 0) * PX_PT)}"`;
     }
+    if (!baked && st.border) gp += ` fo:border="${pt(st.border.width * PX_PT)} ${st.border.style === 'dotted' || st.border.style === 'dashed' ? st.border.style : 'solid'} ${cssColorToHex(st.border.color) || '#000000'}"`;
+    if (!baked && st.shadow) gp += ' style:shadow="#808080 0.1cm 0.1cm" draw:shadow-opacity="60%"';
     const style = this.auto('graphic', 'fr', `<style:graphic-properties ${gp}/>`, ' style:parent-style-name="Graphics"');
     const alt = img.getAttribute('alt');
-    return `<draw:frame draw:style-name="${style}" draw:name="Image${n}" text:anchor-type="${anchor}" svg:width="${pt(w * PX_PT)}" svg:height="${pt(h * PX_PT)}" draw:z-index="${n}">` +
+    return `<draw:frame draw:style-name="${style}" draw:name="Image${n}" text:anchor-type="${anchor}"${position} svg:width="${pt(w * PX_PT)}" svg:height="${pt(h * PX_PT)}" draw:z-index="${n}">` +
       `<draw:image xlink:href="${name}" xlink:type="simple" xlink:show="embed" xlink:actuate="onLoad"/>${alt ? `<svg:desc>${esc(alt)}</svg:desc>` : ''}</draw:frame>`;
   }
 
@@ -838,8 +897,8 @@ class OdtWriter {
     xml += '<style:style style:name="Graphics" style:family="graphic"><style:graphic-properties text:anchor-type="as-char" svg:y="0cm" style:vertical-pos="top" style:vertical-rel="baseline"/></style:style>';
     xml += outlineStyle(this.doc.page?.headingNumbering);
     const formats = cleanNoteFormats(this.doc.noteFormats || defaultNoteFormats());
-    xml += `<text:notes-configuration text:note-class="footnote" text:default-style-name="Footnote" style:num-format="${NOTE_FORMATS[formats.foot] || '1'}" text:start-value="${formats.footStart - 1}" text:footnotes-position="page" text:start-numbering-at="${formats.footRestart === 'page' ? 'page' : 'document'}"/>` +
-      `<text:notes-configuration text:note-class="endnote" text:default-style-name="Endnote" style:num-format="${NOTE_FORMATS[formats.end] || 'I'}" text:start-value="${formats.endStart - 1}"/>`;
+    xml += `<text:notes-configuration text:note-class="footnote" text:default-style-name="Footnote" style:num-format="${NOTE_FORMATS[formats.foot] || '1'}" text:start-value="${formats.footStart - 1}" text:footnotes-position="page"${formats.footPos === 'text' ? ' ws:footnotes-position="text"' : ''} text:start-numbering-at="${formats.footRestart === 'page' ? 'page' : 'document'}"/>` +
+      `<text:notes-configuration text:note-class="endnote" text:default-style-name="Endnote" style:num-format="${NOTE_FORMATS[formats.end] || 'I'}" text:start-value="${formats.endStart - 1}"${formats.endPos === 'section' ? ' ws:endnotes-position="section"' : ''}/>`;
     return xml;
   }
 
@@ -864,7 +923,7 @@ class OdtWriter {
 
     const content = `<?xml version="1.0" encoding="UTF-8"?>\n<office:document-content ${NS}>${fontDecls}` +
       `<office:automatic-styles>${this.scopes.content.xml.join('')}</office:automatic-styles>` +
-      `<office:body><office:text>${this.changes.length || doc.trackChanges ? `<text:tracked-changes text:track-changes="${doc.trackChanges ? 'true' : 'false'}">${this.changes.join('')}</text:tracked-changes>` : ''}${body}</office:text></office:body></office:document-content>`;
+      `<office:body><office:text>${this.changes.length || doc.trackChanges ? `<text:tracked-changes text:track-changes="${doc.trackChanges ? 'true' : 'false'}">${this.changes.join('')}</text:tracked-changes>` : ''}${this.sequences.size ? `<text:sequence-decls>${[...this.sequences].map((n) => `<text:sequence-decl text:display-outline-level="0" text:name="${n}"/>`).join('')}</text:sequence-decls>` : ''}${body}</office:text></office:body></office:document-content>`;
     const styles = `<?xml version="1.0" encoding="UTF-8"?>\n<office:document-styles ${NS}>${fontDecls}` +
       `<office:styles>${named}</office:styles>` +
       `<office:automatic-styles>${this.pageLayout(hasHeader, hasFooter)}${this.scopes.styles.xml.join('')}</office:automatic-styles>` +

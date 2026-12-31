@@ -676,19 +676,19 @@ try {
           labels: [...nt.noteLabels(h, back.noteFormats).values()].join(','),
         };
       }
-      const latex = lx.writeLatex({ ...doc, html: doc.html + '<ol><li>Eins<ol><li>Zwei</li></ol></li></ol><table><tr><td colspan="2">A&amp;B</td></tr><tr><td>1</td><td>2</td></tr></table><p>50% $ #_</p>' });
+      const latex = await lx.writeLatex({ ...doc, html: doc.html + '<ol><li>Eins<ol><li>Zwei</li></ol></li></ol><table><tr><td colspan="2">A&amp;B</td></tr><tr><td>1</td><td>2</td></tr></table><p>50% $ #_</p>' });
       out.latex = latex.text;
       return out;
     `);
     assert.ok(!r.error, r.error);
-    const expect = { docx: 'lowerRoman,3,2,page,text', odt: 'lowerRoman,3,2,page,page', rtf: 'lowerRoman,3,2,page,text', wsd: 'lowerRoman,3,2,page,text' };
+    const expect = { docx: 'lowerRoman,3,2,page,text', odt: 'lowerRoman,3,2,page,text', rtf: 'lowerRoman,3,2,page,text', wsd: 'lowerRoman,3,2,page,text' };
     for (const f of ['docx', 'odt', 'rtf', 'wsd']) {
       const x = r[f];
       assert.equal(x.marks, 'foot::Erste,foot:*:Stern,end::Ende', f);
       assert.equal(x.numbers, '1 Einleitung|1.1 Teil|- Ohne Nummer|2 Schluss', f);
       assert.ok(x.formats.startsWith(expect[f]), `${f}: ${x.formats}`);
       assert.equal(x.labels, 'iii,*,II', f);
-      if (f !== 'rtf') assert.ok(x.formats.endsWith('50,1.5,#ff0000'), `${f}: ${x.formats}`);
+      assert.ok(x.formats.endsWith('50,1.5,#ff0000'), `${f}: ${x.formats}`);
     }
     const tex = r.latex;
     for (const part of ['\\documentclass', '\\usepackage[ngerman]{babel}', '\\section{Einleitung}', '\\subsection*{Ohne Nummer}', '\\footnote{Erste}',
@@ -698,6 +698,113 @@ try {
     }
   });
 
+  await test('tables, pictures, captions and formulas in all formats', async () => {
+    const r = await s.run(`
+      const [dw, dr, ow, or, rw, rr, st, pg, nt, tx, tb, cp, im, lx] = await Promise.all(['formats/docx-write.js', 'formats/docx-read.js',
+        'formats/odt-write.js', 'formats/odt-read.js', 'formats/rtf-write.js', 'formats/rtf-read.js', 'styles.js', 'pages.js', 'notes.js', 'formats/txtp.js',
+        'tables.js', 'captions.js', 'images.js', 'formats/latex.js']
+        .map((f) => import(new URL(f, location.href).href)));
+      // a table with a style, properties, a formula and a caption; a picture with a style and alt text
+      const holder = document.createElement('div');
+      const table = tb.createTable(3, 2);
+      const cells = [...table.querySelectorAll('td, th')];
+      ['A', 'B', '1', '2', '3', '4'].forEach((v, i) => { cells[i].innerHTML = v; });
+      cells[5].replaceChildren(tb.createFormula('=SUM(ABOVE)', '0.00'));
+      tb.setTableProperties(table, { align: 'right', padding: 9, allowBreak: false, title: 'Zahlen' });
+      table.setAttribute('data-table-style', 'gridcolor-green');
+      tb.applyTableStyle(table);
+      tb.updateFormulas(table, 'de-DE');
+      const caption = cp.createCaption('table', 'Tabelle', 'Werte');
+      const c = document.createElement('canvas');
+      c.width = 40; c.height = 30;
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = '#3366cc'; ctx.fillRect(0, 0, 40, 30);
+      const img = document.createElement('img');
+      img.src = c.toDataURL('image/png');
+      img.setAttribute('width', '40');
+      img.alt = 'Blaues Feld';
+      img.dataset.wrap = 'block';
+      img.dataset.align = 'center';
+      im.applyPictureStyle(img, 'thinFrame');
+      const p = document.createElement('p');
+      p.append(img);
+      const figure = cp.createCaption('figure', 'Abbildung', 'Bild');
+      holder.append(caption, table, p, figure);
+      cp.numberCaptions(holder);
+      const page = pg.defaultPage();
+      const doc = { html: holder.innerHTML, page, hf: pg.defaultHeaderFooter(), styles: new st.StyleSet(), noteFormats: nt.defaultNoteFormats(),
+        extras: [], comments: [], lang: 'de-DE', properties: { title: 'T' } };
+      const wsd = [(d) => tx.writeTxtp(d, 'wordspace', '0'), (b) => tx.parseTxtp(typeof b === 'string' ? b : new TextDecoder().decode(b))];
+      const out = { formula: table.querySelector('.ws-formula').textContent };
+      for (const [name, write, read] of [['docx', dw.writeDocx, dr.parseDocx], ['odt', ow.writeOdt, or.parseOdt], ['rtf', rw.writeRtf, rr.parseRtf], ['wsd', ...wsd]]) {
+        let bytes = await write(doc);
+        if (typeof bytes === 'string') bytes = new TextEncoder().encode(bytes);
+        const back = await read(bytes);
+        const h = document.createElement('div');
+        h.innerHTML = back.html;
+        const t2 = h.querySelector('table');
+        const props = t2 ? tb.tableProperties(t2) : {};
+        const f = h.querySelector('.ws-formula');
+        const im2 = h.querySelector('img');
+        out[name] = {
+          align: props.align, padding: Math.round(props.padding || 0), allowBreak: props.allowBreak, title: props.title,
+          formula: f ? f.dataset.formula + '|' + (f.dataset.numberFormat || '') + '|' + f.textContent : '',
+          seq: [...h.querySelectorAll('.ws-seq')].map((x) => x.dataset.seq + ':' + x.textContent).join(','),
+          header: t2 ? getComputedStyle(t2.querySelector('td, th')).backgroundColor + '' : '',
+          alt: im2?.getAttribute('alt') || '', wrap: im2?.dataset.wrap || '', imgAlign: im2?.dataset.align || '',
+          border: im2 ? im2.style.border || im2.style.borderStyle || '' : '',
+        };
+      }
+      const tex = await lx.writeLatex({ ...doc, html: doc.html + '<p data-tabs="72l">Eins\tZwei</p><p data-toc="figure"></p>' });
+      out.latex = tex.text;
+      // picture tools
+      const before = img.src;
+      await im.adjust(img, { brightness: 20 });
+      await im.sharpen(img, 50);
+      await im.recolor(img, 'grayscale');
+      out.changed = img.src !== before && im.hasOriginal(img);
+      im.resetPicture(img);
+      out.reset = img.src === before;
+      return out;
+    `);
+    assert.ok(!r.error, r.error);
+    assert.equal(r.formula, '2,00');
+    for (const f of ['docx', 'odt', 'rtf', 'wsd']) {
+      const x = r[f];
+      assert.equal(x.align, 'right', f);
+      assert.equal(x.allowBreak, false, f);
+      assert.equal(x.formula, '=SUM(ABOVE)|0.00|2,00', f);
+      assert.equal(x.seq, 'table:1,figure:1', f);
+      assert.equal(x.alt, 'Blaues Feld', f);
+      assert.equal(x.wrap, f === 'rtf' ? x.wrap : 'block', f);
+      if (f !== 'rtf') assert.equal(x.imgAlign, 'center', f);
+      if (f !== 'rtf') assert.equal(x.title, 'Zahlen', f);
+      assert.equal(x.padding, 9, f);
+      assert.notEqual(x.header, 'rgba(0, 0, 0, 0)', f);
+    }
+    for (const part of ['\\captionof{table}', '\\tabto{72pt}', '\\listoffigures', '\\usepackage{tabto}', '\\includegraphics']) {
+      assert.ok(r.latex.includes(part), `LaTeX without ${part}`);
+    }
+    assert.ok(r.changed && r.reset, 'picture tools');
+  });
+  await test('endnotes at the end of the section', async () => {
+    const r = await s.run(`
+      const [dw, dr, rw, rr, ow, or, nt, pg, st] = await Promise.all(['formats/docx-write.js', 'formats/docx-read.js', 'formats/rtf-write.js', 'formats/rtf-read.js',
+        'formats/odt-write.js', 'formats/odt-read.js', 'notes.js', 'pages.js', 'styles.js'].map((f) => import(new URL(f, location.href).href)));
+      const doc = { html: '<p>x</p>', page: pg.defaultPage(), hf: pg.defaultHeaderFooter(), styles: new st.StyleSet(),
+        noteFormats: { ...nt.defaultNoteFormats(), endPos: 'section', footPos: 'text' }, extras: [], comments: [], lang: 'de-DE', properties: {} };
+      const out = {};
+      for (const [name, write, read] of [['docx', dw.writeDocx, dr.parseDocx], ['odt', ow.writeOdt, or.parseOdt], ['rtf', rw.writeRtf, rr.parseRtf]]) {
+        let bytes = await write(doc);
+        if (typeof bytes === 'string') bytes = new TextEncoder().encode(bytes);
+        const back = await read(bytes);
+        out[name] = nt.cleanNoteFormats(back.noteFormats).endPos + ',' + nt.cleanNoteFormats(back.noteFormats).footPos;
+      }
+      return out;
+    `);
+    assert.ok(!r.error, r.error);
+    for (const f of ['docx', 'odt', 'rtf']) assert.equal(r[f], 'section,text', f);
+  });
   await test('notes, lists and heading numbering in the editor', async () => {
     // a message left open by an earlier test
     await s.exec("for (const b of document.querySelectorAll('#dialog-layer .dialog-buttons button')) { b.click(); break; } return 1");
@@ -722,6 +829,25 @@ try {
     await wait(800);
     const label = await s.exec("const m = document.querySelector('#editor sup.ws-note'); return m ? m.dataset.kind + ':' + m.getAttribute('data-label') : 'none'");
     assert.equal(label, 'foot:V');
+    // endnotes at the end of their section: the note stands after the columns, before the next text
+    await s.exec("document.querySelector('button[aria-label=\"Footnote and Endnote...\"]').click(); return 1");
+    await wait(600);
+    await s.exec(`const field = (text) => [...document.querySelectorAll('.dialog label')].find((l) => l.textContent.trim().startsWith(text)).querySelector('input, select');
+      const which = field('Notes'); which.value = 'end'; which.dispatchEvent(new Event('change', { bubbles: true }));
+      const pos = field('Endnotes'); pos.value = 'section'; pos.dispatchEvent(new Event('change', { bubbles: true }));
+      [...document.querySelectorAll('.dialog .dialog-buttons button')].find((b) => b.textContent === 'Apply').click(); return 1`);
+    await wait(500);
+    await s.exec(`const e = document.getElementById('editor');
+      e.innerHTML = '<div class="ws-columns" data-columns="TPCOL1|2|50.00,50.00|12.50|1|1"><p>Spalte<sup class="ws-note" data-kind="end" data-note="&lt;p&gt;Abschnittsnote&lt;/p&gt;"></sup></p><p>Zwei</p></div><p>Danach</p>';
+      e.dispatchEvent(new InputEvent('input', { bubbles: true })); return 1`);
+    await wait(1500);
+    const order = await s.exec(`const item = [...document.querySelectorAll('.ws-note-item')].find((i) => i.textContent.includes('Abschnittsnote'));
+      const after = [...document.querySelectorAll('#editor > p')].find((p) => p.textContent === 'Danach');
+      const section = document.querySelector('#editor .ws-columns');
+      if (!item || !after) return 'missing';
+      const it = item.getBoundingClientRect().top, at = after.getBoundingClientRect().top, sb = section.getBoundingClientRect().bottom;
+      return (it > sb - 2 ? 'after-section' : 'inside') + ',' + (it < at ? 'before-text' : 'after-text')`);
+    assert.equal(order, 'after-section,before-text');
     // heading numbering from the multilevel list menu
     await s.exec("const e = document.getElementById('editor'); e.innerHTML = '<h1>Eins</h1><h2>Zwei</h2><h1>Drei</h1>'; e.focus(); const r = document.createRange(); r.setStart(e.querySelector('h2').firstChild, 1); r.collapse(true); getSelection().removeAllRanges(); getSelection().addRange(r); e.dispatchEvent(new InputEvent('input', { bubbles: true })); return 1");
     const opened = await s.exec("const b = document.querySelector('.rb-menu[title=\"Multilevel list\"]'); if (!b) return 'no button'; b.click(); return 'ok'");

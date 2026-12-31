@@ -26,6 +26,7 @@ import { createMath, fromOmml, mathFromTree } from '../math.js';
 import { FormatError, cleanProperties } from './txtp.js';
 import { THICK_LINE, underlineCss } from './docx-write.js';
 import { t } from '../i18n.js';
+import { fieldInstruction, fieldSpan } from '../captions.js';
 
 const MAX_DEPTH = 16;
 const MAX_ELEMENTS = 2_000_000;
@@ -1011,8 +1012,10 @@ class DocxReader {
         }
         case 'fldSimple': {
           const instr = (attr(node, 'instr') || '').trim().split(/\s+/)[0].toUpperCase();
+          const special = fieldSpan(attr(node, 'instr'), node.textContent.trim());
           if (instr === 'PAGE') out.append('{PAGE}');
           else if (instr === 'NUMPAGES' || instr === 'SECTIONPAGES') out.append('{PAGES}');
+          else if (special) out.append(special);
           else await this.inline(node, out, depth + 1, state);
           break;
         }
@@ -1072,6 +1075,13 @@ class DocxReader {
           if (instr === 'PAGE' || instr === 'NUMPAGES' || instr === 'SECTIONPAGES') {
             out.append(instr === 'PAGE' ? '{PAGE}' : '{PAGES}');
             state.field.skip = true;
+          } else {
+            // caption numbers (SEQ) and formulas (=): the result goes into their span
+            const special = fieldSpan(state.field.instr);
+            if (special) {
+              out.append(special);
+              state.field.container = special;
+            }
           }
         } else if (type === 'end') state.field = null;
         continue;
@@ -1081,6 +1091,10 @@ class DocxReader {
         continue;
       }
       if (state.field?.skip) continue;
+      if (state.field?.container) {
+        if (name === 't') state.field.container.append(node.textContent);
+        continue;
+      }
       if (target === out && ['t', 'delText', 'tab', 'sym', 'noBreakHyphen', 'softHyphen', 'br', 'cr'].includes(name)) target = spanFor();
       switch (name) {
         case 'delText':
@@ -1165,6 +1179,7 @@ class DocxReader {
     if (num(val(endPr, 'numStart'))) f.endStart = num(val(endPr, 'numStart'));
     if (val(footPr, 'numRestart')) f.footRestart = val(footPr, 'numRestart') === 'eachPage' ? 'page' : 'continuous';
     if (val(footPr, 'pos')) f.footPos = val(footPr, 'pos') === 'beneathText' ? 'text' : 'page';
+    if (val(endPr, 'pos')) f.endPos = val(endPr, 'pos') === 'sectEnd' ? 'section' : 'document';
     Object.assign(f, cleanNoteFormats(f));
   }
 
@@ -1275,6 +1290,11 @@ class DocxReader {
         const align = anchor.getElementsByTagNameNS('*', 'positionH')[0];
         const a = align ? child(align, 'align')?.textContent : null;
         img.dataset.wrap = a === 'right' || a === 'outside' ? 'right' : 'left';
+      } else if (anchor.getElementsByTagNameNS('*', 'wrapTopAndBottom')[0]) {
+        // top and bottom: alone between the lines
+        img.dataset.wrap = 'block';
+        const align = child(anchor.getElementsByTagNameNS('*', 'positionH')[0], 'align')?.textContent;
+        if (align === 'center' || align === 'right') img.dataset.align = align;
       } else if (anchor.getElementsByTagNameNS('*', 'wrapNone')[0]) {
         // behind or in front of the text, at its offset (kept for .wsd/.txtp)
         img.dataset.wrap = attr(anchor, 'behindDoc') === '1' ? 'behind' : 'front';
@@ -1286,6 +1306,29 @@ class DocxReader {
         img.dataset.offsetX = offset('positionH');
         img.dataset.offsetY = offset('positionV');
       }
+    }
+    // picture style: border, rounded corners or oval, shadow
+    const spPr = node.getElementsByTagNameNS('*', 'spPr')[0];
+    if (spPr) {
+      const geom = child(spPr, 'prstGeom');
+      const prst = attr(geom, 'prst');
+      const w = Number(img.getAttribute('width')) || 100;
+      const h = Number(img.getAttribute('height')) || w;
+      if (prst === 'ellipse') img.style.borderRadius = '50%';
+      else if (prst === 'roundRect') {
+        const gd = geom.getElementsByTagNameNS('*', 'gd')[0];
+        const adj = /val\s+(\d+)/.exec(attr(gd, 'fmla') || '')?.[1];
+        img.style.borderRadius = `${Math.round(Math.min(w, h) * (adj ? Number(adj) : 16667) / 100000)}px`;
+      }
+      const ln = child(spPr, 'ln');
+      const lineColor = attr(ln?.getElementsByTagNameNS('*', 'srgbClr')[0], 'val');
+      if (ln && !child(ln, 'noFill') && (lineColor || child(ln, 'solidFill'))) {
+        const width = Math.max(1, Math.round(num(attr(ln, 'w'), 9525) * EMU_PX));
+        const dash = attr(child(ln, 'prstDash'), 'val') || '';
+        const style = /dot/i.test(dash) ? 'dotted' : /dash/i.test(dash) ? 'dashed' : 'solid';
+        img.style.border = `${width}px ${style} ${color(lineColor) || '#000000'}`;
+      }
+      if (child(child(spPr, 'effectLst'), 'outerShdw')) img.style.boxShadow = '4px 4px 8px rgba(0, 0, 0, 0.4)';
     }
     const docPr = node.getElementsByTagNameNS('*', 'docPr')[0];
     const alt = attr(docPr, 'descr') || attr(docPr, 'title');
@@ -1313,6 +1356,16 @@ class DocxReader {
     }
     const jc = val(tblPr, 'jc');
     if (jc === 'center') { table.style.marginLeft = 'auto'; table.style.marginRight = 'auto'; }
+    else if (jc === 'right' || jc === 'end') { table.style.marginLeft = 'auto'; table.style.marginRight = '0px'; }
+    else {
+      const ind = num(attr(child(tblPr, 'tblInd'), 'w'), 0);
+      if (ind > 0) table.style.marginLeft = `${Math.round(ind * TWIP_PX)}px`;
+    }
+    if (val(tblPr, 'tblLayout') === 'autofit' && !tblW) table.style.width = 'auto';
+    const caption = val(tblPr, 'tblCaption') || val(tblPr, 'tblDescription');
+    if (caption) table.setAttribute('data-title', caption.slice(0, 500));
+    // the cell margins of the table (left/right)
+    const marLeft = num(attr(child(child(tblPr, 'tblCellMar'), 'left') || child(child(tblPr, 'tblCellMar'), 'start'), 'w'));
     const thead = document_createElement('thead');
     const tbody = document_createElement('tbody');
     const starts = [];  // per grid column: the cell that a vertical merge continues
@@ -1322,6 +1375,7 @@ class DocxReader {
       const row = document_createElement('tr');
       const height = num(attr(child(trPr, 'trHeight'), 'val'));
       if (height) row.style.height = `${Math.round(height * TWIP_PX)}px`;
+      if (toggle(trPr, 'cantSplit')) row.style.breakInside = 'avoid';
       let column = num(val(child(tr, 'trPr'), 'gridBefore'), 0);
       for (const tc of [...tr.children].filter((c) => c.localName === 'tc' || c.localName === 'sdt')) {
         const cellNode = tc.localName === 'sdt' ? child(child(tc, 'sdtContent'), 'tc') : tc;
@@ -1359,6 +1413,10 @@ class DocxReader {
         else if (v === 'bottom') cs.verticalAlign = 'bottom';
         const width = grid.slice(column, column + span).reduce((a, b) => a + b, 0);
         if (width > 0) cs.width = `${Math.round(width)}px`;
+        if (marLeft !== null && marLeft !== 108) {
+          cs.paddingLeft = `${Math.round(marLeft * TWIP_PX)}px`;
+          cs.paddingRight = `${Math.round(marLeft * TWIP_PX)}px`;
+        }
         await this.blocks(cellNode, cell, depth + 1, { ...context, inCell: true });
         if (!cell.firstChild) cell.append(document_createElement('p'));
         row.append(cell);

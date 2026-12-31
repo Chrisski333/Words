@@ -19,6 +19,30 @@ import { cleanNoteFormats, defaultNoteFormats, kindOf, labelMarks, noteLabels, n
 import { sanitizeNoteHtml } from './sanitize.js';
 import { layoutTabs } from './formatting.js';
 
+// Places endnotes from y (after the text or a section): {items: [{mark, page, top}], area, end}.
+function placeEndnotes(list, from, heights, step, pageEnd) {
+  let y = from + ENDNOTE_GAP;
+  let page = Math.floor(y / step);
+  if (y > pageEnd(page) - 20) {
+    page++;
+    y = page * step;
+  }
+  const area = { page, top: y };
+  y += NOTE_SEPARATOR;
+  const items = [];
+  for (const mark of list) {
+    const h = heights.get(mark) || 0;
+    page = Math.floor(y / step);
+    if (y + h > pageEnd(page) + 0.5 && y > page * step + 0.5) {
+      page++;
+      y = page * step;
+    }
+    items.push({ mark, page, top: y });
+    y += h;
+  }
+  return { items, area, end: y };
+}
+
 const NOTE_SEPARATOR = 14;  // space above the footnotes of a page (with the short rule)
 const ENDNOTE_GAP = 24;     // space between the text and the endnotes
 
@@ -265,8 +289,21 @@ export class PageView extends EventTarget {
     // depends on the pages of the marks, so this is repeated until it does not change.
     let reserve = [];
     let plan = null;
+    // endnotes at the end of their section (a section with columns), the others after the text
+    const atSectionEnd = cleanNoteFormats(this.noteFormats).endPos === 'section';
+    const sectionNotes = new Map();
+    if (atSectionEnd) {
+      for (const mark of marks) {
+        if (kindOf(mark) !== 'end') continue;
+        const section = mark.closest('.ws-columns');
+        if (!section || !unitIndex.has(section)) continue;
+        if (!sectionNotes.has(section)) sectionNotes.set(section, []);
+        sectionNotes.get(section).push(mark);
+      }
+    }
+    const notesPlan = { sectionNotes, heights };
     for (let pass = 0; pass < 6; pass++) {
-      plan = this.plan(measured, g, reserve);
+      plan = this.plan(measured, g, reserve, notesPlan);
       const next = [];
       for (const [mark, page] of plan.notePages) {
         if (kindOf(mark) !== 'foot') continue;
@@ -276,7 +313,7 @@ export class PageView extends EventTarget {
       const same = next.length === reserve.length && next.every((v, i) => (v || 0) === (reserve[i] || 0));
       reserve = next;
       if (same) break;
-      if (pass === 5) plan = this.plan(measured, g, reserve);
+      if (pass === 5) plan = this.plan(measured, g, reserve, notesPlan);
     }
 
     // Phase 3: write. Spacers first (they do not change the measured points of other units).
@@ -323,30 +360,22 @@ export class PageView extends EventTarget {
       used[page] += heights.get(mark);
     }
     let end = plan.last;
-    const endnotes = marks.filter((m) => kindOf(m) === 'end');
+    const inSections = new Set([...sectionNotes.values()].flat());
+    const endnotes = marks.filter((m) => kindOf(m) === 'end' && !inSections.has(m));
     let endArea = null;
-    if (endnotes.length) {
-      let y = plan.last + ENDNOTE_GAP;
-      let page = Math.floor(y / step);
-      if (y > pageEnd(page) - 20) {
-        page++;
-        y = page * step;
-      }
-      endArea = { page, top: y };
-      y += NOTE_SEPARATOR;
-      for (const mark of endnotes) {
-        const h = heights.get(mark);
-        page = Math.floor(y / step);
-        if (y + h > pageEnd(page) + 0.5 && y > page * step + 0.5) {
-          page++;
-          y = page * step;
-        }
-        items.push({ mark, page, top: y });
-        y += h;
-      }
-      end = Math.max(end, y);
+    const endAreas = [];
+    for (const placed of plan.sectionEndnotes) {
+      items.push(...placed.items);
+      endAreas.push(placed.area);
     }
-    this.notePlacement = { items, areas: areas.filter(Boolean), endArea };
+    if (endnotes.length) {
+      const placed = placeEndnotes(endnotes, plan.last, heights, step, pageEnd);
+      items.push(...placed.items);
+      endArea = placed.area;
+      end = Math.max(end, placed.end);
+    }
+    if (endArea) endAreas.push(endArea);
+    this.notePlacement = { items, areas: areas.filter(Boolean), endArea, endAreas };
 
     this.pageCount = Math.max(1, Math.floor(Math.max(0, end - 1) / step) + 1);
     this.headingPages = plan.headings;
@@ -357,7 +386,7 @@ export class PageView extends EventTarget {
 
   // Where pages begin, for the given room of the footnotes per page (pure computation on the
   // measured clean layout). Returns the pushes, the spacers and the page of every note mark.
-  plan(measured, g, reserve) {
+  plan(measured, g, reserve, notesPlan = null) {
     const step = g.H + PAGE_GAP;
     const C = g.contentH;
     const base = this.editor.root.getBoundingClientRect();
@@ -369,6 +398,8 @@ export class PageView extends EventTarget {
     const headings = [];
     let S = 0;           // the shift of everything after the last push
     let forceNext = false;
+    let notesEnd = 0;    // the end of the endnotes of the last section
+    const sectionEndnotes = [];
     for (let i = 0; i < measured.length; i++) {
       const m = measured[i];
       const u = m.el;
@@ -383,7 +414,7 @@ export class PageView extends EventTarget {
       const local = []; // spacers of this unit: {cleanTop, height}
       if (breakBefore) {
         // A new page after the page of the previous unit.
-        const previousPage = Math.floor((measured[i - 1].finalBottom - 1) / step);
+        const previousPage = Math.floor((Math.max(measured[i - 1].finalBottom, notesEnd) - 1) / step);
         d = Math.max(0, (previousPage + 1) * step - top);
       } else if (top > pageEnd(page) - 0.5) {
         d = (page + 1) * step - top;  // the unit would start in the bottom margin or the gap
@@ -463,10 +494,17 @@ export class PageView extends EventTarget {
           const top = (h.getBoundingClientRect().top - base.top) / z + S;
           headings.push({ el: h, page: Math.max(0, Math.floor((top + 3) / step)) });
         }
+        // the endnotes of the section follow it (the next text starts on a new page after them)
+        const list = notesPlan?.sectionNotes.get(u);
+        if (list?.length) {
+          const placed = placeEndnotes(list, m.finalBottom, notesPlan.heights, step, pageEnd);
+          sectionEndnotes.push(placed);
+          notesEnd = placed.end;
+        }
       }
     }
-    const last = measured.length ? measured[measured.length - 1].finalBottom : 0;
-    return { pushes, spacers, notePages, headings, last };
+    const last = Math.max(measured.length ? measured[measured.length - 1].finalBottom : 0, notesEnd);
+    return { pushes, spacers, notePages, headings, last, sectionEndnotes };
   }
 
   // ---------------------------------------------------------------------------
@@ -605,12 +643,12 @@ export class PageView extends EventTarget {
       this.noteLayer.append(line);
     };
     for (const area of this.notePlacement.areas) rule(area.top, 'foot');
-    if (this.notePlacement.endArea) rule(this.notePlacement.endArea.top + NOTE_SEPARATOR, 'end');
+    for (const area of this.notePlacement.endAreas || []) rule(area.top + NOTE_SEPARATOR, 'end');
   }
 
   // Web and reading view: the notes follow the text.
   clearNotePositions() {
-    this.notePlacement = { items: [], areas: [], endArea: null };
+    this.notePlacement = { items: [], areas: [], endArea: null, endAreas: [] };
     for (const item of this.noteItems.values()) {
       item.style.position = '';
       item.style.top = '';

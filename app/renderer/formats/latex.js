@@ -23,7 +23,8 @@ import { numberHeadings } from '../headings.js';
 import { pageSizeMm } from '../pages.js';
 import { sanitizeFragment } from '../sanitize.js';
 import { definitionOf, renumberLists } from '../lists.js';
-import { dropCapOf, fxTokens } from '../formatting.js';
+import { dropCapOf, fxTokens, parseTabs } from '../formatting.js';
+import { bakePictureStyle } from '../images.js';
 
 const NOTES_NAMES = { de: 'Anmerkungen', en: 'Notes', fr: 'Notes', it: 'Note', nl: 'Noten', pt: 'Notas', es: 'Notas' };
 const BABEL = { de: 'ngerman', en: 'english', fr: 'french', it: 'italian', nl: 'dutch', pt: 'portuguese', es: 'spanish' };
@@ -33,6 +34,8 @@ const COUNTER_FORMATS = { decimal: '\\arabic', 'upper-roman': '\\Roman', 'lower-
 const NOTE_COUNTERS = { arabic: '\\arabic', roman: '\\Roman', lowerRoman: '\\roman', lower: '\\alph', upper: '\\Alph', symbols: '\\fnsymbol' };
 const PAPERS = { A4: 'a4paper', A5: 'a5paper', A3: 'a3paper', Letter: 'letterpaper', Legal: 'legalpaper' };
 const MM_PT = 72.27 / 25.4;
+// a tab in the text, until paragraph() knows the tab stops of its paragraph
+const TAB_MARK = '\uE000';
 
 // Text with the special characters of TeX escaped.
 export function texEscape(text) {
@@ -76,6 +79,10 @@ class LatexWriter {
     const m = doc.page.margins;
     this.textWidth = (w - m.left - m.right) * MM_PT;
     this.numbered = !!doc.page.headingNumbering;
+    this.changeAuthors = new Map();
+    this.commentsWritten = new Set();
+    this.lastCommentNode = new Map();
+    this.fonts = false;
   }
 
   use(name) {
@@ -92,8 +99,9 @@ class LatexWriter {
 
   inlineNode(n, ctx) {
     if (n.nodeType === 3) {
-      const text = ctx.code ? n.data : n.data.replace(/\s+/g, ' ');
-      return texEscape(text);
+      if (ctx.code) return texEscape(n.data);
+      // tabs: a marker that paragraph() turns into a move to the next tab stop
+      return n.data.split('\t').map((part) => texEscape(part.replace(/\s+/g, ' '))).join(TAB_MARK);
     }
     if (n.nodeType !== 1) return '';
     const tag = n.nodeName;
@@ -104,7 +112,14 @@ class LatexWriter {
       return src ? (n.dataset.display === 'block' ? `\n\\[ ${src} \\]\n` : `$${src}$`) : '';
     }
     if (tag === 'IMG') return this.image(n);
-    if (tag === 'DEL') return '';  // tracked deletions: the text as accepted
+    if (tag === 'DEL' || tag === 'INS') {
+      // tracked changes with the changes package (with its author), like Word's markup
+      const inner = this.inline(n, ctx);
+      if (!inner || ctx.inHeading || ctx.inNote) return tag === 'DEL' ? '' : inner;
+      this.use('changes');
+      const author = this.changeAuthor(n.dataset.author);
+      return `\\${tag === 'DEL' ? 'deleted' : 'added'}${author ? `[id=${author}]` : ''}{${inner}}`;
+    }
     if (n.classList.contains('ws-tab')) return '\\quad{}';
     if (n.classList.contains('ws-push') || n.dataset.media) return '';
     if (tag === 'DIV' && n.classList.contains('ws-textbox')) return this.textBox(n);
@@ -120,7 +135,7 @@ class LatexWriter {
     switch (tag) {
       case 'B': case 'STRONG': wrap('\\textbf'); break;
       case 'I': case 'EM': case 'CITE': case 'DFN': wrap('\\textit'); break;
-      case 'U': case 'INS': this.use('ulem'); wrap('\\uline'); break;
+      case 'U': this.use('ulem'); wrap('\\uline'); break;
       case 'S': case 'STRIKE': this.use('ulem'); wrap('\\sout'); break;
       case 'SUP': wrap('\\textsuperscript'); break;
       case 'SUB': wrap('\\textsubscript'); break;
@@ -170,11 +185,76 @@ class LatexWriter {
       this.use('xcolor');
       inner = `{\\setlength{\\fboxsep}{0pt}\\colorbox[HTML]{${background}}{\\strut ${inner}}}`;
     }
+    // character effects (formatting.js): border, outline, shadow, emboss, engrave
+    const fx = fxTokens(n.getAttribute('data-fx'));
+    if (fx.includes('outline')) {
+      this.use('contour');
+      this.use('xcolor');
+      inner = `\\contour{black}{\\textcolor{white}{${inner}}}`;
+    } else if (fx.includes('shadow') || fx.includes('emboss') || fx.includes('engrave')) {
+      this.use('contour');
+      this.use('xcolor');
+      inner = `\\contour{${fx.includes('shadow') ? 'gray' : 'lightgray'}}{${inner}}`;
+    }
+    if (fx.includes('border')) inner = `{\\setlength{\\fboxsep}{1pt}\\fbox{${inner}}}`;
+    if (fx.some((f) => f.startsWith('emph-'))) {
+      this.use('ulem');
+      inner = `\\uline{${inner}}`;
+    }
+    // the font of the text (XeLaTeX and LuaLaTeX, if it is installed)
+    const family = (s.fontFamily || '').split(',')[0].replace(/["']/g, '').trim();
+    if (family && /^[\p{L}\p{N} ._-]{1,60}$/u.test(family)) {
+      this.fonts = true;
+      inner = `\\wsfont{${family}}{${inner}}`;
+    }
+    // a comment: its text in the margin, at the end of the commented text
+    const commentId = Number(n.dataset.comment);
+    if (commentId && !ctx.inNote && !ctx.inHeading && !this.commentsWritten.has(commentId) && this.lastCommentNode.get(commentId) === n) {
+      this.commentsWritten.add(commentId);
+      const notes = (this.doc.comments || []).filter((c) => c.id === commentId || c.parent === commentId);
+      if (notes.length) {
+        this.use('marginnote');
+        this.use('xcolor');
+        const body = notes.map((c) => `\\textbf{${texEscape(c.author || '')}:} ${texEscape(String(c.text || '').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim())}`).join('\\par{}');
+        inner += `\\marginnote{\\raggedright\\scriptsize\\color{gray}${body}}`;
+      }
+    }
     return inner;
+  }
+
+  // The id of an author of tracked changes (\definechangesauthor in the preamble).
+  changeAuthor(name) {
+    const author = String(name || '').trim();
+    if (!author) return '';
+    if (!this.changeAuthors.has(author)) this.changeAuthors.set(author, `A${this.changeAuthors.size + 1}`);
+    return this.changeAuthors.get(author);
   }
 
   label(name) {
     return String(name).replace(/[^A-Za-z0-9:._-]/g, '-').slice(0, 80) || 'mark';
+  }
+
+  // The tabs of a paragraph to its tab stops (tabto): left, centred and decimal stops at their
+  // position, a right stop at the right margin as a fill (with its leader); without stops every 1.25 cm.
+  tabs(text, block) {
+    if (!text.includes(TAB_MARK)) return text;
+    const stops = parseTabs(block.closest('[data-tabs]')?.dataset.tabs);
+    this.use('tabto');
+    let k = 0;
+    const parts = text.split(TAB_MARK);
+    let out = parts[0];
+    for (let i = 1; i < parts.length; i++) {
+      const stop = stops[k++];
+      let cmd;
+      if (!stop) cmd = '\\tab{}';
+      else if (stop.align === 'right' && stop.pos >= this.textWidth - 14) {
+        cmd = { dot: '\\dotfill{}', hyphen: '\\leaders\\hbox to 0.6em{\\hss-\\hss}\\hfill{}', underscore: '\\hrulefill{}' }[stop.leader] || '\\hfill{}';
+      } else {
+        cmd = `\\tabto{${round(stop.pos)}pt}`;
+      }
+      out += cmd + parts[i];
+    }
+    return out;
   }
 
   // ---- notes ----------------------------------------------------------------
@@ -195,6 +275,36 @@ class LatexWriter {
   // ---- pictures and frames --------------------------------------------------
 
   image(img) {
+    const graphic = this.graphic(img);
+    const width = points(img.style.width) || (Number(img.getAttribute('width')) || img.naturalWidth || 0) * 0.75;
+    const w = Math.min(round(width || this.textWidth / 2), round(this.textWidth));
+    switch (img.dataset.wrap) {
+      case 'left': case 'right': {
+        // text around the picture (wrapfig with the number of lines beside it); a paragraph shorter
+        // than the picture would carry the indent into the next ones: the picture stands alone there
+        const height = points(img.style.height) || (Number(img.getAttribute('height')) || 0) * 0.75 ||
+          (img.naturalWidth ? w * img.naturalHeight / img.naturalWidth : w * 0.75);
+        const lines = Math.max(2, Math.ceil(height / 13.6) + 1);
+        const chars = (img.closest('p, li, h1, h2, h3, h4, h5, h6')?.textContent || '').trim().length;
+        const textLines = chars * 5.2 / Math.max(40, this.textWidth - w - 8);
+        if (textLines < lines) {
+          const env = img.dataset.wrap === 'left' ? 'flushleft' : 'flushright';
+          return `\n\\begin{${env}}\n${graphic}\n\\end{${env}}\n`;
+        }
+        this.use('wrapfig');
+        return `\n\\begin{wrapfigure}[${lines}]{${img.dataset.wrap === 'left' ? 'l' : 'r'}}{${round(w + 8)}pt}\n\\centering ${graphic}\n\\end{wrapfigure}\n`;
+      }
+      case 'block': {
+        // alone between the lines
+        const env = img.dataset.align === 'center' ? 'center' : img.dataset.align === 'right' ? 'flushright' : 'flushleft';
+        return `\n\\begin{${env}}\n${graphic}\n\\end{${env}}\n`;
+      }
+      default:
+        return graphic;
+    }
+  }
+
+  graphic(img) {
     const src = img.getAttribute('src') || '';
     const m = /^data:image\/(png|jpe?g|gif|svg\+xml|webp);base64,(.*)$/i.exec(src);
     let width = points(img.style.width) || (Number(img.getAttribute('width')) || img.naturalWidth || 0) * 0.75;
@@ -363,10 +473,23 @@ class LatexWriter {
 
   paragraph(p) {
     if (p.dataset.toc) {
+      const kind = p.dataset.toc;
+      if (kind === 'figure' || kind === 'table') {
+        // a table of figures: LaTeX lists the captions (\captionof) itself
+        if (this.listsWritten.has(kind)) return '';
+        this.listsWritten.add(kind);
+        return kind === 'figure' ? '\\listoffigures\n\n' : '\\listoftables\n\n';
+      }
+      if (kind === 'equation') {
+        const entry = p.querySelector('.ws-toc-text')?.textContent.trim();
+        return entry ? `\\noindent ${texEscape(entry)}\\par\n` : '';
+      }
       if (this.tocWritten) return '';
       this.tocWritten = true;
       return '\\tableofcontents\n\n';
     }
+    const caption = this.caption(p);
+    if (caption) return caption;
     const s = p.style;
     let text = '';
     const drop = dropCapOf(p);
@@ -392,6 +515,7 @@ class LatexWriter {
       }
     }
     if (!text) text = this.inline(p);
+    text = this.tabs(text, p);
     text = text.replace(/(\\\\\n)+$/, '').trim();
     if (this.afterDrop) {
       text += this.afterDrop;
@@ -415,6 +539,30 @@ class LatexWriter {
     const indent = points(s.marginLeft);
     if (indent && indent > 0) return `${before}\\begin{list}{}{\\setlength{\\leftmargin}{${round(indent)}pt}}\\item[]\n${text}\n\\end{list}\n\n${after}`;
     return `${before}${text}\n\n${after}`;
+  }
+
+  // A caption of a figure or table (captions.js) as \captionof: LaTeX numbers it and lists it in
+  // \listoffigures and \listoftables.
+  caption(p) {
+    if (p.dataset.style !== 'caption') return '';
+    const seq = p.querySelector('span.ws-seq[data-seq="figure"], span.ws-seq[data-seq="table"]');
+    if (!seq) return '';
+    const kind = seq.dataset.seq;
+    const copy = p.cloneNode(true);
+    const seqCopy = copy.querySelector('span.ws-seq');
+    // the label before the number and the number itself are LaTeX's
+    let n = copy.firstChild;
+    while (n && n !== seqCopy && !n.contains?.(seqCopy)) {
+      const next = n.nextSibling;
+      n.remove();
+      n = next;
+    }
+    seqCopy.remove();
+    const first = document.createTreeWalker(copy, NodeFilter.SHOW_TEXT).nextNode();
+    if (first) first.data = first.data.replace(/^\s*[:.\u2013\u2014-]?\s*/, '');
+    this.use('caption');
+    const text = this.inline(copy).replace(/(\\\\\n)+$/, '').trim();
+    return `{\\centering\\captionof{${kind}}{${text}}\\par}\n\n`;
   }
 
   blocks(container) {
@@ -482,15 +630,49 @@ class LatexWriter {
 
   // ---- the document -------------------------------------------------------------
 
-  write() {
+  // Pictures LaTeX cannot include (GIF, SVG, WebP, ...) become PNG; picture styles (border,
+  // rounded corners, shadow) are drawn into the picture.
+  async preparePictures(holder) {
+    for (const img of holder.querySelectorAll('img')) {
+      const src = img.getAttribute('src') || '';
+      if (!src.startsWith('data:image/')) continue;
+      try {
+        const baked = await bakePictureStyle(img);
+        if (baked) {
+          img.setAttribute('src', baked.src);
+          img.setAttribute('width', String(baked.width));
+          img.removeAttribute('height');
+          continue;
+        }
+        if (/^data:image\/(png|jpe?g);/i.test(src)) continue;
+        const image = new Image();
+        image.src = src;
+        await image.decode();
+        const canvas = document.createElement('canvas');
+        canvas.width = image.naturalWidth || 1;
+        canvas.height = image.naturalHeight || 1;
+        canvas.getContext('2d').drawImage(image, 0, 0);
+        if (!img.getAttribute('width') && image.naturalWidth) img.setAttribute('width', String(image.naturalWidth));
+        img.setAttribute('src', canvas.toDataURL('image/png'));
+      } catch {
+        // a picture that cannot be drawn stays a frame with its alternative text
+      }
+    }
+  }
+
+  async write() {
     const doc = this.doc;
     const holder = document.createElement('div');
     holder.append(sanitizeFragment(doc.html || ''));
+    await this.preparePictures(holder);
+    // the last element of each comment (its note goes into the margin there)
+    for (const node of holder.querySelectorAll('[data-comment]')) this.lastCommentNode.set(Number(node.dataset.comment), node);
     if (doc.page.headingNumbering) numberHeadings(holder, doc.page.headingNumbering);
     // the numbers of the lists (labels of lists whose numbers LaTeX cannot make)
     renumberLists(holder);
-    this.hasToc = !!holder.querySelector('p[data-toc]');
-    const body = this.blocks(holder).replace(/\n{3,}/g, '\n\n').trim();
+    this.hasToc = !!holder.querySelector('p[data-toc="1"]');
+    this.listsWritten = new Set();
+    const body = this.blocks(holder).replace(/\n{3,}/g, '\n\n').trim().replaceAll(TAB_MARK, '\\quad{}');
     const hfSetup = this.headerFooter();
 
     const page = doc.page;
@@ -502,12 +684,24 @@ class LatexWriter {
     const props = doc.properties || {};
     const pkg = (name, options = '') => (this.packages.has(name) ? `\\usepackage${options ? `[${options}]` : ''}{${name}}\n` : '');
     let pre = `% Exported by AUTEVICO Bureau Words. Compiles with pdfLaTeX, XeLaTeX or LuaLaTeX.\n\\documentclass[11pt]{article}\n`;
-    pre += '\\usepackage{iftex}\n\\ifPDFTeX\n  \\usepackage[utf8]{inputenc}\n  \\usepackage[T1]{fontenc}\n  \\usepackage{lmodern}\n  \\usepackage{textcomp}\n\\else\n  \\usepackage{fontspec}\n\\fi\n';
+    // fonts: with XeLaTeX and LuaLaTeX those of the document, if they are installed
+    const mainFont = String(doc.styles?.get?.('normal')?.family || '').replace(/[^\p{L}\p{N} ._-]/gu, '').trim();
+    const fontSetup = (mainFont ? `  \\IfFontExistsTF{${mainFont}}{\\setmainfont{${mainFont}}}{}\n` : '') +
+      (this.fonts ? '  \\newcommand{\\wsfont}[2]{\\IfFontExistsTF{#1}{{\\fontspec{#1}#2}}{#2}}\n' : '');
+    pre += '\\usepackage{iftex}\n\\ifPDFTeX\n  \\usepackage[utf8]{inputenc}\n  \\usepackage[T1]{fontenc}\n  \\usepackage{lmodern}\n  \\usepackage{textcomp}\n' +
+      `${this.fonts ? '  \\newcommand{\\wsfont}[2]{#2}\n' : ''}\\else\n  \\usepackage{fontspec}\n${fontSetup}\\fi\n`;
     pre += `\\usepackage[${lang === 'pt' && /-br/i.test(doc.lang || '') ? 'brazilian' : babel}]{babel}\n`;
     pre += `\\usepackage[${paper ? `${paper}, ` : `paperwidth=${round(w)}mm, paperheight=${round(h)}mm, `}left=${m.left}mm, right=${m.right}mm, top=${m.top}mm, bottom=${m.bottom}mm]{geometry}\n`;
     if (this.packages.has('colortbl') || page.color || page.watermark || doc.noteFormats) this.use('xcolor');
     pre += pkg('xcolor', this.packages.has('colortbl') ? 'table' : '');
-    pre += pkg('graphicx') + pkg('ulem', 'normalem') + pkg('enumitem') + pkg('array') + pkg('multirow') + pkg('multicol') + pkg('lettrine') + pkg('lastpage') + pkg('fancyhdr');
+    pre += pkg('graphicx') + pkg('ulem', 'normalem') + pkg('enumitem') + pkg('array') + pkg('multirow') + pkg('multicol') + pkg('lettrine') + pkg('lastpage') + pkg('fancyhdr') + pkg('caption') +
+      pkg('wrapfig') + pkg('contour') + pkg('marginnote') + pkg('tabto');
+    if (this.packages.has('changes')) {
+      // tracked changes: the authors with their own colours
+      pre += '\\usepackage[markup=underlined]{changes}\n';
+      for (const [name, id] of this.changeAuthors) pre += `\\definechangesauthor[name={${texEscape(name)}}]{${id}}\n`;
+    }
+    if (this.packages.has('tabto')) pre += `\\NumTabs{${Math.max(1, Math.round(this.textWidth / (12.5 * MM_PT)))}}\n`;
     if (/\$|\\\[/.test(body)) pre += '\\usepackage{amsmath}\n\\usepackage{amssymb}\n';
     // notes
     const f = this.notes;
@@ -556,13 +750,13 @@ class LatexWriter {
 }
 
 // doc: {html, page, hf, noteFormats, properties, lang}. Returns {text, images: [{name, bytes}]}.
-export function writeLatex(doc) {
+export async function writeLatex(doc) {
   return new LatexWriter(doc).write();
 }
 
 // The .tex file and its pictures as a ZIP archive.
 export async function exportLatexZip(doc, name = 'document') {
-  const { text, images } = writeLatex(doc);
+  const { text, images } = await writeLatex(doc);
   const zip = new ZipWriter();
   zip.add(`${name}.tex`, text);
   for (const img of images) zip.add(img.name, img.bytes, false);

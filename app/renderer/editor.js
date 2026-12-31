@@ -22,6 +22,8 @@ import { History } from './history.js';
 import { installTextDrag } from './textdrag.js';
 import { fxAt, fxTokens, setParagraphOptions } from './formatting.js';
 import { sanitizeFragment, cleanForSave } from './sanitize.js';
+import { numberCaptions } from './captions.js';
+import { updateFormulas } from './tables.js';
 import { numberHeadings } from './headings.js';
 import { definitionOf, definitionToString, demoteItem, fragmentItems, insertItems, isList, levelOf, MAX_LEVELS, promoteItem,
   listsNeedRepair, removeNumber, renumberLists, repairLists, shiftDefinition, topList } from './lists.js';
@@ -136,6 +138,8 @@ export class Editor extends EventTarget {
   renumber() {
     renumberLists(this.root);
     numberHeadings(this.root, this.headingNumbering || null);
+    numberCaptions(this.root);
+    if (this.root.querySelector('span.ws-formula')) updateFormulas(this.root, this.lang || document.documentElement.lang);
     for (const area of this.areas) if (area.isConnected && area.querySelector('li')) renumberLists(area);
   }
 

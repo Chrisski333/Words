@@ -7,6 +7,9 @@
 // as PNG in word/media. Footnotes, endnotes, headers and footers (with PAGE and NUMPAGES fields),
 // the page setup and the paragraph styles are written as well.
 
+import { cellTextFormat, tableLook } from '../tables.js';
+import { fieldInstruction } from '../captions.js';
+import { pictureStyleOf } from '../images.js';
 import { docxCols, sectionGroups } from '../columns.js';
 import { dropCapOf, mergeEffects, paragraphOptions, splitFirstLetter } from '../formatting.js';
 import { cssToFeatures, ligatureChoice } from '../typography.js';
@@ -51,7 +54,7 @@ function notePrXml(kind, formats, extra = '') {
     return `<w:footnotePr>${f.footPos === 'text' ? '<w:pos w:val="beneathText"/>' : ''}<w:numFmt w:val="${NOTE_FORMATS[f.foot] || 'decimal'}"/>` +
       `${f.footStart !== 1 ? `<w:numStart w:val="${f.footStart}"/>` : ''}${f.footRestart === 'page' ? '<w:numRestart w:val="eachPage"/>' : ''}${extra}</w:footnotePr>`;
   }
-  return `<w:endnotePr><w:numFmt w:val="${NOTE_FORMATS[f.end] || 'upperRoman'}"/>${f.endStart !== 1 ? `<w:numStart w:val="${f.endStart}"/>` : ''}${extra}</w:endnotePr>`;
+  return `<w:endnotePr>${f.endPos === 'section' ? '<w:pos w:val="sectEnd"/>' : ''}<w:numFmt w:val="${NOTE_FORMATS[f.end] || 'upperRoman'}"/>${f.endStart !== 1 ? `<w:numStart w:val="${f.endStart}"/>` : ''}${extra}</w:endnotePr>`;
 }
 const PAGE_FORMATS = { arabic: 'decimal', roman: 'upperRoman', lowerRoman: 'lowerRoman', lower: 'lowerLetter', upper: 'upperLetter' };
 
@@ -274,6 +277,13 @@ class DocxWriter {
       if (isMath(child)) {
         // a formula (math.js) as Office Math
         out += toOmml(treeOf(child), { display: child.dataset.display === 'block' });
+        continue;
+      }
+      const instr = tag === 'SPAN' ? fieldInstruction(child) : null;
+      if (instr) {
+        // caption numbers and formulas as fields with their result
+        const f = mergeFormat(format, child);
+        out += `<w:fldSimple w:instr=" ${esc(instr)} ">${textRuns(child.textContent || '0', f)}</w:fldSimple>`;
         continue;
       }
       if (tag === 'SUP' && child.classList.contains('ws-note')) {
@@ -513,18 +523,35 @@ class DocxWriter {
       }
     }
     const content = this.contentWidthPx();
+    // widths of the columns (colgroup) in px or % of the text width
+    [...table.querySelectorAll(':scope > colgroup > col')].forEach((col, i) => {
+      if (i >= widths.length || widths[i]) return;
+      const v = col.style.width || '';
+      if (v.endsWith('px')) widths[i] = parseFloat(v);
+      else if (v.endsWith('%')) widths[i] = content * parseFloat(v) / 100 * (table.style.width?.endsWith('%') ? parseFloat(table.style.width) / 100 : 1);
+    });
     const unknown = widths.filter((w) => !w).length;
     const rest = Math.max(40 * unknown, content - widths.reduce((a, b) => a + b, 0));
     for (let i = 0; i < widths.length; i++) if (!widths[i]) widths[i] = rest / unknown;
+    const ts = table.style;
+    const jc = ts.marginLeft === 'auto' ? (ts.marginRight === 'auto' ? 'center' : 'right') : '';
+    const indent = !jc && parseFloat(ts.marginLeft) > 0 ? `<w:tblInd w:w="${twips(parseFloat(ts.marginLeft))}" w:type="dxa"/>` : '';
+    const pad = first ? parseFloat(first.style.paddingLeft || first.style.padding) : NaN;
+    const cellMar = Number.isFinite(pad) ? Math.round(pad * 15) : 60;
+    const title = table.getAttribute('data-title');
+    const look = table.hasAttribute('data-table-style') ? tableLook(table) : ['header', 'first', 'banded'];
+    const lookXml = `<w:tblLook w:firstRow="${look.includes('header') ? 1 : 0}" w:lastRow="${look.includes('total') ? 1 : 0}" ` +
+      `w:firstColumn="${look.includes('first') ? 1 : 0}" w:lastColumn="${look.includes('last') ? 1 : 0}" w:noHBand="${look.includes('banded') ? 0 : 1}" w:noVBand="${look.includes('bandedColumns') ? 0 : 1}"/>`;
     let tblW = '<w:tblW w:w="0" w:type="auto"/>';
     if (table.style.width?.endsWith('%')) tblW = `<w:tblW w:w="${Math.round(parseFloat(table.style.width) * 50)}" w:type="pct"/>`;
     else if (table.style.width?.endsWith('px')) tblW = `<w:tblW w:w="${twips(parseFloat(table.style.width))}" w:type="dxa"/>`;
     const border = (side) => hasBorder ? `<w:${side} w:val="single" w:sz="${sz}" w:space="0" w:color="${borderColor}"/>` : `<w:${side} w:val="nil"/>`;
     let xml = `<w:tbl><w:tblPr><w:tblStyle w:val="TableGrid"/>${tblW}` +
-      (table.style.marginLeft === 'auto' && table.style.marginRight === 'auto' ? '<w:jc w:val="center"/>' : '') +
+      (jc ? `<w:jc w:val="${jc}"/>` : '') +
       `<w:tblBorders>${['top', 'left', 'bottom', 'right', 'insideH', 'insideV'].map(border).join('')}</w:tblBorders>` +
-      '<w:tblLayout w:type="fixed"/><w:tblCellMar><w:left w:w="60" w:type="dxa"/><w:right w:w="60" w:type="dxa"/></w:tblCellMar>' +
-      '<w:tblLook w:val="04A0" w:firstRow="1" w:lastRow="0" w:firstColumn="1" w:lastColumn="0" w:noHBand="0" w:noVBand="1"/></w:tblPr>';
+      `${indent}<w:tblLayout w:type="${ts.tableLayout === 'fixed' || !ts.width || ts.width !== 'auto' ? 'fixed' : 'autofit'}"/>` +
+      `<w:tblCellMar><w:left w:w="${cellMar}" w:type="dxa"/><w:right w:w="${cellMar}" w:type="dxa"/></w:tblCellMar>` +
+      `${lookXml}${title ? `<w:tblCaption w:val="${esc(title)}"/>` : ''}</w:tblPr>`;
     xml += `<w:tblGrid>${widths.map((w) => `<w:gridCol w:w="${twips(w)}"/>`).join('')}</w:tblGrid>`;
     const starts = new Map(grid.cells.map((c) => [`${c.row}:${c.column}`, c.cell]));
     const headerRows = table.tHead ? table.tHead.rows.length : 0;
@@ -532,6 +559,7 @@ class DocxWriter {
     for (let r = 0; r < grid.rows; r++) {
       const tr = rows[r];
       let trPr = '';
+      if (tr?.style.breakInside === 'avoid') trPr += '<w:cantSplit/>';
       if (r < headerRows) trPr += '<w:tblHeader/>';
       const h = parseFloat(tr?.style.height);
       if (h) trPr += `<w:trHeight w:val="${twips(h)}" w:hRule="atLeast"/>`;
@@ -577,6 +605,7 @@ class DocxWriter {
           } else {
             for (const n of cell.childNodes) holder.append(n.cloneNode(true));
           }
+          cellTextFormat(cell, holder);
           body = await this.blocks(holder, depth + 1, context);
         }
         // a cell ends with a paragraph
@@ -646,13 +675,29 @@ class DocxWriter {
     const cx = Math.round(w * PX_EMU);
     const cy = Math.round(h * PX_EMU);
     const alt = esc(img.getAttribute('alt') || '');
+    // picture style: rounded corners or oval, border, shadow (images.js)
+    const st = pictureStyleOf(img);
+    const geometry = st.radius === -1 ? '<a:prstGeom prst="ellipse"><a:avLst/></a:prstGeom>'
+      : st.radius > 0 ? `<a:prstGeom prst="roundRect"><a:avLst><a:gd name="adj" fmla="val ${Math.min(50000, Math.round(st.radius / Math.min(w, h) * 100000))}"/></a:avLst></a:prstGeom>`
+        : '<a:prstGeom prst="rect"><a:avLst/></a:prstGeom>';
+    const line = st.border ? `<a:ln w="${Math.round(st.border.width * PX_EMU)}"><a:solidFill><a:srgbClr val="${(cssColorToHex(st.border.color) || '#000000').slice(1).toUpperCase()}"/></a:solidFill>` +
+      `${st.border.style === 'dashed' ? '<a:prstDash val="dash"/>' : st.border.style === 'dotted' ? '<a:prstDash val="sysDot"/>' : ''}</a:ln>` : '';
+    const effects = st.shadow ? '<a:effectLst><a:outerShdw blurRad="76200" dist="50800" dir="2700000" algn="tl" rotWithShape="0"><a:srgbClr val="000000"><a:alpha val="40000"/></a:srgbClr></a:outerShdw></a:effectLst>' : '';
     const graphic = `<wp:docPr id="${n}" name="Picture ${n}" descr="${alt}"/><wp:cNvGraphicFramePr><a:graphicFrameLocks noChangeAspect="1"/></wp:cNvGraphicFramePr>` +
       '<a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic>' +
       `<pic:nvPicPr><pic:cNvPr id="${n}" name="image${n}.png"/><pic:cNvPicPr/></pic:nvPicPr>` +
       `<pic:blipFill><a:blip r:embed="${id}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill>` +
-      `<pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr>` +
+      `<pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm>${geometry}${line}${effects}</pic:spPr>` +
       '</pic:pic></a:graphicData></a:graphic>';
     const wrap = img.dataset.wrap;
+    if (wrap === 'block') {
+      // top and bottom: the picture alone between the lines, aligned left, centred or right
+      const align = ['center', 'right'].includes(img.dataset.align) ? img.dataset.align : 'left';
+      return `<w:r><w:drawing><wp:anchor distT="57150" distB="57150" distL="0" distR="0" simplePos="0" relativeHeight="${251658240 + n}" ` +
+        'behindDoc="0" locked="0" layoutInCell="1" allowOverlap="0"><wp:simplePos x="0" y="0"/>' +
+        `<wp:positionH relativeFrom="column"><wp:align>${align}</wp:align></wp:positionH><wp:positionV relativeFrom="paragraph"><wp:posOffset>0</wp:posOffset></wp:positionV>` +
+        `<wp:extent cx="${cx}" cy="${cy}"/><wp:effectExtent l="0" t="0" r="0" b="0"/><wp:wrapTopAndBottom/>${graphic}</wp:anchor></w:drawing></w:r>`;
+    }
     if (['left', 'right', 'behind', 'front'].includes(wrap)) {
       // A floating picture: at the left or right edge with the text around it, or behind or in
       // front of the text at its offset from the paragraph.

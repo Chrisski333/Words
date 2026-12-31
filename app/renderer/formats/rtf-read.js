@@ -12,10 +12,10 @@
 
 import { fxFromFormat, setParagraphOptions } from '../formatting.js';
 import { joinDropCaps } from './docx-read.js';
-import { defaultHeaderFooter, defaultPage, PAPER_SIZES } from '../pages.js';
+import { defaultHeaderFooter, defaultPage, PAPER_SIZES, pageSizeMm } from '../pages.js';
 import { StyleSet, builtInStyles, blankStyle, builtInIdOf, SINGLE_LINE } from '../styles.js';
 import { sanitizeFragment } from '../sanitize.js';
-import { createMark, defaultNoteFormats } from '../notes.js';
+import { cleanNoteFormats, createMark, defaultNoteFormats } from '../notes.js';
 import { addBookmark } from '../bookmarks.js';
 import { makeRevision } from '../revisions.js';
 import { applyTextBoxProps, createTextBox } from '../textboxes.js';
@@ -24,6 +24,7 @@ import { FormatError, cleanProperties } from './txtp.js';
 import { t } from '../i18n.js';
 import { equalColumns, wrapSections } from '../columns.js';
 import { MAX_LEVELS, cleanLevel, defaultLevel, definitionToString, shiftDefinition } from '../lists.js';
+import { fieldSpan } from '../captions.js';
 
 const MAX_GROUPS = 4000;
 const MAX_TOKENS = 50_000_000;
@@ -68,7 +69,7 @@ const SKIP = new Set(['buptim', 'comment', 'company', 'creatim', 'doccomm', 'fal
   'generator', 'manager', 'nonshppict', 'operator', 'printim', 'private', 'revtim', 'rsidtbl',
   'template', 'xmlnstbl', 'listtext', 'pntext', 'pntxta', 'pntxtb',
   'bkmkend', 'latentstyles', 'themedata', 'colorschememapping', 'datastore', 'mmathPr', 'pgdsctbl',
-  'listpicture', 'panose', 'fname', 'xe', 'tc', 'tcn', 'userprops', 'docvar', 'wgrffmtfilter', 'ftnsep', 'ftnsepc',
+  'listpicture', 'panose', 'fname', 'xe', 'tc', 'tcn', 'userprops', 'docvar', 'wgrffmtfilter', 'ftnsepc',
   'aftnsep', 'aftnsepc', 'ftncn', 'aftncn', 'objdata', 'objclass', 'objname', 'protusertbl', 'defchp', 'defpap',
   'background', 'sp', 'sn', 'sv', 'nesttableprops', 'blipuid', 'passwordhash', 'pnseclvl']);
 const HEADERS = { header: ['header', 'primary'], headerr: ['header', 'primary'], headerl: ['header', 'even'], headerf: ['header', 'first'],
@@ -323,6 +324,18 @@ class RtfReader {
 
   word(name, param) {
     const s = this.state;
+    if (s.dest === 'ftnsep' && s.sep) {
+      s.groupStart = false;
+      switch (name) {
+        case 'brdrt': s.sep.line = true; break;
+        case 'brdrw': s.sep.width = param || 0; break;
+        case 'brdrcf': s.sep.color = param || 0; break;
+        case 'ri': case 'rin': s.sep.ri = param || 0; break;
+        case 'chftnsep': s.sep.own = true; break;
+        default: break;
+      }
+      return;
+    }
     const ch = s.char;
     const pa = s.para;
     const on = param === null || param !== 0;
@@ -367,6 +380,8 @@ class RtfReader {
       case 'ftnrstcont': this.noteFormats.footRestart = 'continuous'; break;
       case 'ftntj': this.noteFormats.footPos = 'text'; break;
       case 'ftnbj': this.noteFormats.footPos = 'page'; break;
+      case 'aendnotes': this.noteFormats.endPos = 'section'; break;
+      case 'aenddoc': this.noteFormats.endPos = 'document'; break;
       case 'chftn': if (s.dest === 'body') this.sawChftn = true; break;
       case 'uc': s.uc = Math.max(0, Math.min(10, param ?? 1)); break;
       case 'u': {
@@ -545,6 +560,10 @@ class RtfReader {
       case 'trhdr': if (this.target.rowDef) this.target.rowDef.header = true; break;
       case 'trrh': if (this.target.rowDef) this.target.rowDef.height = Math.abs(param || 0); break;
       case 'trqc': if (this.target.rowDef) this.target.rowDef.center = true; break;
+      case 'trqr': if (this.target.rowDef) this.target.rowDef.right = true; break;
+      case 'trleft': if (this.target.rowDef) this.target.rowDef.left = param || 0; break;
+      case 'trkeep': if (this.target.rowDef) this.target.rowDef.keep = true; break;
+      case 'trpaddl': if (this.target.rowDef) this.target.rowDef.padding = Math.max(0, param || 0); break;
       case 'clmgf': this.cellDef().merge = 'first'; break;
       case 'clmrg': this.cellDef().merge = 'cont'; break;
       case 'clvmgf': this.cellDef().vmerge = 'first'; break;
@@ -723,6 +742,13 @@ class RtfReader {
         s.pict = { type: null, hex: [], w: 0, h: 0, sx: 100, sy: 100, size: 0 };
         return true;
       case 'shppict': s.dest = parentDest; return true;
+      case 'picprop':
+        // the properties of a picture (its alternative text: wzDescription)
+        if (parentDest !== 'pict' || !s.pict) return false;
+        s.dest = 'picprop';
+        s.shape = { text: false, props: {}, name: '' };
+        s.pict.props = s.shape.props;
+        return true;
       case 'pn': s.dest = 'pn'; s.owner = true; return true;
       case 'footnote':
         if (parentDest === 'skip' || s.inNote) return false;
@@ -775,6 +801,14 @@ class RtfReader {
         this.beginTarget(s);
         return true;
       case 'field': s.field = { instr: '', kind: null }; return false;
+      case 'ftnsep':
+        // the separator line of the footnotes: a paragraph with a top border, or Word's own line
+        if (parentDest === 'skip') return false;
+        s.dest = 'ftnsep';
+        s.owner = true;
+        s.sep = { width: 0, color: 0, ri: 0, line: false, own: false };
+        this.footnoteSeparator = s.sep;
+        return true;
       case 'fldinst': s.dest = 'fldinst'; s.owner = true; return true;
       case 'fldrslt': this.beginFieldResult(); return true;
       default:
@@ -927,6 +961,14 @@ class RtfReader {
     } else if (word === 'PAGE' || word === 'NUMPAGES' || word === 'SECTIONPAGES') {
       this.text(word === 'PAGE' ? '{PAGE}' : '{PAGES}');
       s.skipResult = true;
+    } else {
+      // caption numbers (SEQ) and formulas (=): the result text goes into their span
+      const span = fieldSpan(instr);
+      if (span) {
+        span.textContent = '';
+        this.inline(span);
+        s.fieldSpan = span;
+      }
     }
   }
 
@@ -962,6 +1004,10 @@ class RtfReader {
     if (!str) return;
     switch (s.dest) {
       case 'body': case 'note': case 'header': case 'fldrslt': case 'annotation': case 'shptxt':
+        if (s.fieldSpan) {
+          if (s.fieldSpan.textContent.length < 100) s.fieldSpan.textContent += str;
+          return;
+        }
         if (s.skipResult) return;
         if (s.char.lang && !this.target.paraLang) this.target.paraLang = s.char.lang;
         this.appendText(str.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, ''));
@@ -1408,6 +1454,16 @@ class RtfReader {
     if (rows[0].def.center) {
       table.style.marginLeft = 'auto';
       table.style.marginRight = 'auto';
+    } else if (rows[0].def.right) {
+      table.style.marginLeft = 'auto';
+      table.style.marginRight = '0px';
+    } else if (rows[0].def.left > 0) {
+      table.style.marginLeft = `${Math.round(rows[0].def.left * TWIP_PX)}px`;
+    }
+    // cell boundaries from the left edge of the table
+    for (const { def } of rows) {
+      const shift = def.left || 0;
+      if (shift) for (const cd of def.cells || []) cd.x -= shift;
     }
     const thead = el('thead');
     const tbody = el('tbody');
@@ -1428,6 +1484,7 @@ class RtfReader {
     for (const { cells, def } of rows) {
       const tr = el('tr');
       if (def.height) tr.style.height = `${Math.round(def.height * TWIP_PX)}px`;
+      if (def.keep) tr.style.breakInside = 'avoid';
       let prevX = 0;
       let last = null;
       cells.forEach((cell, i) => {
@@ -1452,6 +1509,9 @@ class RtfReader {
         }
         if (span > 1) cell.colSpan = span;
         if (width) cell.style.width = `${Math.round(width * TWIP_PX)}px`;
+        if (def.padding !== undefined && def.padding !== 108) {
+          cell.style.paddingLeft = cell.style.paddingRight = `${Math.round(def.padding * TWIP_PX)}px`;
+        }
         if (cd.shading > 0 && this.colors[cd.shading]) cell.style.backgroundColor = this.colors[cd.shading];
         if (cd.valign) cell.style.verticalAlign = cd.valign;
         const sides = Object.keys(cd.borders);
@@ -1498,6 +1558,8 @@ class RtfReader {
     img.setAttribute('src', `data:${pict.type};base64,${btoa(s)}`);
     if (pict.w > 0) img.setAttribute('width', String(Math.round(pict.w * TWIP_PX * (pict.sx || 100) / 100)));
     if (pict.h > 0) img.setAttribute('height', String(Math.round(pict.h * TWIP_PX * (pict.sy || 100) / 100)));
+    const alt = pict.props?.wzDescription || pict.props?.wzName;
+    if (pict.props?.wzDescription) img.setAttribute('alt', alt.slice(0, 2000));
     this.inline(img);
   }
 
@@ -1649,6 +1711,21 @@ class RtfReader {
         this.page.width = w;
         this.page.height = h;
       }
+    }
+    // the separator line of the footnotes (\\ftnsep)
+    const sep = this.footnoteSeparator;
+    if (sep && !sep.own) {
+      const [pw] = pageSizeMm(this.page);
+      const textTwips = Math.max(1, (pw - this.page.margins.left - this.page.margins.right) / TWIP_MM);
+      const f = this.noteFormats;
+      if (sep.line && sep.width > 0) {
+        f.ruleWidth = Math.round(sep.width / 20 * 100) / 100;
+        f.ruleLength = Math.round(Math.max(0, Math.min(100, 100 - sep.ri / textTwips * 100)));
+        f.ruleColor = this.colors[sep.color] || '#000000';
+      } else {
+        f.ruleWidth = 0;
+      }
+      Object.assign(f, cleanNoteFormats(f));
     }
     // drop caps, page border (\\pgbrdr..., \\brsp from the page edge), automatic hyphenation
     joinDropCaps(this.body.holder);

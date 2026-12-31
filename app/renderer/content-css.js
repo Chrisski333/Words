@@ -31,6 +31,10 @@ export const CONTENT_CSS = `
 .ws-doc img[width] { height: auto; }
 .ws-doc img[data-wrap="left"], .ws-doc table[data-wrap="left"] { float: left; margin: 0 12px 6px 0; }
 .ws-doc img[data-wrap="right"], .ws-doc table[data-wrap="right"] { float: right; margin: 0 0 6px 12px; }
+.ws-doc img[data-wrap="block"] { display: block; margin: 6px 0; }
+.ws-doc img[data-wrap="block"][data-align="center"] { margin-left: auto; margin-right: auto; }
+.ws-doc img[data-wrap="block"][data-align="right"] { margin-left: auto; margin-right: 0; }
+.ws-doc img.ws-pick-color { cursor: crosshair; outline: 2px dashed #2b579a; }
 .ws-doc :is(p, h1, h2, h3, h4, h5, h6, li):has(img[data-wrap="behind"], img[data-wrap="front"]) { position: relative; }
 .ws-doc img[data-wrap="behind"], .ws-doc img[data-wrap="front"] {
   position: absolute; left: attr(data-offset-x px, 0px); top: attr(data-offset-y px, 0px); max-width: none;
@@ -47,6 +51,7 @@ export const CONTENT_CSS = `
 .ws-doc .ws-textbox[data-wrap="front"] { z-index: 2; }
 .ws-doc .ws-textbox[data-wrap="behind"] { z-index: -1; }
 .ws-doc .ws-math { display: inline-block; text-indent: 0; }
+.ws-doc p[data-toc].ws-tof, .ws-doc p[data-toc="figure"], .ws-doc p[data-toc="table"], .ws-doc p[data-toc="equation"] { font-weight: normal; padding-left: 0; margin-top: 0; }
 .ws-doc .ws-math[data-display="block"] { display: block; text-align: center; margin: 4pt 0; }
 .ws-doc .ws-math math { font-family: "Cambria Math", "STIX Two Math", "Latin Modern Math", math, serif; font-size: 1.1em; }
 .ws-doc .ws-columns.ws-unequal { display: grid; column-gap: var(--ws-col-gap, 16px); align-items: start; }

@@ -7,6 +7,9 @@
 // hyperlinks and PAGE/NUMPAGES fields, footnotes and endnotes, headers and footers and the page
 // setup. Text outside ASCII is written as \uN with a "?" for old readers.
 
+import { cellTextFormat } from '../tables.js';
+import { fieldInstruction } from '../captions.js';
+import { bakePictureStyle } from '../images.js';
 import { dropCapOf, paragraphOptions, splitFirstLetter } from '../formatting.js';
 import { sectionGroups } from '../columns.js';
 import { imageToPngBase64, tableGrid, cssColorToHex, cleanProperties } from './txtp.js';
@@ -327,6 +330,13 @@ ${rest}`;
         out += ommlToRtf(toOmml(treeOf(child), { display: child.dataset.display === 'block' }), rtfText);
         continue;
       }
+      const fieldInstr = tag === 'SPAN' ? fieldInstruction(child) : null;
+      if (fieldInstr) {
+        // caption numbers and formulas as fields with their result
+        const inner = await this.inline(child, mergeFormat(format, child), context, depth + 1);
+        out += `{\\field{\\*\\fldinst {${rtfText(fieldInstr)}}}{\\fldrslt {${inner}}}}`;
+        continue;
+      }
       if (tag === 'SUP' && child.classList.contains('ws-note')) {
         if (!context.inNote) out += await this.note(child);
         continue;
@@ -506,6 +516,12 @@ ${rest}`;
       }
     }
     const content = this.contentWidthPx();
+    [...table.querySelectorAll(':scope > colgroup > col')].forEach((col, i) => {
+      if (i >= widths.length || widths[i]) return;
+      const v = col.style.width || '';
+      if (v.endsWith('px')) widths[i] = parseFloat(v);
+      else if (v.endsWith('%')) widths[i] = content * parseFloat(v) / 100 * (table.style.width?.endsWith('%') ? parseFloat(table.style.width) / 100 : 1);
+    });
     const unknown = widths.filter((w) => !w).length;
     const rest = Math.max(40 * unknown, content - widths.reduce((a, b) => a + b, 0));
     for (let i = 0; i < widths.length; i++) if (!widths[i]) widths[i] = rest / unknown;
@@ -514,12 +530,18 @@ ${rest}`;
     const headerRows = table.tHead ? table.tHead.rows.length : 0;
     const rows = [...table.rows].filter((r) => r.closest('table') === table);
     const center = table.style.marginLeft === 'auto' && table.style.marginRight === 'auto';
+    const right = table.style.marginLeft === 'auto' && !center;
+    const left = !center && !right && parseFloat(table.style.marginLeft) > 0 ? Math.round(parseFloat(table.style.marginLeft) * PX_TWIPS) : 0;
+    const first = table.querySelector('td, th');
+    const pad = first ? parseFloat(first.style.paddingLeft || first.style.padding) : NaN;
+    const padding = Number.isFinite(pad) ? `\\trpaddl${Math.round(pad * PX_TWIPS)}\\trpaddr${Math.round(pad * PX_TWIPS)}\\trpaddfl3\\trpaddfr3` : '';
     let out = '';
     for (let r = 0; r < grid.rows; r++) {
-      let def = `\\trowd\\trgaph60\\trleft0${center ? '\\trqc' : ''}${r < headerRows ? '\\trhdr' : ''}`;
+      let def = `\\trowd\\trgaph60\\trleft${left}${center ? '\\trqc' : right ? '\\trqr' : ''}${r < headerRows ? '\\trhdr' : ''}${padding}`;
+      if (rows[r]?.style.breakInside === 'avoid') def += '\\trkeep';
       const h = parseFloat(rows[r]?.style.height);
       if (h) def += `\\trrh${Math.round(h * PX_TWIPS)}`;
-      let x = 0;
+      let x = left / PX_TWIPS;
       let cells = '';
       for (let c = 0; c < grid.columns; c++) {
         const cell = grid.taken[r]?.[c];
@@ -560,6 +582,7 @@ ${rest}`;
               }
             }
           }
+          cellTextFormat(cell, holder);
           body = await this.blocks(holder, depth + 1, { ...context, inTable: true });
           // the last paragraph of a cell ends with \cell instead of \par
           body = body.replace(/\\par\n$/, '');
@@ -641,7 +664,9 @@ ${rest}`;
   }
 
   async picture(img) {
-    const data = await imageToPngBase64(img.getAttribute('src'));
+    // the picture style (border, rounded corners, shadow) is drawn into the picture
+    const baked = await bakePictureStyle(img).catch(() => null);
+    const data = await imageToPngBase64(baked ? baked.src : img.getAttribute('src'));
     if (!data) return '';
     const bytes = atob(data);
     let hex = '';
@@ -652,14 +677,20 @@ ${rest}`;
     let w = parseFloat(img.getAttribute('width')) || img.naturalWidth || 100;
     let h = parseFloat(img.getAttribute('height')) || img.naturalHeight || 100;
     if (!img.getAttribute('height') && img.naturalWidth) h = w * img.naturalHeight / img.naturalWidth;
+    if (baked) {
+      w = baked.width;
+      h = baked.height;
+    }
     const max = this.contentWidthPx();
     if (w > max) {
       h = h * max / w;
       w = max;
     }
-    const nw = img.naturalWidth || w;
-    const nh = img.naturalHeight || h;
-    return `{\\*\\shppict{\\pict\\pngblip\\picw${Math.round(nw)}\\pich${Math.round(nh)}\\picwgoal${Math.round(w * PX_TWIPS)}\\pichgoal${Math.round(h * PX_TWIPS)}\n${hex}}}`;
+    const nw = baked ? w : img.naturalWidth || w;
+    const nh = baked ? h : img.naturalHeight || h;
+    const alt = img.getAttribute('alt');
+    const props = alt ? `{\\*\\picprop{\\sp{\\sn wzDescription}{\\sv ${rtfText(alt)}}}}` : '';
+    return `{\\*\\shppict{\\pict${props}\\pngblip\\picw${Math.round(nw)}\\pich${Math.round(nh)}\\picwgoal${Math.round(w * PX_TWIPS)}\\pichgoal${Math.round(h * PX_TWIPS)}\n${hex}}}`;
   }
 
   async note(mark) {
@@ -736,12 +767,23 @@ ${rest}`;
     const page = `\\paperw${Math.round(w * MM_TWIPS)}\\paperh${Math.round(h * MM_TWIPS)}\\margl${Math.round(m.left * MM_TWIPS)}` +
       `\\margr${Math.round(m.right * MM_TWIPS)}\\margt${Math.round(m.top * MM_TWIPS)}\\margb${Math.round(m.bottom * MM_TWIPS)}` +
       `${doc.page.orientation === 'landscape' ? '\\landscape' : ''}${hf.differentOddEven ? '\\facingp' : ''}` +
-      `\\fet2${formats.footPos === 'text' ? '\\ftntj' : '\\ftnbj'}\\aenddoc\\ftnn${NOTE_FORMATS[formats.foot] || 'ar'}\\aftnn${NOTE_FORMATS[formats.end] || 'ruc'}` +
+      `\\fet2${formats.footPos === 'text' ? '\\ftntj' : '\\ftnbj'}${formats.endPos === 'section' ? '\\aendnotes' : '\\aenddoc'}\\ftnn${NOTE_FORMATS[formats.foot] || 'ar'}\\aftnn${NOTE_FORMATS[formats.end] || 'ruc'}` +
       `\\ftnstart${formats.footStart}\\aftnstart${formats.endStart}${formats.footRestart === 'page' ? '\\ftnrstpg' : '\\ftnrstcont'}` +
       `${doc.page.hyphenate ? '\\hyphauto1' : ''}`;
     const section = `\\sectd\\pgwsxn${Math.round(w * MM_TWIPS)}\\pghsxn${Math.round(h * MM_TWIPS)}${doc.page.orientation === 'landscape' ? '\\lndscpsxn' : ''}` +
       this.pageBorder(doc.page.border) +
       `${hf.differentFirstPage ? '\\titlepg' : ''}${PAGE_FORMATS[hf.numberFormat] || '\\pgndec'}${hf.firstNumber !== 1 ? `\\pgnrestart\\pgnstarts${hf.firstNumber}` : ''}`;
+    // the separator line of the footnotes (Word's \\ftnsep): a paragraph with a top border of the
+    // chosen length, weight and colour (or none)
+    const d = defaultNoteFormats();
+    let ftnsep = '';
+    if (formats.ruleLength !== d.ruleLength || formats.ruleWidth !== d.ruleWidth || formats.ruleColor !== d.ruleColor) {
+      const textTwips = (w - m.left - m.right) * MM_TWIPS;
+      const right = Math.round(textTwips * (100 - formats.ruleLength) / 100);
+      ftnsep = formats.ruleWidth > 0 && formats.ruleLength > 0
+        ? `{\\*\\ftnsep\\pard\\plain\\ri${right}\\sl-20\\slmult0\\brdrt\\brdrs\\brdrw${Math.max(1, Math.round(formats.ruleWidth * 20))}\\brdrcf${this.color(formats.ruleColor)}\\fs2 \\par}\n`
+        : '{\\*\\ftnsep\\pard\\plain\\fs2 \\par}\n';
+    }
     // the tables last: fonts and colours are collected while writing
     const fonts = `{\\fonttbl${this.fonts.map((f, i) => `{\\f${i}\\fnil\\fcharset0 ${rtfText(f)};}`).join('')}}`;
     const colors = `{\\colortbl ;${this.colors.map((c) => `\\red${parseInt(c.slice(1, 3), 16)}\\green${parseInt(c.slice(3, 5), 16)}\\blue${parseInt(c.slice(5, 7), 16)};`).join('')}}`;
@@ -757,7 +799,7 @@ ${rest}`;
     const cols = (def) => (def && def.count > 1
       ? `\\cols${def.count}\\colsx${Math.round(def.gap * MM_TWIPS)}${def.separator ? '\\linebetcol' : ''}` : '');
     body = body.replace(/\u0000SECT(\d+)\u0000/g, (_, i) => section + cols(groups[Number(i)].def));
-    const rtf = `{\\rtf1\\ansi\\ansicpg1252\\deff0${LANG_IDS[this.lang] ? `\\deflang${LANG_IDS[this.lang]}` : ''}\\uc1\n${fonts}\n${colors}\n${sheet}\n${lists}\n${this.revAuthors.length ? `{\\*\\revtbl {Unknown;}${this.revAuthors.map((a) => `{${rtfText(a)};}`).join('')}}\n` : ''}${info}\n${background}${doc.trackChanges ? '\\revisions' : ''}${page}\n${section}${cols(groups[0].def)}\n${headers}${body}}\n`;
+    const rtf = `{\\rtf1\\ansi\\ansicpg1252\\deff0${LANG_IDS[this.lang] ? `\\deflang${LANG_IDS[this.lang]}` : ''}\\uc1\n${fonts}\n${colors}\n${sheet}\n${lists}\n${this.revAuthors.length ? `{\\*\\revtbl {Unknown;}${this.revAuthors.map((a) => `{${rtfText(a)};}`).join('')}}\n` : ''}${info}\n${background}${doc.trackChanges ? '\\revisions' : ''}${page}\n${ftnsep}${section}${cols(groups[0].def)}\n${headers}${body}}\n`;
     return new TextEncoder().encode(rtf);
   }
 }

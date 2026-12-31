@@ -39,11 +39,13 @@ const CSS_KEEP = new Set([
   'border-collapse', 'border-spacing', 'list-style-type', 'white-space', '-webkit-text-stroke', 'text-shadow',
   'overline', 'break-before', 'break-after', 'page-break-before', 'page-break-after', 'top', 'left',
   'break-inside', 'page-break-inside', 'widows', 'orphans', 'hyphens', '-webkit-hyphens', 'direction',
+  'table-layout', 'border-radius', 'box-shadow', 'opacity',
 ]);
 const CLASS_KEEP = /^(ws-[a-z-]+|ml-[a-z0-9-]+|dash|checked)$/;
 const DATA_KEEP = new Set(['data-style', 'data-wrap', 'data-kind', 'data-id', 'data-comment', 'data-cite',
   'data-media', 'data-level', 'data-toc', 'data-bibliography', 'data-columns', 'data-offset-x', 'data-offset-y',
-  'data-marker', 'data-bullet', 'data-bookmark', 'data-author', 'data-date', 'data-custom', 'data-nonum']);
+  'data-marker', 'data-bullet', 'data-bookmark', 'data-author', 'data-date', 'data-custom', 'data-nonum',
+  'data-seq', 'data-seq-format', 'data-formula', 'data-number-format', 'data-table-style', 'data-table-look', 'data-title', 'data-align']);
 
 let noteDepth = 0;
 let textBoxDepth = 0;  // > 0 inside a text box  // > 0 while the text of a note is sanitized
