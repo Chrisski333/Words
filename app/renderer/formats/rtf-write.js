@@ -21,10 +21,10 @@ const RTF_UNDERLINE = {
 import { WORD_STYLE_NAMES, isBuiltIn } from '../styles.js';
 import { pageSizeMm } from '../pages.js';
 import { sanitizeFragment } from '../sanitize.js';
-import { definitionOf } from '../lists.js';
+import { definitionOf, definitionToString } from '../lists.js';
 import { isTextBox, textBoxProps } from '../textboxes.js';
 import { isMath, ommlToRtf, toOmml, treeOf } from '../math.js';
-import { defaultNoteFormats, kindOf } from '../notes.js';
+import { cleanNoteFormats, customMark, defaultNoteFormats, kindOf } from '../notes.js';
 
 const MAX_DEPTH = 20;
 const PX_TWIPS = 15;
@@ -34,7 +34,7 @@ const NFC = { decimal: 0, 'decimal-leading-zero': 22, 'decimal-zero3': 22, 'deci
   'upper-alpha': 3, 'upper-latin': 3, 'lower-alpha': 4, 'lower-latin': 4, ordinal: 5, 'cardinal-text': 6, 'ordinal-text': 7,
   chicago: 9, 'decimal-enclosed-circle': 18 };
 const PAGE_FORMATS = { arabic: '\\pgndec', roman: '\\pgnucrm', lowerRoman: '\\pgnlcrm', lower: '\\pgnlcltr', upper: '\\pgnucltr' };
-const NOTE_FORMATS = { arabic: 'ar', roman: 'ruc', lower: 'alc', upper: 'auc', symbols: 'chi' };
+const NOTE_FORMATS = { arabic: 'ar', roman: 'ruc', lowerRoman: 'rlc', lower: 'alc', upper: 'auc', symbols: 'chi' };
 
 // Text in RTF: special characters escaped, everything beyond ASCII as \uN?.
 function rtfText(text) {
@@ -191,6 +191,15 @@ class RtfWriter {
         if (v) p += `\\sl-${Math.round(v * 20)}\\slmult0`;
       }
     }
+    if (!extra.list && /^H[1-6]$/.test(block.nodeName) && this.doc.page?.headingNumbering && !extra.inNote && !block.hasAttribute('data-nonum')) {
+      // numbered headings: a list of the list table (without its indents)
+      if (!this.headingList) {
+        const holder = document.createElement('ol');
+        holder.setAttribute('data-list', definitionToString(this.doc.page.headingNumbering));
+        this.headingList = this.listTable(holder);
+      }
+      p += `\\ls${this.headingList}\\ilvl${Number(block.nodeName[1]) - 1}`;
+    }
     if (extra.list) {
       const l = this.listLevels.get(extra.list)?.[extra.level];
       const indent = l ? Math.round(l.indent * 20) : 360 * (extra.level + 1);
@@ -277,7 +286,7 @@ class RtfWriter {
       return `${letterProps} ${letterRuns}\\par
 ${rest}`;
     }
-    const props = this.paragraphProps(block, { ...extra, inTable: extra.inTable || context.inTable });
+    const props = this.paragraphProps(block, { ...extra, inTable: extra.inTable || context.inTable, inNote: extra.inNote || context.inNote });
     // the language of the paragraph, if it is not the document's
     const lang = block.closest?.('[lang]')?.getAttribute('lang');
     const format = lang && lang !== this.lang && LANG_IDS[lang] ? { lang: LANG_IDS[lang] } : {};
@@ -660,8 +669,11 @@ ${rest}`;
     if (!holder.firstElementChild) holder.append(document.createElement('p'));
     let body = await this.blocks(holder, 1, { inNote: true });
     // the number at the start of the note text, the note's paragraphs in a smaller size
-    body = body.replace(/\\par\n$/, '').replace(/(\\pard\\plain[^ ]*) /, `$1 {\\super\\chftn} `);
-    return `{\\super\\chftn}{\\footnote${kind === 'end' ? '\\ftnalt' : ''}${body}}`;
+    // a custom mark stands as text where the number would be
+    const custom = customMark(mark);
+    const number = custom ? `{\\super ${rtfText(custom)}}` : '{\\super\\chftn}';
+    body = body.replace(/\\par\n$/, '').replace(/(\\pard\\plain[^ ]*) /, `$1 ${number} `);
+    return `${number}{\\footnote${kind === 'end' ? '\\ftnalt' : ''}${body}}`;
   }
 
   // ---- the document -------------------------------------------------------
@@ -720,11 +732,12 @@ ${rest}`;
     }
     const [w, h] = pageSizeMm(doc.page);
     const m = doc.page.margins;
-    const formats = doc.noteFormats || defaultNoteFormats();
+    const formats = cleanNoteFormats(doc.noteFormats || defaultNoteFormats());
     const page = `\\paperw${Math.round(w * MM_TWIPS)}\\paperh${Math.round(h * MM_TWIPS)}\\margl${Math.round(m.left * MM_TWIPS)}` +
       `\\margr${Math.round(m.right * MM_TWIPS)}\\margt${Math.round(m.top * MM_TWIPS)}\\margb${Math.round(m.bottom * MM_TWIPS)}` +
       `${doc.page.orientation === 'landscape' ? '\\landscape' : ''}${hf.differentOddEven ? '\\facingp' : ''}` +
-      `\\fet2\\ftnbj\\aenddoc\\ftnn${NOTE_FORMATS[formats.foot] || 'ar'}\\aftnn${NOTE_FORMATS[formats.end] || 'ruc'}` +
+      `\\fet2${formats.footPos === 'text' ? '\\ftntj' : '\\ftnbj'}\\aenddoc\\ftnn${NOTE_FORMATS[formats.foot] || 'ar'}\\aftnn${NOTE_FORMATS[formats.end] || 'ruc'}` +
+      `\\ftnstart${formats.footStart}\\aftnstart${formats.endStart}${formats.footRestart === 'page' ? '\\ftnrstpg' : '\\ftnrstcont'}` +
       `${doc.page.hyphenate ? '\\hyphauto1' : ''}`;
     const section = `\\sectd\\pgwsxn${Math.round(w * MM_TWIPS)}\\pghsxn${Math.round(h * MM_TWIPS)}${doc.page.orientation === 'landscape' ? '\\lndscpsxn' : ''}` +
       this.pageBorder(doc.page.border) +

@@ -5,6 +5,7 @@
 // loaded from the network or the disk) and writing as a complete page with the styles.
 
 import { CONTENT_CSS } from '../content-css.js';
+import { numberHeadings } from '../headings.js';
 import { sanitizeFragment } from '../sanitize.js';
 import { escapeHtml } from '../ui.js';
 import { defaultNoteFormats, kindOf, noteLabels, noteMarks } from '../notes.js';
@@ -21,9 +22,14 @@ export function parseHtml(text) {
 
 // Notes: the mark keeps its text (data-note) so that Words reads it back as a note; for
 // browsers, the label links to a list of the notes after the text (dropped when read back).
-export function notesHtml(html, formats) {
+export function notesHtml(html, formats, headingNumbering = null) {
   const holder = document.createElement('div');
   holder.innerHTML = html;
+  // numbered headings (drawn by the style sheet from data-hn)
+  if (headingNumbering) {
+    numberHeadings(holder, headingNumbering);
+    html = holder.innerHTML;
+  }
   const marks = noteMarks(holder);
   if (!marks.length) return { body: html, lists: '' };
   const labels = noteLabels(holder, formats);
@@ -42,7 +48,7 @@ export function notesHtml(html, formats) {
 }
 
 export function writeHtml(doc, title) {
-  const notes = notesHtml(doc.html, doc.noteFormats || defaultNoteFormats());
+  const notes = notesHtml(doc.html, doc.noteFormats || defaultNoteFormats(), doc.page?.headingNumbering);
   return `<!DOCTYPE html>
 <html lang="${escapeHtml(doc.lang || 'en')}">
 <head>
@@ -130,7 +136,7 @@ export function exportHtml(doc, options = {}) {
     }).join('') + '</section>';
   }
   for (const n of holder.querySelectorAll('[data-comment]')) n.removeAttribute('data-comment');
-  const notes = notesHtml(holder.innerHTML, doc.noteFormats || defaultNoteFormats());
+  const notes = notesHtml(holder.innerHTML, doc.noteFormats || defaultNoteFormats(), doc.page?.headingNumbering);
   // headers and footers of the first page (page numbers have no meaning on one page)
   const hfPart = (part) => {
     const set = doc.hf?.[part];

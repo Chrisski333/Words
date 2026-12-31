@@ -321,3 +321,11 @@ I['hyphenation'] = (lines([5, 9], 3, 17) + '<path d="M3 13h9" ' + S + '/><path d
 # text with effects: an outlined A with a shadow
 I['texteffects'] = (txt(11, 16.5, 'A', 15, 'bold', col='{ac}', deco=' opacity=".45"')
                     + txt(10, 15.5, 'A', 15, 'bold', col='{bg}', deco=' stroke="{fg}" stroke-width=".9"'))
+
+# 0.5.2: notes, lists, LaTeX
+I['nextnote'] = PAGE_PLAIN + lines([5.5, 8], 7, 13) + txt(8, 15.5, '1', 4.5, 'bold', col='{ac}') + '<path d="M11 13.5h4.5M13.8 11.8l1.7 1.7-1.7 1.7" ' + A + '/>'
+I['convertnotes'] = '<path d="M3.5 6.5h9M10 4l2.5 2.5L10 9M16.5 13.5h-9M10 11l-2.5 2.5L10 16" ' + A + '/>' + txt(4.5, 17.5, '1', 5, 'bold', col='{fg}') + txt(15.5, 8.5, 'i', 5, 'bold', col='{fg}')
+I['moveup'] = lines([5, 9], 8, 17) + '<rect x="7.5" y="12" width="10" height="4" rx=".6" fill="{ac}" fill-opacity=".3" stroke="{ac}" stroke-width="1.1"/><path d="M4 15V5M1.8 7.2L4 5l2.2 2.2" ' + A + '/>'
+I['movedown'] = '<rect x="7.5" y="4" width="10" height="4" rx=".6" fill="{ac}" fill-opacity=".3" stroke="{ac}" stroke-width="1.1"/>' + lines([11, 15], 8, 17) + '<path d="M4 5v10M1.8 12.8L4 15l2.2-2.2" ' + A + '/>'
+I['unnumbered'] = txt(4.5, 8, '1.', 5.5, 'bold', col='{ac}') + lines([6], 9, 17) + lines([10.5, 14.5], 9, 17)
+I['latex'] = PAGE_PLAIN + txt(10, 13.5, 'TeX', 5.2, 'bold', col='{ac}')

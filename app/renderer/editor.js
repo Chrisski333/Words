@@ -22,6 +22,7 @@ import { History } from './history.js';
 import { installTextDrag } from './textdrag.js';
 import { fxAt, fxTokens, setParagraphOptions } from './formatting.js';
 import { sanitizeFragment, cleanForSave } from './sanitize.js';
+import { numberHeadings } from './headings.js';
 import { definitionOf, definitionToString, demoteItem, fragmentItems, insertItems, isList, levelOf, MAX_LEVELS, promoteItem,
   listsNeedRepair, removeNumber, renumberLists, repairLists, shiftDefinition, topList } from './lists.js';
 
@@ -134,6 +135,7 @@ export class Editor extends EventTarget {
   // The numbers of the lists in the text and the areas.
   renumber() {
     renumberLists(this.root);
+    numberHeadings(this.root, this.headingNumbering || null);
     for (const area of this.areas) if (area.isConnected && area.querySelector('li')) renumberLists(area);
   }
 

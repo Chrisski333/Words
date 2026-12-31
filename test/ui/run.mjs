@@ -75,6 +75,8 @@ async function session(args) {
 
 const results = [];
 async function test(name, fn) {
+  // WORDS_TEST_ONLY: run only the tests whose names contain this text
+  if (process.env.WORDS_TEST_ONLY && !name.includes(process.env.WORDS_TEST_ONLY)) return;
   try {
     await fn();
     results.push(['ok', name]);
@@ -633,6 +635,105 @@ try {
       if (f === 'docx' || f === 'wsd') assert.equal(mark, 'ENTWURF', f);
     }
   });
+  await test('notes options, custom marks, heading numbering and LaTeX in all formats', async () => {
+    const r = await s.run(`
+      const [dw, dr, ow, or, rw, rr, st, pg, nt, tx, hd, lx] = await Promise.all(['formats/docx-write.js', 'formats/docx-read.js',
+        'formats/odt-write.js', 'formats/odt-read.js', 'formats/rtf-write.js', 'formats/rtf-read.js', 'styles.js', 'pages.js', 'notes.js', 'formats/txtp.js',
+        'headings.js', 'formats/latex.js']
+        .map((f) => import(new URL(f, location.href).href)));
+      const page = { ...pg.defaultPage(), headingNumbering: hd.headingScheme('decimal') };
+      const noteFormats = { ...nt.defaultNoteFormats(), foot: 'lowerRoman', footStart: 3, endStart: 2, footRestart: 'page', footPos: 'text', ruleLength: 50, ruleWidth: 1.5, ruleColor: '#ff0000' };
+      const doc = {
+        html: '<h1>Einleitung</h1><p>Text<sup class="ws-note" data-kind="foot" data-note="&lt;p&gt;Erste&lt;/p&gt;"></sup> und' +
+          '<sup class="ws-note" data-kind="foot" data-custom="*" data-note="&lt;p&gt;Stern&lt;/p&gt;"></sup> und' +
+          '<sup class="ws-note" data-kind="end" data-note="&lt;p&gt;Ende&lt;/p&gt;"></sup>.</p>' +
+          '<h2>Teil</h2><h2 data-nonum="">Ohne Nummer</h2><h1>Schluss</h1>',
+        page, hf: pg.defaultHeaderFooter(), styles: new st.StyleSet(), noteFormats, extras: [], comments: [], lang: 'de-DE', properties: { title: 'T' },
+      };
+      const wsd = [(d) => tx.writeTxtp(d, 'wordspace', '0'), (b) => tx.parseTxtp(typeof b === 'string' ? b : new TextDecoder().decode(b))];
+      const out = {};
+      for (const [name, write, read] of [['docx', dw.writeDocx, dr.parseDocx], ['odt', ow.writeOdt, or.parseOdt], ['rtf', rw.writeRtf, rr.parseRtf], ['wsd', ...wsd]]) {
+        let bytes = await write(doc);
+        if (typeof bytes === 'string') bytes = new TextEncoder().encode(bytes);
+        if (name === 'docx' || name === 'odt') {
+          // every XML part is well-formed
+          const zr = new (await import(new URL('formats/zip.js', location.href).href)).ZipReader(bytes);
+          for (const part of zr.entries.keys()) {
+            if (!/\.(xml|rels)$/.test(part)) continue;
+            const x = new DOMParser().parseFromString(await zr.text(part), 'application/xml');
+            if (x.getElementsByTagName('parsererror').length) throw new Error(name + ': ' + part + ' is not well-formed');
+          }
+        }
+        const back = await read(bytes);
+        const h = document.createElement('div');
+        h.innerHTML = back.html;
+        hd.numberHeadings(h, back.page.headingNumbering || null);
+        const f = nt.cleanNoteFormats(back.noteFormats);
+        out[name] = {
+          marks: [...h.querySelectorAll('sup.ws-note')].map((m) => m.dataset.kind + ':' + (m.dataset.custom || '') + ':' + new DOMParser().parseFromString(m.dataset.note || '', 'text/html').body.textContent.trim()).join(','),
+          numbers: [...h.querySelectorAll('h1, h2')].map((x) => (x.getAttribute('data-hn') || '-') + ' ' + x.textContent).join('|'),
+          formats: [f.foot, f.footStart, f.endStart, f.footRestart, f.footPos, f.ruleLength, f.ruleWidth, f.ruleColor].join(','),
+          labels: [...nt.noteLabels(h, back.noteFormats).values()].join(','),
+        };
+      }
+      const latex = lx.writeLatex({ ...doc, html: doc.html + '<ol><li>Eins<ol><li>Zwei</li></ol></li></ol><table><tr><td colspan="2">A&amp;B</td></tr><tr><td>1</td><td>2</td></tr></table><p>50% $ #_</p>' });
+      out.latex = latex.text;
+      return out;
+    `);
+    assert.ok(!r.error, r.error);
+    const expect = { docx: 'lowerRoman,3,2,page,text', odt: 'lowerRoman,3,2,page,page', rtf: 'lowerRoman,3,2,page,text', wsd: 'lowerRoman,3,2,page,text' };
+    for (const f of ['docx', 'odt', 'rtf', 'wsd']) {
+      const x = r[f];
+      assert.equal(x.marks, 'foot::Erste,foot:*:Stern,end::Ende', f);
+      assert.equal(x.numbers, '1 Einleitung|1.1 Teil|- Ohne Nummer|2 Schluss', f);
+      assert.ok(x.formats.startsWith(expect[f]), `${f}: ${x.formats}`);
+      assert.equal(x.labels, 'iii,*,II', f);
+      if (f !== 'rtf') assert.ok(x.formats.endsWith('50,1.5,#ff0000'), `${f}: ${x.formats}`);
+    }
+    const tex = r.latex;
+    for (const part of ['\\documentclass', '\\usepackage[ngerman]{babel}', '\\section{Einleitung}', '\\subsection*{Ohne Nummer}', '\\footnote{Erste}',
+      '\\renewcommand{\\thefootnote}{*}', '\\endnote{Ende}', '\\theendnotes', '\\begin{enumerate}', '\\multicolumn{2}', 'A\\&B', '50\\% \\$ \\#\\_',
+      '\\usepackage[perpage]{footmisc}', '\\renewcommand{\\thefootnote}{\\roman{footnote}}', '\\setcounter{footnote}{2}', '\\end{document}']) {
+      assert.ok(tex.includes(part), `LaTeX without ${part}`);
+    }
+  });
+
+  await test('notes, lists and heading numbering in the editor', async () => {
+    // a message left open by an earlier test
+    await s.exec("for (const b of document.querySelectorAll('#dialog-layer .dialog-buttons button')) { b.click(); break; } return 1");
+    await wait(300);
+    // move a list item down with Alt+Shift+Down
+    await s.exec("const e = document.getElementById('editor'); e.innerHTML = '<ol><li>A</li><li>B</li><li>C</li></ol>'; e.focus(); const r = document.createRange(); r.setStart(e.querySelector('li').firstChild, 0); r.collapse(true); getSelection().removeAllRanges(); getSelection().addRange(r); e.dispatchEvent(new InputEvent('input', { bubbles: true })); return 1");
+    await wait(400);
+    await s.exec("document.getElementById('editor').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', code: 'ArrowDown', altKey: true, shiftKey: true, bubbles: true, cancelable: true })); return 1");
+    await wait(500);
+    assert.equal(await s.exec("return [...document.querySelectorAll('#editor li')].map((l) => l.textContent).join('')"), 'BAC',
+      await s.exec("const sel = getSelection(); return JSON.stringify([sel.anchorNode?.nodeName, sel.anchorNode?.textContent, document.activeElement?.id, document.getElementById('dialog-layer').hidden, document.getElementById('backstage').hidden, document.getElementById('dialog-layer').textContent.slice(0, 200)])"));
+    // footnote options: start at 5, roman numbers, then insert a footnote
+    await s.exec("const e = document.getElementById('editor'); e.innerHTML = '<p>Text hier</p>'; e.focus(); const r = document.createRange(); r.setStart(e.firstChild.firstChild, 4); r.collapse(true); getSelection().removeAllRanges(); getSelection().addRange(r); return 1");
+    await s.exec("document.querySelector('button[aria-label=\"Footnote and Endnote...\"]').click(); return 1");
+    await wait(600);
+    const fields = await s.exec("return [...document.querySelectorAll('.dialog label')].map((l) => l.textContent.trim())");
+    assert.ok(fields.some((f) => f.startsWith('Start at')) && fields.some((f) => f.startsWith('Custom mark')), fields.join('|'));
+    await s.exec(`const field = (text) => [...document.querySelectorAll('.dialog label')].find((l) => l.textContent.trim().startsWith(text)).querySelector('input, select');
+      const start = field('Start at'); start.value = '5'; start.dispatchEvent(new Event('input', { bubbles: true })); start.dispatchEvent(new Event('change', { bubbles: true }));
+      const fmt = field('Number format'); fmt.value = 'roman'; fmt.dispatchEvent(new Event('change', { bubbles: true }));
+      [...document.querySelectorAll('.dialog .dialog-buttons button')].find((b) => b.textContent === 'Insert').click(); return 1`);
+    await wait(800);
+    const label = await s.exec("const m = document.querySelector('#editor sup.ws-note'); return m ? m.dataset.kind + ':' + m.getAttribute('data-label') : 'none'");
+    assert.equal(label, 'foot:V');
+    // heading numbering from the multilevel list menu
+    await s.exec("const e = document.getElementById('editor'); e.innerHTML = '<h1>Eins</h1><h2>Zwei</h2><h1>Drei</h1>'; e.focus(); const r = document.createRange(); r.setStart(e.querySelector('h2').firstChild, 1); r.collapse(true); getSelection().removeAllRanges(); getSelection().addRange(r); e.dispatchEvent(new InputEvent('input', { bubbles: true })); return 1");
+    const opened = await s.exec("const b = document.querySelector('.rb-menu[title=\"Multilevel list\"]'); if (!b) return 'no button'; b.click(); return 'ok'");
+    assert.equal(opened, 'ok');
+    await wait(500);
+    const items = await s.exec("return [...document.querySelectorAll('.popup-menu .popup-item')].map((x) => x.textContent.trim()).filter(Boolean)");
+    assert.ok(items.some((t) => t.includes('Unnumbered entry')), items.join('|'));
+    await s.exec("const x = [...document.querySelectorAll('.popup-menu .popup-item')].find((m) => m.textContent.trim().startsWith('1 / 1.1 / 1.1.1')); if (!x) throw new Error('no scheme'); x.click(); return 1");
+    await wait(600);
+    assert.equal(await s.exec("return [...document.querySelectorAll('#editor h1, #editor h2')].map((h) => h.getAttribute('data-hn')).join(',')"), '1,1.1,2');
+  });
+
   await test('formatting in the editor: font effects, paragraph dialog, tabs, drop cap, keep with next, design', async () => {
     // font dialog: effects and raised position
     await s.exec("const e = document.getElementById('editor'); e.innerHTML = '<p>Ein Wort hier</p>'; e.focus(); const t = e.firstChild.firstChild; const r = document.createRange(); r.setStart(t, 4); r.setEnd(t, 8); getSelection().removeAllRanges(); getSelection().addRange(r);");

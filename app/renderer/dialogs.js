@@ -489,14 +489,63 @@ export async function settingsDialog(settings, spellLanguages) {
   };
 }
 
-export async function noteOptionsDialog(formats) {
-  const choices = [['arabic', '1, 2, 3, ...'], ['roman', 'I, II, III, ...'], ['lower', 'a, b, c, ...'],
+// Word's "Footnote and Endnote" dialog (with the separator line of LibreOffice Writer): the
+// location, number format, custom mark, first number and numbering of the notes. Returns
+// {formats, insert: null | {kind, custom}} or null.
+export async function noteOptionsDialog(formats, kind = 'foot') {
+  const f = { ...formats };
+  const choices = [['arabic', '1, 2, 3, ...'], ['roman', 'I, II, III, ...'], ['lowerRoman', 'i, ii, iii, ...'], ['lower', 'a, b, c, ...'],
     ['upper', 'A, B, C, ...'], ['symbols', '*, †, ‡, ...']];
-  const foot = select(choices, formats.foot);
-  const end = select(choices, formats.end);
-  const content = el('div', { class: 'form-grid' }, field(t('Footnotes:'), foot), field(t('Endnotes:'), end));
-  if (!await dialog(t('Note numbering'), content, okCancel())) return null;
-  return { foot: foot.value, end: end.value };
+  const which = select([['foot', t('Footnotes')], ['end', t('Endnotes')]], kind);
+  const footPos = select([['page', t('Bottom of page')], ['text', t('Below text')]], f.footPos);
+  const endPos = select([['document', t('End of document')]], 'document');
+  const format = select(choices, f[kind]);
+  const custom = el('input', { type: 'text', maxlength: '10', size: '6' });
+  const start = numberInput(f[`${kind}Start`], 1, 9999);
+  const restart = select([['continuous', t('Continuous')], ['page', t('Restart each page')]], f.footRestart);
+  const ruleLength = numberInput(f.ruleLength, 0, 100);
+  const ruleWidth = numberInput(f.ruleWidth, 0, 6, 0.25);
+  const ruleColor = colorButton(f.ruleColor === '#000000' ? '' : f.ruleColor);
+  const posFoot = field(t('Footnotes:'), footPos);
+  const posEnd = field(t('Endnotes:'), endPos);
+  const restartField = field(t('Numbering:'), restart);
+  // the fields of the chosen kind
+  let current = kind;
+  const store = () => {
+    f[current] = format.value;
+    f[`${current}Start`] = readNumber(start, 1, 9999, 1);
+    if (current === 'foot') f.footRestart = restart.value;
+  };
+  const show = () => {
+    current = which.value;
+    format.value = f[current];
+    start.value = String(f[`${current}Start`]);
+    restart.value = current === 'foot' ? f.footRestart : 'continuous';
+    restart.disabled = current !== 'foot';
+    posFoot.hidden = current !== 'foot';
+    posEnd.hidden = current !== 'end';
+  };
+  which.addEventListener('change', () => {
+    store();
+    show();
+  });
+  show();
+  const content = el('div', null,
+    el('div', { class: 'form-grid' }, field(t('Notes:'), which)),
+    el('h4', null, t('Location')), el('div', { class: 'form-grid' }, posFoot, posEnd),
+    el('h4', null, t('Format')),
+    el('div', { class: 'form-grid' }, field(t('Number format:'), format), field(t('Custom mark:'), custom), field(t('Start at:'), start), restartField),
+    el('h4', null, t('Separator line')),
+    el('div', { class: 'form-grid' }, field(t('Length (%):'), ruleLength), field(t('Weight (pt):'), ruleWidth), field(t('Color:'), ruleColor.node)));
+  const answer = await dialog(t('Footnote and Endnote'), content, [
+    { label: t('Cancel'), value: null }, { label: t('Apply'), value: 'apply' }, { label: t('Insert'), value: 'insert', primary: true }]);
+  if (!answer) return null;
+  store();
+  f.footPos = footPos.value;
+  f.ruleLength = readNumber(ruleLength, 0, 100, 33);
+  f.ruleWidth = readNumber(ruleWidth, 0, 6, 0.75);
+  f.ruleColor = ruleColor.value || '#000000';
+  return { formats: f, insert: answer === 'insert' ? { kind: which.value, custom: custom.value.trim() } : null };
 }
 
 // Word's "Sort Text": sort by (paragraphs or a column of a table), type, order, options.

@@ -1112,3 +1112,48 @@ Top border|Rahmenlinie oben|Bordure supérieure|Bordo superiore|Bovenrand|Limite
 URGENT|DRINGEND|URGENT|URGENTE|DRINGEND|URGENTE|URGENTE
 Watermark|Wasserzeichen|Filigrane|Filigrana|Watermerk|Marca d'água|Marca de agua
 Widow/Orphan control|Absatzkontrolle|Éviter veuves et orphelines|Controllo righe isolate|Zwevende regels voorkomen|Controlo de linhas isoladas|Control de líneas viudas y huérfanas
+Apply|Übernehmen|Appliquer|Applica|Toepassen|Aplicar|Aplicar
+Article|Artikel|Article|Articolo|Artikel|Artigo|Artículo
+Below text|Unterhalb des Textes|Sous le texte|Sotto il testo|Onder tekst|Abaixo do texto|Debajo del texto
+Bottom of page|Seitenende|Bas de page|Fine pagina|Onderaan pagina|Fim da página|Final de página
+Chapter|Kapitel|Chapitre|Capitolo|Hoofdstuk|Capítulo|Capítulo
+Continuous|Fortlaufend|Continue|Continua|Doorlopend|Contínua|Continua
+Convert all endnotes to footnotes|Alle Endnoten in Fußnoten umwandeln|Convertir toutes les notes de fin en notes de bas de page|Converti tutte le note di chiusura in note a piè di pagina|Alle eindnoten omzetten in voetnoten|Converter todas as notas de fim em notas de rodapé|Convertir todas las notas al final en notas al pie
+Convert all footnotes to endnotes|Alle Fußnoten in Endnoten umwandeln|Convertir toutes les notes de bas de page en notes de fin|Converti tutte le note a piè di pagina in note di chiusura|Alle voetnoten omzetten in eindnoten|Converter todas as notas de rodapé em notas de fim|Convertir todas las notas al pie en notas al final
+Convert notes|Noten umwandeln|Convertir les notes|Converti note|Noten omzetten|Converter notas|Convertir notas
+Convert numbers to text|Nummern in Text umwandeln|Convertir les numéros en texte|Converti numeri in testo|Nummers omzetten in tekst|Converter números em texto|Convertir números en texto
+Convert to endnote|In Endnote umwandeln|Convertir en note de fin|Converti in nota di chiusura|Omzetten in eindnoot|Converter em nota de fim|Convertir en nota al final
+Convert to footnote|In Fußnote umwandeln|Convertir en note de bas de page|Converti in nota a piè di pagina|Omzetten in voetnoot|Converter em nota de rodapé|Convertir en nota al pie
+Custom mark:|Benutzerdefiniert:|Marque personnalisée :|Simbolo personalizzato:|Aangepast teken:|Marca personalizada:|Marca personalizada:
+Define heading numbering...|Überschriftennummerierung definieren...|Définir la numérotation des titres...|Definisci numerazione titoli...|Kopnummering definiëren...|Definir numeração de títulos...|Definir numeración de títulos...
+End of document|Dokumentende|Fin du document|Fine documento|Einde van document|Fim do documento|Final del documento
+Export as LaTeX|Als LaTeX exportieren|Exporter en LaTeX|Esporta come LaTeX|Exporteren als LaTeX|Exportar como LaTeX|Exportar como LaTeX
+Export as LaTeX...|Als LaTeX exportieren...|Exporter en LaTeX...|Esporta come LaTeX...|Exporteren als LaTeX...|Exportar como LaTeX...|Exportar como LaTeX...
+Footnote and Endnote|Fuß- und Endnote|Note de bas de page et note de fin|Note a piè di pagina e di chiusura|Voetnoot en eindnoot|Nota de rodapé e nota de fim|Nota al pie y nota al final
+Footnote and Endnote...|Fuß- und Endnote...|Note de bas de page et note de fin...|Note a piè di pagina e di chiusura...|Voetnoot en eindnoot...|Nota de rodapé e nota de fim...|Nota al pie y nota al final...
+Format|Format|Format|Formato|Opmaak|Formato|Formato
+Go to note|Zur Note gehen|Aller à la note|Vai alla nota|Ga naar noot|Ir para a nota|Ir a la nota
+Heading numbering|Überschriftennummerierung|Numérotation des titres|Numerazione titoli|Kopnummering|Numeração de títulos|Numeración de títulos
+LaTeX exported|LaTeX exportiert|LaTeX exporté|LaTeX esportato|LaTeX geëxporteerd|LaTeX exportado|LaTeX exportado
+LaTeX exported (the pictures are only in the ZIP archive)|LaTeX exportiert (die Bilder sind nur im ZIP-Archiv enthalten)|LaTeX exporté (les images ne figurent que dans l'archive ZIP)|LaTeX esportato (le immagini sono solo nell'archivio ZIP)|LaTeX geëxporteerd (de afbeeldingen staan alleen in het ZIP-archief)|LaTeX exportado (as imagens só estão no arquivo ZIP)|LaTeX exportado (las imágenes solo están en el archivo ZIP)
+Length (%):|Länge (%):|Longueur (%) :|Lunghezza (%):|Lengte (%):|Comprimento (%):|Longitud (%):
+Location|Position|Emplacement|Posizione|Locatie|Localização|Ubicación
+Move item down|Eintrag nach unten verschieben|Déplacer l'élément vers le bas|Sposta elemento in basso|Item omlaag verplaatsen|Mover item para baixo|Mover elemento hacia abajo
+Move item up|Eintrag nach oben verschieben|Déplacer l'élément vers le haut|Sposta elemento in alto|Item omhoog verplaatsen|Mover item para cima|Mover elemento hacia arriba
+Next endnote|Nächste Endnote|Note de fin suivante|Nota di chiusura successiva|Volgende eindnoot|Próxima nota de fim|Siguiente nota al final
+Next footnote|Nächste Fußnote|Note de bas de page suivante|Nota a piè di pagina successiva|Volgende voetnoot|Próxima nota de rodapé|Siguiente nota al pie
+No heading numbering|Keine Überschriftennummerierung|Aucune numérotation des titres|Nessuna numerazione titoli|Geen kopnummering|Sem numeração de títulos|Sin numeración de títulos
+Note options...|Notenoptionen...|Options des notes...|Opzioni note...|Notenopties...|Opções de notas...|Opciones de notas...
+Notes:|Noten:|Notes :|Note:|Noten:|Notas:|Notas:
+Numbering:|Nummerierung:|Numérotation :|Numerazione:|Nummering:|Numeração:|Numeración:
+Previous endnote|Vorherige Endnote|Note de fin précédente|Nota di chiusura precedente|Vorige eindnoot|Nota de fim anterior|Nota al final anterior
+Previous footnote|Vorherige Fußnote|Note de bas de page précédente|Nota a piè di pagina precedente|Vorige voetnoot|Nota de rodapé anterior|Nota al pie anterior
+Restart each page|Jede Seite neu beginnen|Recommencer à chaque page|Ricomincia ogni pagina|Elke pagina opnieuw beginnen|Reiniciar a cada página|Reiniciar en cada página
+Saves a copy as a LaTeX document (.tex, or .zip with the pictures)|Speichert eine Kopie als LaTeX-Dokument (.tex oder .zip mit den Bildern)|Enregistre une copie en document LaTeX (.tex, ou .zip avec les images)|Salva una copia come documento LaTeX (.tex, o .zip con le immagini)|Slaat een kopie op als LaTeX-document (.tex, of .zip met de afbeeldingen)|Guarda uma cópia como documento LaTeX (.tex, ou .zip com as imagens)|Guarda una copia como documento LaTeX (.tex, o .zip con las imágenes)
+Section|Abschnitt|Section|Sezione|Sectie|Secção|Sección
+Separator line|Trennlinie|Ligne de séparation|Linea di separazione|Scheidingslijn|Linha separadora|Línea separadora
+Show notes|Noten anzeigen|Afficher les notes|Mostra note|Noten weergeven|Mostrar notas|Mostrar notas
+Swap footnotes and endnotes|Fuß- und Endnoten vertauschen|Intervertir notes de bas de page et notes de fin|Scambia note a piè di pagina e di chiusura|Voetnoten en eindnoten verwisselen|Trocar notas de rodapé e notas de fim|Intercambiar notas al pie y notas al final
+Unnumbered entry|Eintrag ohne Nummer|Entrée non numérotée|Voce non numerata|Item zonder nummer|Entrada sem número|Entrada sin numerar
+Weight (pt):|Stärke (pt):|Épaisseur (pt) :|Spessore (pt):|Dikte (pt):|Espessura (pt):|Grosor (pt):
+with pictures|mit Bildern|avec images|con immagini|met afbeeldingen|com imagens|con imágenes

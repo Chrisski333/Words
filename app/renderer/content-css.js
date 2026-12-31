@@ -55,8 +55,6 @@ export const CONTENT_CSS = `
 .ws-doc .ws-col-sep > .ws-col + .ws-col { border-left: 1px solid #808080; margin-left: calc(var(--ws-col-gap, 16px) / -2); padding-left: calc(var(--ws-col-gap, 16px) / 2); }
 .ws-doc pre { font-family: Consolas, "DejaVu Sans Mono", Menlo, monospace; white-space: pre-wrap; }
 .ws-doc blockquote { margin-left: 24pt; }
-.ws-doc sup.ws-note[data-kind="foot"] { counter-increment: ws-foot; }
-.ws-doc sup.ws-note[data-kind="end"] { counter-increment: ws-end; }
 .ws-doc sup.ws-note { cursor: pointer; line-height: 0; font-size: .75em; vertical-align: super; }
 .ws-doc .ws-note-item { display: flex; align-items: baseline; gap: 3px; font-size: 9pt; line-height: 1.25; padding-bottom: 2px; color: #000; }
 .ws-doc .ws-note-label { flex: none; min-width: 1.3em; font-size: .8em; position: relative; top: -.35em; }
@@ -98,4 +96,6 @@ html, body { margin: 0; padding: 0; background: #fff; }
 .ws-doc tr, .ws-doc img { break-inside: avoid; }
 .ws-doc thead { display: table-header-group; }
 .ws-doc p, .ws-doc li { orphans: 2; widows: 2; }
+.ws-doc [data-hn]::before { content: attr(data-hn) "\\00a0\\00a0"; }
+.ws-doc .ws-hn-tab[data-hn]::before { content: attr(data-hn); display: inline-block; min-width: 1.27cm; padding-right: .4em; box-sizing: border-box; }
 `;

@@ -23,11 +23,12 @@ import { MediaStore } from '../media.js';
 import { flattenSections, groupSections } from '../columns.js';
 import { applyTextBoxProps, createTextBox, isTextBox, textBoxProps } from '../textboxes.js';
 import { createMath, isMath } from '../math.js';
-import { definitionOf, definitionToString } from '../lists.js';
+import { definitionOf, definitionToString, parseDefinition } from '../lists.js';
+import { cleanHeadingNumbering } from '../headings.js';
 import { defaultHeaderFooter, defaultPage } from '../pages.js';
 import { SINGLE_LINE, StyleSet, blankStyle, builtInStyles, isBuiltIn, isElementStyle } from '../styles.js';
 import { sanitizeFragment, sanitizeNoteHtml } from '../sanitize.js';
-import { NOTE_FORMATS, defaultNoteFormats, kindOf } from '../notes.js';
+import { NOTE_FORMATS, changedNoteOptions, cleanNoteFormats, defaultNoteFormats, kindOf } from '../notes.js';
 import { dropCapOf, fxTokens, paragraphOptions, parseTabs, setParagraphOptions } from '../formatting.js';
 import { t } from '../i18n.js';
 import { cssToFeatures, featuresToCss, joinFeatures, parseFeatures } from '../typography.js';
@@ -140,6 +141,11 @@ function parseNotes(el, formats) {
   const end = el.getAttribute('endnoteFormat');
   if (NOTE_FORMATS.includes(foot)) formats.foot = foot;
   if (NOTE_FORMATS.includes(end)) formats.end = end;
+  // the other options (Word's "Footnote and Endnote" dialog, the separator line)
+  for (const key of ['footStart', 'endStart', 'footRestart', 'footPos', 'ruleLength', 'ruleWidth', 'ruleColor']) {
+    if (el.hasAttribute(key)) formats[key] = el.getAttribute(key);
+  }
+  Object.assign(formats, cleanNoteFormats(formats));
   const notes = { foot: new Map(), end: new Map() };
   for (const n of el.children) {
     if (n.nodeName !== 'footnote' && n.nodeName !== 'endnote') continue;
@@ -178,6 +184,9 @@ function parsePage(el) {
     };
   }
   if (el.getAttribute('hyphenate') === '1') page.hyphenate = true;
+  // numbered headings: a list definition (JSON, as the lists)
+  const hn = cleanHeadingNumbering(parseDefinition(el.getAttribute('headingNumbering') || ''));
+  if (hn) page.headingNumbering = hn;
   return page;
 }
 
@@ -313,6 +322,7 @@ function containerHtml(container, depth) {
 function paragraph(node, depth) {
   const level = Math.round(num(node, 'heading', 0, 0, 6));
   const block = document.createElement(level ? `h${level}` : 'p');
+  if (level && node.getAttribute('unnumbered') === '1') block.setAttribute('data-nonum', '');
   const align = node.getAttribute('align');
   if (['center', 'right', 'justify'].includes(align)) block.style.textAlign = align;
   const type = Math.round(num(node, 'lineHeightType', 0, 0, 4));
@@ -347,6 +357,8 @@ function paragraph(node, depth) {
       note.contentEditable = 'false';
       note.dataset.kind = child.getAttribute('kind') === 'end' ? 'end' : 'foot';
       note.dataset.id = String(Math.round(num(child, 'id', 0, 0, 1e9)));
+      const custom = child.getAttribute('mark');
+      if (custom) note.dataset.custom = custom.slice(0, 10);
       block.append(note);
     } else if (child.nodeName === 'math') {
       block.append(createMath(child.getAttribute('source') || '', child.getAttribute('display') === '1'));
@@ -667,6 +679,7 @@ export async function writeTxtp(doc, rootName, appVersion) {
     borderStyle: p.border?.style, borderWidth: p.border?.width, borderColor: p.border?.color, borderOffset: p.border?.offset,
     watermark: p.watermark?.text, watermarkFont: p.watermark?.font || undefined, watermarkColor: p.watermark?.color,
     watermarkLayout: p.watermark?.layout, watermarkSolid: p.watermark && p.watermark.semitransparent === false ? 1 : undefined,
+    headingNumbering: p.headingNumbering ? definitionToString(p.headingNumbering) : undefined,
   }, true);
   if (!doc.styles.isDefault()) {
     w.open('styles');
@@ -724,10 +737,13 @@ export async function writeTxtp(doc, rootName, appVersion) {
     }
     w.close('headerfooter');
   }
-  const formats = doc.noteFormats || defaultNoteFormats();
+  const formats = cleanNoteFormats(doc.noteFormats);
+  const changed = changedNoteOptions(formats);
+  delete changed.foot;
+  delete changed.end;
   const defaults = defaultNoteFormats();
-  if (noteList.foot.length || noteList.end.length || formats.foot !== defaults.foot || formats.end !== defaults.end) {
-    w.open('notes', { footnoteFormat: formats.foot, endnoteFormat: formats.end });
+  if (noteList.foot.length || noteList.end.length || formats.foot !== defaults.foot || formats.end !== defaults.end || Object.keys(changed).length) {
+    w.open('notes', { footnoteFormat: formats.foot, endnoteFormat: formats.end, ...changed });
     for (const [kind, element] of [['foot', 'footnote'], ['end', 'endnote']]) {
       for (const [i, html] of noteList[kind].entries()) {
         const noteHolder = document.createElement('div');
@@ -837,6 +853,7 @@ async function writeParagraph(w, block, list) {
     }
   }
   if (m) attrs.heading = m[1];
+  if (m && block.hasAttribute('data-nonum')) attrs.unnumbered = 1;
   if (block.dataset.style) attrs.style = block.dataset.style;
   if (s.breakBefore === 'page') attrs.pageBreakBefore = 1;
   if (s.breakAfter === 'page') attrs.pageBreakAfter = 1;
@@ -895,7 +912,7 @@ async function writeRuns(w, node, format, skipLists) {
       continue;
     }
     if (tag === 'SUP' && child.classList.contains('ws-note')) {
-      w.open('note', { kind: child.dataset.kind === 'end' ? 'end' : 'foot', id: child.dataset.id }, true);
+      w.open('note', { kind: child.dataset.kind === 'end' ? 'end' : 'foot', id: child.dataset.id, mark: child.dataset.custom || undefined }, true);
       continue;
     }
     if (tag === 'TABLE' || tag === 'P' || /^H[1-6]$/.test(tag)) {

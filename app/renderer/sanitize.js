@@ -43,7 +43,7 @@ const CSS_KEEP = new Set([
 const CLASS_KEEP = /^(ws-[a-z-]+|ml-[a-z0-9-]+|dash|checked)$/;
 const DATA_KEEP = new Set(['data-style', 'data-wrap', 'data-kind', 'data-id', 'data-comment', 'data-cite',
   'data-media', 'data-level', 'data-toc', 'data-bibliography', 'data-columns', 'data-offset-x', 'data-offset-y',
-  'data-marker', 'data-bullet', 'data-bookmark', 'data-author', 'data-date']);
+  'data-marker', 'data-bullet', 'data-bookmark', 'data-author', 'data-date', 'data-custom', 'data-nonum']);
 
 let noteDepth = 0;
 let textBoxDepth = 0;  // > 0 inside a text box  // > 0 while the text of a note is sanitized
@@ -321,6 +321,12 @@ export function cleanForSave(root) {
     else pushed.style.removeProperty('margin-top');
     pushed.removeAttribute('data-pm');
     if (!pushed.getAttribute('style')) pushed.removeAttribute('style');
+  }
+  for (const mark of clone.querySelectorAll('sup.ws-note[data-label]')) mark.removeAttribute('data-label');
+  for (const h of clone.querySelectorAll('[data-hn], .ws-hn-tab')) {
+    h.removeAttribute('data-hn');
+    h.classList.remove('ws-hn-tab');
+    if (!h.className) h.removeAttribute('class');
   }
   stripListRendering(clone);
   // the containers of a section with columns on the following pages (page layout in WebKit)

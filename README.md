@@ -1,4 +1,4 @@
-# AUTEVICO Bureau Words 0.5.1
+# AUTEVICO Bureau Words 0.5.2
 
 **AUTEVICO Bureau Words** (kurz **Words**) ist die Textverarbeitung von **AUTEVICO Bureau**. Die
 Oberfläche ist in HTML und JavaScript geschrieben, das Programm darum herum in Rust mit
@@ -6,7 +6,7 @@ Oberfläche ist in HTML und JavaScript geschrieben, das Programm darum herum in 
 werden vorbereitet. Words ist der Nachfolger von WordSpace (Electron) und TextPAD (C++/Qt) und
 liest deren Dateien. Lizenz: GNU General Public License v3 oder neuer.
 
-> **Status:** Version 0.5.1 (frühe Entwicklungsversion). Funktionen und Oberfläche entsprechen
+> **Status:** Version 0.5.2 (frühe Entwicklungsversion). Funktionen und Oberfläche entsprechen
 > WordSpace 0.3.2; was noch fehlt, steht unter „Noch offen“.
 
 ## Starten und bauen
@@ -80,12 +80,12 @@ Vordergrund- und Monochrom-Ebene sowie rundem Symbol, iOS randlos ohne Transpare
 Akzentfarbe der Oberfläche ist das dunklere Grün `#00853a` (ausreichender Kontrast für weiße
 Schrift), im dunklen Design `#00cc66`.
 
-## Funktionen (Stand 0.5.1)
+## Funktionen (Stand 0.5.2)
 
 | Bereich | Stand |
 |---|---|
 | Menüband wie in TextPAD: Tabs *Start*, *Einfügen*, *Referenzen*, *Layout*, *Überprüfen*, *Ansicht*; Gruppen mit Namen, große und kleine Schaltflächen, Formatvorlagen-Galerie; Kontext-Tabs *Tabelle* und *Bild*; einklappbar | umgesetzt |
-| Datei-Ansicht (Backstage): Neu, Öffnen, Speichern, Speichern unter, PDF-Export, HTML-Export, Drucken, Einstellungen, zuletzt verwendete Dokumente | umgesetzt |
+| Datei-Ansicht (Backstage): Neu, Öffnen, Speichern, Speichern unter, PDF-Export, HTML-Export, LaTeX-Export, Drucken, Einstellungen, zuletzt verwendete Dokumente | umgesetzt |
 | Schnellzugriff (Speichern, Rückgängig, Wiederholen), Statusleiste mit Seite, Wörtern, Ansichten und Zoom-Regler | umgesetzt |
 | Eigenes Symbol-Set (SVG-Vorlagen aus TextPAD), passt sich hellem und dunklem Design an | umgesetzt |
 | Oberfläche in sieben Sprachen: Deutsch, Englisch, Französisch, Italienisch, Niederländisch, Portugiesisch, Spanisch | umgesetzt |
@@ -139,6 +139,9 @@ Schrift), im dunklen Design `#00cc66`.
 | Sprache des Textes: die Statusleiste zeigt die Sprache an der Cursorposition bzw. der Markierung („Mehrere Sprachen“, wenn sie gemischt ist; durchgestrichen bei „Nicht prüfen“); ein Klick darauf oder Überprüfen → Sprache öffnet die Auswahl (über 70 Sprachen und Varianten, mit Suche), „Rechtschreibung und Grammatik nicht prüfen“, „Als Standard festlegen“ (Sprache des Dokuments); ein Dokument kann beliebig viele Sprachen enthalten; Rechtschreibung und Thesaurus folgen der Sprache jedes Wortes; gespeichert in `.wsd`/`.txtp`, DOCX (`w:lang`, `w:noProof`), ODT (`fo:language`) und RTF (`\lang`, `\noproof`) | umgesetzt (0.5.0) |
 | Thesaurus (Überprüfen → Thesaurus, Umschalt+F7): Bereich rechts mit den Bedeutungen und Synonymen des Wortes am Cursor; Klick auf ein Synonym schlägt es nach, „Einfügen“ ersetzt das Wort (Großschreibung wird übernommen), Zurück-Schaltfläche, Sprachauswahl, alphabetische Liste, wenn das Wort fehlt; gebeugte Formen werden über die Affixregeln des Hunspell-Wörterbuchs auf ihre Grundform zurückgeführt („schnellere“ → „schnell“, „houses“ → „house“; bei mehreren Grundformen alle mit ihren Bedeutungen); im Kontextmenü eines Wortes bis zu sechs Synonyme; Thesauri von LibreOffice (MyThes) für Deutsch, Englisch, Französisch, Italienisch, Spanisch und Portugiesisch (PT, BR), für Niederländisch aus dem Open Dutch WordNet und dem niederländischen Wiktionary (beide CC BY-SA 4.0, umgewandelt von `tools/odwn-thesaurus.mjs` und `tools/wiktionary-thesaurus.mjs`; rund 100 000 Einträge, Bedeutungen mit kurzer Erklärung), dazu die Thesauri des Systems unter Linux | umgesetzt (0.5.0; Grundformen und Niederländisch 0.5.1) |
 | Export als HTML (Datei → Als HTML exportieren): eine Webseite in einer Datei, die Browser ohne weitere Dateien anzeigen – Bilder eingebettet, wahlweise Audio und Video (als Player), Kopf- und Fußzeile, Kommentare (als Liste mit Verweisen), Fuß- und Endnoten, Formatvorlagen, Sprache und Dokumenteigenschaften; Breite wie die Seite oder wie das Fenster; das Dokument behält seine Datei und sein Format | umgesetzt (0.5.0) |
+| Fuß- und Endnoten wie in Word, Writer und Pages: Dialog „Fuß- und Endnote“ (Verweise → Fußnoten, oder Rechtsklick auf eine Marke) mit Position (Seitenende oder unterhalb des Textes), Zahlenformat (1, I, i, a, A, Symbole), Beginnen bei, Nummerierung fortlaufend oder je Seite neu, benutzerdefinierte Zeichen (z. B. *, †) und Trennlinie (Länge, Stärke, Farbe); Fußnoten in Endnoten umwandeln und umgekehrt (einzeln oder alle, auch vertauschen), Nächste/Vorherige Fuß- bzw. Endnote, „Notizen anzeigen“; alles in `.wsd`/`.txtp`, DOCX, ODT und RTF gespeichert | umgesetzt (0.5.2) |
+| Listen und Überschriften wie in Word und Writer: Überschriftennummerierung (1 / 1.1, 1. / 1.1., I. / A. / 1., „Kapitel 1“, „Artikel I / Abschnitt 1.01“ oder selbst definiert mit 9 Ebenen; Writers „Kapitelnummerierung“), Überschrift ohne Nummer („Eintrag ohne Nummer“), Listeneintrag nach oben/unten verschieben (Alt+Umschalt+↑/↓), Nummern in Text umwandeln; Nummern auch im Inhaltsverzeichnis, in den PDF-Lesezeichen und im HTML-/EPUB-/Text-Export; gespeichert in `.wsd`/`.txtp`, DOCX (verknüpfte Liste), ODT (`text:outline-style`) und RTF | umgesetzt (0.5.2) |
+| Export als LaTeX (Datei → Als LaTeX exportieren): `.tex`-Datei für pdfLaTeX, XeLaTeX und LuaLaTeX oder ZIP-Archiv mit den Bildern (z. B. für Overleaf) – Seitenformat und Ränder, Sprache (babel), Überschriften mit der Nummerierung des Dokuments, Zeichen- und Absatzformat, Listen mit ihren Zahlenformaten, Tabellen mit verbundenen Zellen und Zellfarben, Bilder, Links und Textmarken, Fuß- und Endnoten mit ihren Optionen, Formeln, Textspalten, Textfelder, Initialen, Inhaltsverzeichnis, Kopf- und Fußzeile mit Seitenzahlen, Wasserzeichen, Seitenfarbe und Dokumenteigenschaften | umgesetzt (0.5.2) |
 | Mobile Geräte: Oberfläche für Touch und schmale Bildschirme (Menüband scrollt, Seite in Seitenbreite, sichere Bereiche bei Notch und Home-Indikator), Dateien über die Dateiauswahl des Systems | vorbereitet (0.4.0; noch nicht auf Geräten erprobt) |
 
 ## Noch offen
@@ -163,6 +166,11 @@ Schrift), im dunklen Design `#00cc66`.
   schwarzer Linie um weiße Buchstaben; noch nicht umgesetzt sind u. a. Zeilennummern, Zeilenabstand
   „mindestens“ (wird als „genau“ behandelt), Bundsteg und gespiegelte Ränder, gedrehter oder
   vertikaler Text, Bild-Wasserzeichen und Effektrahmen (ClipArt-Seitenränder)
+- Noten: Endnoten stehen immer am Dokumentende (nicht am Abschnittsende); „unterhalb des Textes“
+  kennt ODT nicht (dort stehen Fußnoten am Seitenende), die Trennlinie speichert RTF nicht
+- LaTeX-Export: Bilder außer PNG und JPEG erscheinen als Rahmen mit ihrem Alternativtext;
+  Textumfluss, Kommentare, Änderungsverfolgung (es gilt der Text wie angenommen), Zeicheneffekte
+  außer Kapitälchen und Tabstopps werden nicht übertragen; Schriftarten bleiben die von LaTeX
 - Ziehen von Text: der automatische UI-Test kann das Ablegen der Web-Ansicht nicht auslösen
   (WebDriver); geprüft werden die Ereignisse einzeln
 - Linux-Pakete (DEB, RPM, AppImage) werden nicht signiert

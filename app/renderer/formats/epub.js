@@ -55,7 +55,7 @@ function base64(bytes) {
 export async function writeEpub(doc) {
   const title = doc.title || t('Untitled');
   const lang = doc.lang || 'en';
-  const notes = notesHtml(doc.html, doc.noteFormats || defaultNoteFormats());
+  const notes = notesHtml(doc.html, doc.noteFormats || defaultNoteFormats(), doc.page?.headingNumbering);
   // a separate document: the relative picture paths must not be loaded
   const scratch = document.implementation.createHTMLDocument('');
   const holder = scratch.createElement('div');

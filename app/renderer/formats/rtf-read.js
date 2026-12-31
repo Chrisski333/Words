@@ -39,8 +39,8 @@ const CHARSETS = {
 const NFC = { 0: 'decimal', 1: 'upper-roman', 2: 'lower-roman', 3: 'upper-alpha', 4: 'lower-alpha', 5: 'ordinal', 6: 'cardinal-text',
   7: 'ordinal-text', 9: 'chicago', 18: 'decimal-enclosed-circle', 22: 'decimal-leading-zero', 23: 'bullet', 255: 'none' };
 const PAGE_FORMATS = { pgndec: 'arabic', pgnucrm: 'roman', pgnlcrm: 'lowerRoman', pgnucltr: 'upper', pgnlcltr: 'lower' };
-const NOTE_FORMATS = { ftnnar: 'arabic', ftnnrlc: 'roman', ftnnruc: 'roman', ftnnalc: 'lower', ftnnauc: 'upper', ftnnchi: 'symbols' };
-const ENDNOTE_FORMATS = { aftnnar: 'arabic', aftnnrlc: 'roman', aftnnruc: 'roman', aftnnalc: 'lower', aftnnauc: 'upper', aftnnchi: 'symbols' };
+const NOTE_FORMATS = { ftnnar: 'arabic', ftnnrlc: 'lowerRoman', ftnnruc: 'roman', ftnnalc: 'lower', ftnnauc: 'upper', ftnnchi: 'symbols' };
+const ENDNOTE_FORMATS = { aftnnar: 'arabic', aftnnrlc: 'lowerRoman', aftnnruc: 'roman', aftnnalc: 'lower', aftnnauc: 'upper', aftnnchi: 'symbols' };
 // The settings of a text box from the shape's control words and properties (textboxes.js).
 function shapeProps(shape) {
   const px = (twips) => Math.round((twips || 0) / 15);
@@ -361,6 +361,13 @@ class RtfReader {
       case 'pgndec': case 'pgnucrm': case 'pgnlcrm': case 'pgnucltr': case 'pgnlcltr': this.hf.numberFormat = PAGE_FORMATS[name]; break;
       case 'ftnnar': case 'ftnnrlc': case 'ftnnruc': case 'ftnnalc': case 'ftnnauc': case 'ftnnchi': this.noteFormats.foot = NOTE_FORMATS[name]; break;
       case 'aftnnar': case 'aftnnrlc': case 'aftnnruc': case 'aftnnalc': case 'aftnnauc': case 'aftnnchi': this.noteFormats.end = ENDNOTE_FORMATS[name]; break;
+      case 'ftnstart': if (param > 0) this.noteFormats.footStart = Math.min(9999, param); break;
+      case 'aftnstart': if (param > 0) this.noteFormats.endStart = Math.min(9999, param); break;
+      case 'ftnrstpg': this.noteFormats.footRestart = 'page'; break;
+      case 'ftnrstcont': this.noteFormats.footRestart = 'continuous'; break;
+      case 'ftntj': this.noteFormats.footPos = 'text'; break;
+      case 'ftnbj': this.noteFormats.footPos = 'page'; break;
+      case 'chftn': if (s.dest === 'body') this.sawChftn = true; break;
       case 'uc': s.uc = Math.max(0, Math.min(10, param ?? 1)); break;
       case 'u': {
         let code = param ?? 0;
@@ -719,6 +726,22 @@ class RtfReader {
       case 'pn': s.dest = 'pn'; s.owner = true; return true;
       case 'footnote':
         if (parentDest === 'skip' || s.inNote) return false;
+        // a custom mark: superscript text right before the note, without \chftn
+        s.noteCustom = '';
+        if (parentDest === 'body' && !this.sawChftn && this.lastBodyText?.vert === 'super') {
+          const { node, str } = this.lastBodyText;
+          const custom = str.trim();
+          if (custom && custom.length <= 10 && node.data?.endsWith(str)) {
+            node.data = node.data.slice(0, -str.length);
+            // the run that only held the mark goes
+            const run = node.parentNode;
+            if (!node.data) node.remove();
+            if (run?.nodeName === 'SPAN' && !run.firstChild) run.remove();
+            s.noteCustom = custom;
+          }
+        }
+        this.sawChftn = false;
+        this.lastBodyText = null;
         s.dest = 'note';
         s.owner = true;
         s.inNote = true;
@@ -859,7 +882,8 @@ class RtfReader {
         const walker = document.createTreeWalker(holder, NodeFilter.SHOW_TEXT);
         const first = walker.nextNode();
         if (first) first.data = first.data.replace(/^\s+/, '');
-        if (closing.noteKind) this.inline(createMark(closing.noteKind, holder.innerHTML));
+        if (first && closing.noteCustom && first.data.startsWith(closing.noteCustom)) first.data = first.data.slice(closing.noteCustom.length).replace(/^\s+/, '');
+        if (closing.noteKind) this.inline(createMark(closing.noteKind, holder.innerHTML, closing.noteCustom));
         break;
       }
       case 'header': {
@@ -1085,7 +1109,12 @@ class RtfReader {
       }
       target.runKey = key;
     }
-    target.run.append(str);
+    const node = document.createTextNode(str);
+    target.run.append(node);
+    if (target === this.body) {
+      this.lastBodyText = { node, str, vert: this.state.char.vert };
+      this.sawChftn = false;
+    }
   }
 
   inline(node) {
@@ -1186,6 +1215,11 @@ class RtfReader {
     }
     if (list && element.nodeName === 'P') this.addListItem(target, element, pa, list);
     else {
+      // numbered headings: the list of a heading is the heading numbering of the document
+      if (/^H[1-6]$/.test(element.nodeName) && target === this.body && !this.state.inNote) {
+        if (list?.levels) this.headingNumbering ||= this.listDefinition(list.levels);
+        else (this.plainHeadings ||= []).push(element);
+      }
       target.lists = [];
       target.holder.append(element);
     }
@@ -1634,6 +1668,10 @@ class RtfReader {
       const comment = this.commentRefs.get(mark.dataset.rtfComment);
       if (comment) mark.dataset.comment = String(comment.id);
       delete mark.dataset.rtfComment;
+    }
+    if (this.headingNumbering) {
+      this.page.headingNumbering = this.headingNumbering;
+      for (const h of this.plainHeadings || []) h.setAttribute('data-nonum', '');
     }
     const clean = el('div');
     clean.append(sanitizeFragment(this.body.holder.innerHTML));

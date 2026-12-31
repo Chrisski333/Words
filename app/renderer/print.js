@@ -10,7 +10,7 @@
 import { CONTENT_CSS } from './content-css.js';
 import { PAGE_GAP, pageDecoration, pageSizeMm } from './pages.js';
 import { escapeHtml } from './ui.js';
-import { kindOf, noteLabels } from './notes.js';
+import { kindOf, noteLabels, ruleStyle } from './notes.js';
 import { isSection } from './columns.js';
 
 const HF_FONT = 'Calibri, Carlito, "Segoe UI", Arial, sans-serif';
@@ -21,7 +21,7 @@ export function printHtml(view, doc, title) {
   const step = g.H + PAGE_GAP;
   const [wMm, hMm] = pageSizeMm(view.page);
   const root = view.editor.root;
-  const labels = noteLabels(root, view.noteFormats);
+  const labels = view.noteLabelMap || noteLabels(root, view.noteFormats);
   const pages = Array.from({ length: view.pageCount }, () => ({ body: [], notes: [], rules: [] }));
   const clampPage = (p) => Math.max(0, Math.min(pages.length - 1, p));
 
@@ -62,10 +62,10 @@ export function printHtml(view, doc, title) {
     pages[page].notes.push(`<div class="ws-note-item" data-kind="${kindOf(mark)}" style="position:absolute;left:${g.ml}px;top:${g.mt + top - page * step}px;width:${g.contentW}px">` +
       `<span class="ws-note-label">${escapeHtml(labels.get(mark) || '')}</span><div class="ws-note-text">${item.querySelector('.ws-note-text').innerHTML}</div></div>`);
   }
-  const rule = (top, page) => {
-    if (pages[page]) pages[page].rules.push(`<div class="ws-note-rule" style="left:${g.ml}px;top:${g.mt + top - page * step - 7}px"></div>`);
+  const rule = (top, page, style = '') => {
+    if (pages[page]) pages[page].rules.push(`<div class="ws-note-rule" style="${style}left:${g.ml}px;top:${g.mt + top - page * step - 7}px"></div>`);
   };
-  for (const area of view.notePlacement.areas) rule(area.top, area.page);
+  for (const area of view.notePlacement.areas) rule(area.top, area.page, `${ruleStyle(view.noteFormats, g.contentW)};`);
   if (view.notePlacement.endArea) rule(view.notePlacement.endArea.top + 14, view.notePlacement.endArea.page);
 
   const sheets = pages.map((page, i) => {

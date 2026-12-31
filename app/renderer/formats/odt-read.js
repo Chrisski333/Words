@@ -17,7 +17,7 @@ import { defaultHeaderFooter, defaultPage, PAPER_SIZES } from '../pages.js';
 import { StyleSet, builtInStyles, blankStyle, builtInIdOf, isBuiltIn, SINGLE_LINE } from '../styles.js';
 import { sanitizeFragment } from '../sanitize.js';
 import { MAX_LEVELS, cleanLevel, defaultLevel, definitionToString } from '../lists.js';
-import { createMark, defaultNoteFormats } from '../notes.js';
+import { cleanNoteFormats, createMark, defaultNoteFormats } from '../notes.js';
 import { addBookmark } from '../bookmarks.js';
 import { makeRevision } from '../revisions.js';
 import { applyTextBoxProps, createTextBox, DEFAULT_WIDTH } from '../textboxes.js';
@@ -37,7 +37,7 @@ const NUM_FORMATS = {
   '001, 002, 003, ...': 'decimal-zero3', '0001, 0002, 0003, ...': 'decimal-zero4', '1st': 'ordinal', One: 'cardinal-text',
   First: 'ordinal-text', '①, ②, ③, ...': 'decimal-enclosed-circle', '*, †, ‡, §, **, ††, ...': 'chicago',
 };
-const NOTE_FORMATS = { 1: 'arabic', I: 'roman', i: 'roman', a: 'lower', A: 'upper' };
+const NOTE_FORMATS = { 1: 'arabic', I: 'roman', i: 'lowerRoman', a: 'lower', A: 'upper' };
 const PAGE_FORMATS = { 1: 'arabic', I: 'roman', i: 'lowerRoman', a: 'lower', A: 'upper' };
 const PLAIN_STYLES = new Set(['standard', 'text body', 'text_20_body', 'textbody', 'body text', 'default paragraph style',
   'footnote', 'endnote', 'header', 'footer', 'table contents', 'table_20_contents', 'list paragraph', 'list', 'list contents']);
@@ -270,6 +270,30 @@ function defined(o) {
 // The reader
 // ---------------------------------------------------------------------------
 
+// Numbered headings from the outline style (null if no level has a number).
+const OUTLINE_FORMATS = { 1: 'decimal', I: 'upper-roman', i: 'lower-roman', A: 'upper-alpha', a: 'lower-alpha' };
+function outlineDefinition(style) {
+  const levels = [];
+  let any = false;
+  for (const ls of style.children) {
+    if (ls.localName !== 'outline-level-style') continue;
+    const l = parseInt(attr(ls, 'level') || '0', 10) - 1;
+    if (l < 0 || l >= MAX_LEVELS) continue;
+    const format = OUTLINE_FORMATS[attr(ls, 'num-format') || ''];
+    const shown = Math.max(1, Math.min(l + 1, parseInt(attr(ls, 'display-levels') || '1', 10) || 1));
+    const numbers = Array.from({ length: shown }, (_, i) => `%${l + 2 - shown + i}`).join('.');
+    const prefix = attr(ls, 'num-prefix') || '';
+    const suffix = attr(ls, 'num-suffix') || '';
+    if (format) any = true;
+    const align = child(child(ls, 'list-level-properties'), 'list-level-label-alignment');
+    const follow = { listtab: 'tab', space: 'space', nothing: 'nothing' }[attr(align, 'label-followed-by') || 'listtab'] || 'tab';
+    levels[l] = cleanLevel({ format: format || 'none', text: format ? `${prefix}${numbers}${suffix}` : '', start: parseInt(attr(ls, 'start-value') || '1', 10) || 1,
+      pos: 0, indent: 0, follow, restart: l }, l);
+  }
+  if (!any) return null;
+  return Array.from({ length: MAX_LEVELS }, (_, l) => levels[l] || cleanLevel({ format: 'none', text: '', pos: 0, indent: 0, restart: l }, l));
+}
+
 class OdtReader {
   constructor(zip) {
     this.zip = zip;
@@ -360,6 +384,7 @@ class OdtReader {
       delete c.pendingParent;
     }
     const { page, hf } = await this.pageSetup(styles);
+    if (this.headingNumbering) page.headingNumbering = this.headingNumbering;
     const clean = el('div');
     clean.append(sanitizeFragment(holder.innerHTML));
     // document properties (meta.xml)
@@ -376,10 +401,18 @@ class OdtReader {
   readStyles(root, auto, target = this.styles) {
     if (!root) return;
     for (const s of root.children) {
+      if (s.localName === 'outline-style') {
+        this.headingNumbering = outlineDefinition(s);
+        continue;
+      }
       if (s.localName === 'notes-configuration') {
         const kind = attr(s, 'note-class') === 'endnote' ? 'end' : 'foot';
         const f = NOTE_FORMATS[attr(s, 'num-format') || ''];
         if (f) this.noteFormats[kind] = f;
+        const start = parseInt(attr(s, 'start-value') || '', 10);
+        if (Number.isFinite(start)) this.noteFormats[`${kind}Start`] = start + 1;
+        if (kind === 'foot' && attr(s, 'start-numbering-at')) this.noteFormats.footRestart = attr(s, 'start-numbering-at') === 'page' ? 'page' : 'continuous';
+        Object.assign(this.noteFormats, cleanNoteFormats(this.noteFormats));
         continue;
       }
       const name = attr(s, 'name');
@@ -632,6 +665,7 @@ class OdtReader {
     const st = this.paragraphStyle(styleName, isHeading && !inList ? outline : 0);
     if (this.firstMaster === undefined && !context.inNote) this.firstMaster = this.style('paragraph', styleName)?.masterPage || null;
     const element = el(inList ? 'p' : st.tag);
+    if (isHeading && !inList && ['true', '1'].includes(attr(node, 'is-list-header'))) element.setAttribute('data-nonum', '');
     if (st.id !== 'normal' && !/^heading\d$/.test(st.id) && !(inList && st.id === 'listParagraph')) element.dataset.style = st.id;
     // direct formatting: the properties of the automatic style (and of named styles between it and the paragraph's style)
     const auto = this.style('paragraph', styleName);
@@ -776,7 +810,7 @@ class OdtReader {
           const kind = attr(node, 'note-class') === 'endnote' ? 'end' : 'foot';
           const holder = el('div');
           await this.blocks(child(node, 'note-body') || node, holder, depth + 1, { inNote: true });
-          out.append(createMark(kind, holder.innerHTML));
+          out.append(createMark(kind, holder.innerHTML, (attr(child(node, 'note-citation'), 'label') || '').trim()));
           break;
         }
         case 'page-number':
@@ -1250,6 +1284,15 @@ class OdtReader {
     if (!master) return { page, hf };
     const layout = this.styles.get(`page-layout:${attr(master, 'page-layout-name')}`)?.raw;
     const lp = child(layout, 'page-layout-properties');
+    const sep = child(lp, 'footnote-sep');
+    if (sep) {
+      const f = this.noteFormats;
+      const width = lengthPt(attr(sep, 'width'));
+      if (width !== null && width !== undefined) f.ruleWidth = attr(sep, 'line-style') === 'none' ? 0 : width;
+      if (attr(sep, 'rel-width')) f.ruleLength = parseFloat(attr(sep, 'rel-width'));
+      if (attr(sep, 'color')) f.ruleColor = attr(sep, 'color');
+      Object.assign(f, cleanNoteFormats(f));
+    }
     if (lp) {
       const w = lengthPt(attr(lp, 'page-width'));
       const h = lengthPt(attr(lp, 'page-height'));

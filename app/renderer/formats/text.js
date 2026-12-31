@@ -7,6 +7,7 @@
 import { escapeHtml } from '../ui.js';
 import { sanitizeFragment } from '../sanitize.js';
 import { defaultNoteFormats, kindOf, noteLabels, noteMarks } from '../notes.js';
+import { numberHeadings } from '../headings.js';
 
 export function decodeText(bytes) {
   // UTF-8 with or without byte order mark; UTF-16 with byte order mark.
@@ -28,9 +29,14 @@ export function parseText(text) {
 }
 
 // The text of the document: paragraphs, list items and table rows become lines.
-export function htmlToText(html, lineEnding = '\n', noteFormats = defaultNoteFormats()) {
+export function htmlToText(html, lineEnding = '\n', noteFormats = defaultNoteFormats(), headingNumbering = null) {
   const holder = document.createElement('div');
   holder.append(sanitizeFragment(html));
+  // numbered headings: the number before the text
+  if (headingNumbering) {
+    numberHeadings(holder, headingNumbering);
+    for (const h of holder.querySelectorAll('[data-hn]')) h.prepend(`${h.getAttribute('data-hn')} `);
+  }
   // Notes: the mark becomes [label], the text of the notes follows the document.
   const notes = { foot: [], end: [] };
   const labels = noteLabels(holder, noteFormats);

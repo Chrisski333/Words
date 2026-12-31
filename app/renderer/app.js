@@ -23,8 +23,9 @@ import { applyColumns, columnsDialog, equalColumns, isSection, narrowColumns, pa
 import { Library, makeCite, markCitations, parseCite, updateDocument as updateCitations } from './bibliography.js';
 import { citationDialog, libraryDialog } from './bibliography-ui.js';
 import { BULLET_LIBRARY, MAX_LEVELS, MULTILEVEL_LIBRARY, NUMBER_LIBRARY, cleanLevel, defaultLevel, definitionOf, formatListNumber, levelOf,
-  continuedLists, markerText, promoteItem, demoteItem, setDefinition, setListLanguage, topList } from './lists.js';
+  continuedLists, markerText, promoteItem, demoteItem, removeNumber, setDefinition, setListLanguage, topList } from './lists.js';
 import { bulletDialog, indentDialog, multilevelDialog, numberFormatDialog, numberingValueDialog } from './lists-ui.js';
+import { cleanHeadingNumbering, headingScheme } from './headings.js';
 import { AUDIO_EXTENSIONS, MAX_MEDIA_SIZE, MediaPlayer, MediaStore, VIDEO_EXTENSIONS, isVideoFile, posterOf } from './media.js';
 import { CODE_EXTENSIONS, CodeView, languageName, languageOf } from './code.js';
 import { exportTable as exportSheet } from './formats/sheet.js';
@@ -37,6 +38,7 @@ import { writeRtf } from './formats/rtf-write.js';
 import { parseEpub, writeEpub } from './formats/epub.js';
 import { parseDoc } from './formats/doc-read.js';
 import { exportHtml, parseHtml, writeHtml } from './formats/html.js';
+import { exportLatexZip, writeLatex } from './formats/latex.js';
 import { decodeText, hasFormatting, htmlToText, parseText } from './formats/text.js';
 import { printHtml } from './print.js';
 import { PdfView } from './pdf-view.js';
@@ -53,7 +55,7 @@ import { TEXT_LANGUAGES, languageAt, languageName as textLanguageName } from './
 import { ThesaurusPane, termText, wordAt } from './thesaurus-ui.js';
 import { createMath, mathOf } from './math.js';
 import { applyTextBoxProps, createTextBox, dragTextBox, isTextBox, textBoxOf, textBoxProps } from './textboxes.js';
-import { createMark, defaultNoteFormats, noteCss } from './notes.js';
+import { cleanNoteFormats, convertNotes, createMark, defaultNoteFormats, kindOf, noteCss, noteMarks } from './notes.js';
 
 const ws = window.ws;
 const ZOOM_STEPS = [0.1, 0.25, 0.5, 0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3, 4, 5];
@@ -237,10 +239,10 @@ function applyStyles() {
 // Footnotes and endnotes
 // ---------------------------------------------------------------------------
 
-function insertNote(kind) {
+function insertNote(kind, custom = '') {
   if (view.mode === 'read') return;
   if (!editor.hasFocusInside()) editor.focus();
-  const mark = createMark(kind, '');
+  const mark = createMark(kind, '', custom);
   editor.edit(() => {
     const r = editor.range();
     if (!r) return;
@@ -258,13 +260,96 @@ function insertNote(kind) {
   view.focusNote(mark);
 }
 
-async function noteOptions() {
-  const result = await noteOptionsDialog(view.noteFormats);
-  if (!result || (result.foot === view.noteFormats.foot && result.end === view.noteFormats.end)) return;
-  view.noteFormats = result;
-  applyStyles();
+// Word's "Footnote and Endnote" dialog: options of the document, and inserting a note (with a
+// custom mark).
+async function noteOptions(kind = 'foot') {
+  const result = await noteOptionsDialog(cleanNoteFormats(view.noteFormats), kind);
+  if (!result) return;
+  const formats = cleanNoteFormats(result.formats);
+  if (JSON.stringify(formats) !== JSON.stringify(cleanNoteFormats(view.noteFormats))) {
+    view.noteFormats = formats;
+    applyStyles();
+    view.layoutNow();
+    markModified(true);
+  }
+  if (result.insert) insertNote(result.insert.kind, result.insert.custom);
+}
+
+// Converts footnotes to endnotes and back ('foot', 'end', 'swap', or a single mark).
+function convertNoteMarks(which, mark = null) {
+  if (view.mode === 'read') return;
+  const marks = mark ? [mark] : noteMarks(editor.root);
+  if (!marks.some((m) => which === 'swap' || kindOf(m) === which)) return;
+  editor.edit(() => convertNotes(marks, which));
   view.layoutNow();
-  markModified(true);
+}
+
+// The next or previous note mark (of a kind) from the cursor; selects it and shows it.
+function gotoNote(kind, forward) {
+  const marks = noteMarks(editor.root, kind);
+  if (!marks.length) return;
+  const r = editor.range();
+  let target = null;
+  if (r) {
+    const point = document.createRange();
+    point.setStart(r.startContainer, r.startOffset);
+    const after = (m) => point.comparePoint(m, 0) > 0 || (point.comparePoint(m, 0) === 0 && r.startContainer !== m.parentNode);
+    if (forward) target = marks.find((m) => point.comparePoint(m, 0) > 0 && !(r.collapsed === false && r.intersectsNode(m)));
+    else target = [...marks].reverse().find((m) => point.comparePoint(m, 0) < 0 && !after(m));
+  }
+  target ||= forward ? marks[0] : marks[marks.length - 1];
+  editor.focus();
+  const sel = window.getSelection();
+  const range = document.createRange();
+  range.setStartAfter(target);
+  range.collapse(true);
+  sel.removeAllRanges();
+  sel.addRange(range);
+  target.scrollIntoView({ block: 'center' });
+}
+
+// Shows the note of the mark at the cursor (or else the first note).
+function showNotes() {
+  const r = editor.range();
+  let mark = null;
+  if (r) {
+    const node = r.startContainer.nodeType === 1 ? r.startContainer.childNodes[r.startOffset - 1] || r.startContainer : r.startContainer.previousSibling;
+    if (node?.matches?.('sup.ws-note')) mark = node;
+  }
+  mark ||= noteMarks(editor.root)[0];
+  if (mark) view.focusNote(mark);
+}
+
+function noteMenu(event) {
+  const mark = event.target.closest?.('sup.ws-note');
+  if (!mark || !editor.root.contains(mark)) return false;
+  event.preventDefault();
+  const anchor = { getBoundingClientRect: () => new DOMRect(event.clientX, event.clientY, 0, 0) };
+  const foot = kindOf(mark) === 'foot';
+  popupMenu(anchor, [
+    { label: t('Go to note'), run: () => view.focusNote(mark) },
+    { label: foot ? t('Convert to endnote') : t('Convert to footnote'), run: () => convertNoteMarks(kindOf(mark), mark) },
+    { separator: true },
+    { label: t('Note options...'), run: () => noteOptions(kindOf(mark)) },
+  ]);
+  return true;
+}
+
+function nextNoteMenu() {
+  return [
+    { label: t('Next footnote'), run: () => gotoNote('foot', true) },
+    { label: t('Previous footnote'), run: () => gotoNote('foot', false) },
+    { label: t('Next endnote'), run: () => gotoNote('end', true) },
+    { label: t('Previous endnote'), run: () => gotoNote('end', false) },
+  ];
+}
+
+function convertNotesMenu() {
+  return [
+    { label: t('Convert all footnotes to endnotes'), run: () => convertNoteMarks('foot') },
+    { label: t('Convert all endnotes to footnotes'), run: () => convertNoteMarks('end') },
+    { label: t('Swap footnotes and endnotes'), run: () => convertNoteMarks('swap') },
+  ];
 }
 
 // ---------------------------------------------------------------------------
@@ -319,6 +404,9 @@ function buildCommands() {
     exportHtml: cmd(t('Export as HTML...'), 'html', () => exportHtmlFile(), {
       tip: t('Saves a copy as a web page that browsers show without other files'), enabled: () => doc.kind === 'rich',
     }),
+    exportLatex: cmd(t('Export as LaTeX...'), 'latex', () => exportLatexFile(), {
+      tip: t('Saves a copy as a LaTeX document (.tex, or .zip with the pictures)'), enabled: () => doc.kind === 'rich',
+    }),
     print: cmd(t('Print...'), 'printer', () => (doc.kind === 'pdf' ? printPdf() : printDocument()), { shortcut: 'Mod+P' }),
     settings: cmd(t('Settings...'), 'settings', () => openSettings()),
     about: cmd(t('About AUTEVICO Bureau Words'), 'about', () => about()),
@@ -366,6 +454,9 @@ function buildCommands() {
     alignJustify: cmd(t('Justify'), 'alignjustify', align('justify'), { checked: isAlign('justify'), shortcut: 'Mod+J' }),
     bullets: cmd(t('Bulleted list'), 'bullets', edit('insertUnorderedList'), { checked: state('insertUnorderedList') }),
     numbers: cmd(t('Numbered list'), 'numbers', edit('insertOrderedList'), { checked: state('insertOrderedList') }),
+    moveItemUp: cmd(t('Move item up'), 'moveup', () => moveItem(true), { shortcut: 'Alt+Shift+ArrowUp' }),
+    moveItemDown: cmd(t('Move item down'), 'movedown', () => moveItem(false), { shortcut: 'Alt+Shift+ArrowDown' }),
+    unnumberedEntry: cmd(t('Unnumbered entry'), 'unnumbered', () => unnumberedEntry()),
     indentMore: cmd(t('Increase indent'), 'indentmore', () => editor.indent(1)),
     indentLess: cmd(t('Decrease indent'), 'indentless', () => editor.indent(-1)),
 
@@ -430,7 +521,8 @@ function buildCommands() {
     updateBibliography: cmd(t('Update citations'), 'updatefields', () => refreshCitations(true)),
     footnote: cmd(t('Footnote'), 'footnote', () => insertNote('foot'), { shortcut: 'Mod+Alt+F' }),
     endnote: cmd(t('Endnote'), 'endnote', () => insertNote('end'), { shortcut: 'Mod+Alt+D' }),
-    noteOptions: cmd(t('Note numbering...'), 'noteoptions', () => noteOptions()),
+    noteOptions: cmd(t('Footnote and Endnote...'), 'noteoptions', () => noteOptions()),
+    showNotes: cmd(t('Show notes'), 'footnote', () => showNotes()),
 
     pageSetup: cmd(t('Page setup...'), 'pagesetup', () => pageSetup()),
     portrait: cmd(t('Portrait'), 'portrait', () => setOrientation('portrait'), { checked: () => view.page.orientation === 'portrait' }),
@@ -631,7 +723,11 @@ function buildRibbon() {
 
   ribbon.addTab('references', t('References'), [
     { label: t('Table of contents'), items: ['toc'] },
-    { label: t('Footnotes'), items: ['footnote', 'endnote', { small: ['noteOptions'] }] },
+    { label: t('Footnotes'), items: ['footnote', 'endnote', { small: [
+      ribbon.item({ menu: () => nextNoteMenu(), icon: 'nextnote', label: t('Next footnote'), large: false }),
+      'showNotes'] }, { small: [
+      ribbon.item({ menu: () => convertNotesMenu(), icon: 'convertnotes', label: t('Convert notes'), large: false }),
+      'noteOptions'] }] },
     { label: t('Citations and bibliography'), items: ['citation', 'sources', 'bibliography', { small: ['updateBibliography'] }] },
   ]);
 
@@ -980,7 +1076,120 @@ function multiLevelMenu() {
   items.push({ separator: true });
   items.push({ label: t('Change list level'), enabled: !!listAtCursor(), run: () => listLevelMenu(document.querySelector('.rb-menu[title="' + CSS.escape(t('Multilevel list')) + '"]') || document.body) });
   items.push({ label: t('Define new multilevel list...'), run: () => defineMultilevel() });
+  // numbered headings (Word's lists linked to the heading styles, Writer's heading numbering)
+  items.push({ separator: true });
+  items.push({ element: el('div', { class: 'popup-note' }, t('Heading numbering')) });
+  const current = JSON.stringify(view.page.headingNumbering || null);
+  for (const [name, label] of [['decimal', '1 / 1.1 / 1.1.1'], ['decimal-dot', '1. / 1.1. / 1.1.1.'], ['outline', 'I. / A. / 1. / a.'],
+    ['chapter', `${t('Chapter')} 1 / 1.1`], ['article', `${t('Article')} I. / ${t('Section')} 1.01`]]) {
+    const levels = headingSchemeOf(name);
+    items.push({ label, checked: current === JSON.stringify(levels), run: () => setHeadingNumbering(levels) });
+  }
+  items.push({ label: t('Define heading numbering...'), run: () => defineHeadingNumbering() });
+  items.push({ label: t('No heading numbering'), enabled: !!view.page.headingNumbering, run: () => setHeadingNumbering(null) });
+  items.push({ separator: true });
+  items.push({ label: t('Unnumbered entry'), run: () => unnumberedEntry() });
+  items.push({ label: t('Move item up'), shortcut: 'Alt+Shift+↑', run: () => moveItem(true) });
+  items.push({ label: t('Move item down'), shortcut: 'Alt+Shift+↓', run: () => moveItem(false) });
+  items.push({ label: t('Convert numbers to text'), enabled: !!listAtCursor(), run: () => numbersToText() });
   return items;
+}
+
+function headingSchemeOf(name) {
+  return headingScheme(name, { chapter: t('Chapter'), article: t('Article'), section: t('Section') });
+}
+
+// Numbered headings for the document (null: none).
+function setHeadingNumbering(levels) {
+  view.page = { ...view.page, headingNumbering: cleanHeadingNumbering(levels) };
+  if (!view.page.headingNumbering) delete view.page.headingNumbering;
+  editor.headingNumbering = view.page.headingNumbering || null;
+  editor.renumber();
+  view.layoutNow();
+  markModified(true);
+  if (view.mode === 'outline') buildOutline();
+}
+
+async function defineHeadingNumbering() {
+  const levels = view.page.headingNumbering || headingSchemeOf('decimal');
+  const block = editor.selectedBlocks()[0];
+  const level = /^H[1-6]$/.test(block?.nodeName || '') ? Number(block.nodeName[1]) - 1 : 0;
+  const result = await multilevelDialog(levels, level);
+  if (result) setHeadingNumbering(result);
+}
+
+// LibreOffice's "Insert Unnumbered Entry": the item keeps its place in the list without a
+// number; a numbered heading loses its number (and back).
+function unnumberedEntry() {
+  if (view.mode === 'read') return;
+  const block = editor.selectedBlocks()[0];
+  if (/^H[1-6]$/.test(block?.nodeName || '') && editor.root.contains(block)) {
+    editor.edit(() => block.toggleAttribute('data-nonum'));
+    editor.renumber();
+    return;
+  }
+  const li = editor.selectedItems()[0];
+  if (!li) return;
+  editor.edit(() => editor.keepSelection(() => removeNumber(li, listArea())));
+}
+
+// Word's Alt+Shift+Up/Down and LibreOffice's "Move Item Up/Down": the list item (with its
+// sub-items) or the paragraph changes places with the one before or after it.
+function moveItem(up) {
+  if (view.mode === 'read') return;
+  const li = editor.selectedItems()[0];
+  let unit = li;
+  if (!unit) {
+    unit = editor.selectedBlocks()[0];
+    // a paragraph in a list item (an unnumbered entry) moves within the item
+  }
+  if (!unit) return;
+  const sibling = (n) => {
+    let x = up ? n.previousElementSibling : n.nextElementSibling;
+    while (x && (x.classList.contains('ws-push') || (li && x.nodeName !== 'LI'))) x = up ? x.previousElementSibling : x.nextElementSibling;
+    return x;
+  };
+  const other = sibling(unit);
+  if (!other || (!li && /^(OL|UL)$/.test(unit.parentElement?.nodeName || ''))) return;
+  editor.edit(() => editor.keepSelection(() => {
+    if (up) other.before(unit);
+    else other.after(unit);
+  }));
+  editor.renumber();
+  view.schedule();
+}
+
+// The numbers of the list at the cursor become text (paragraphs with the indents of the list).
+function numbersToText() {
+  const info = listAtCursor();
+  if (!info) return;
+  const area = listArea();
+  editor.edit(() => {
+    const paragraphs = [];
+    for (const li of info.top.querySelectorAll('li')) {
+      const level = levelOf(li, area);
+      const def = info.levels[level] || info.levels[0];
+      const p = document.createElement('p');
+      for (const n of [...li.childNodes]) {
+        if (n.nodeType === 1 && /^(OL|UL)$/.test(n.nodeName)) continue;
+        if (n.nodeType === 1 && /^(P|DIV|H[1-6])$/.test(n.nodeName)) p.append(...n.cloneNode(true).childNodes, ' ');
+        else p.append(n.cloneNode(true));
+      }
+      const marker = li.getAttribute('data-marker') || '';
+      if (marker.trim()) p.prepend(marker + (def.follow === 'tab' ? '\t' : def.follow === 'space' ? ' ' : ''));
+      p.style.marginLeft = `${def.indent}pt`;
+      p.style.textIndent = `${def.pos - def.indent}pt`;
+      if (!p.textContent && !p.querySelector('img, br')) p.append(document.createElement('br'));
+      paragraphs.push(p);
+    }
+    info.top.replaceWith(...paragraphs);
+    const r = document.createRange();
+    r.selectNodeContents(paragraphs[paragraphs.length - 1]);
+    r.collapse(false);
+    window.getSelection().removeAllRanges();
+    window.getSelection().addRange(r);
+  });
+  view.schedule();
 }
 
 function setMultiLevel(cls) {
@@ -1462,7 +1671,7 @@ function connectEvents() {
     grammar.schedule(100);
     spelling.schedule(100);
   });
-  editor.root.addEventListener('contextmenu', (event) => grammarMenu(event) || spellingMenu(event) || listMenu(event) || textBoxMenu(event) || synonymMenu(event));
+  editor.root.addEventListener('contextmenu', (event) => grammarMenu(event) || spellingMenu(event) || noteMenu(event) || listMenu(event) || textBoxMenu(event) || synonymMenu(event));
   editor.root.addEventListener('mousedown', (event) => {
     if (view.mode === 'read') return;
     if (dragTextBox(event, { zoom: view.printLayout ? view.zoom : 1, root: editor.root, done: (fn) => editor.edit(fn) })) return;
@@ -2305,7 +2514,8 @@ function insertToc() {
       p.dataset.toc = '1';
       p.dataset.level = h.nodeName[1];
       const page = view.printLayout ? view.pageOf(h) + Number(view.hf.firstNumber || 1) : '';
-      p.append(el('span', { class: 'ws-toc-text' }, h.textContent.trim() || t('(empty heading)')),
+      const number = h.getAttribute('data-hn');
+      p.append(el('span', { class: 'ws-toc-text' }, `${number ? `${number} ` : ''}${h.textContent.trim() || t('(empty heading)')}`),
         el('span', { class: 'ws-toc-page' }, String(page)));
       return p;
     });
@@ -3167,7 +3377,7 @@ function buildBackstage() {
   const stage = document.getElementById('backstage');
   const nav = el('nav', { class: 'bs-nav' },
     el('button', { type: 'button', class: 'bs-back', onclick: () => showBackstage(false) }, icon('back', 24), t('Back')),
-    ...['newDoc', 'open', 'save', 'saveAs', 'exportPdf', 'exportHtml', 'print', 'properties'].map((id) => bsItem(id)),
+    ...['newDoc', 'open', 'save', 'saveAs', 'exportPdf', 'exportHtml', 'exportLatex', 'print', 'properties'].map((id) => bsItem(id)),
     el('div', { class: 'bs-gap' }),
     ...['settings', 'about', ...(info.mobile ? [] : ['quit'])].map((id) => bsItem(id)));
   const pane = el('div', { class: 'bs-pane' });
@@ -3262,6 +3472,7 @@ function newDocument() {
   view.page = defaultPage();
   view.hf = defaultHeaderFooter();
   view.noteFormats = defaultNoteFormats();
+  editor.headingNumbering = null;
   applyStyles();
   fillStyleGallery();
   editor.setHtml('<p><br></p>');
@@ -3427,7 +3638,10 @@ async function loadFile(file) {
     doc.settingsModified = false;
     view.page = parsed.page || defaultPage();
     view.hf = parsed.hf || defaultHeaderFooter();
-    view.noteFormats = parsed.noteFormats || defaultNoteFormats();
+    view.noteFormats = cleanNoteFormats(parsed.noteFormats || defaultNoteFormats());
+    view.page.headingNumbering = cleanHeadingNumbering(view.page.headingNumbering);
+    if (!view.page.headingNumbering) delete view.page.headingNumbering;
+    editor.headingNumbering = view.page.headingNumbering || null;
     applyStyles();
     fillStyleGallery();
     editor.setHtml(applyComments(parsed.html || '<p><br></p>', parsed.comments));
@@ -3558,7 +3772,7 @@ async function save(askForPath) {
         t('This document contains formatting that plain text cannot store. Save it anyway?'))) return false;
       const ending = settings.lineEndings === 'crlf' ? '\r\n' : settings.lineEndings === 'lf' ? '\n'
         : doc.lineEnding || (info.platform === 'win32' ? '\r\n' : '\n');
-      data = htmlToText(state.html, ending, state.noteFormats);
+      data = htmlToText(state.html, ending, state.noteFormats, state.page?.headingNumbering);
     }
     await ws.writeFile(path, data);
   } catch (err) {
@@ -3618,7 +3832,7 @@ function printStructure() {
   };
   const outline = [...editor.root.querySelectorAll('h1, h2, h3, h4, h5, h6')].filter((h) => h.textContent.trim()).map((h) => {
     const { page, rect } = place(h.getBoundingClientRect());
-    return { title: h.textContent.trim().replace(/\s+/g, ' '), level: Number(h.nodeName[1]), page, top: rect[1] };
+    return { title: `${h.getAttribute('data-hn') ? `${h.getAttribute('data-hn')} ` : ''}${h.textContent.trim().replace(/\s+/g, ' ')}`, level: Number(h.nodeName[1]), page, top: rect[1] };
   });
   const links = [];
   for (const a of editor.root.querySelectorAll('a[href]')) {
@@ -3700,6 +3914,31 @@ async function exportHtmlFile() {
     toast(t('HTML exported'));
   } catch (err) {
     message(t('Export as HTML'), `${t('The file could not be written.')}\n${String(err?.message || err)}`);
+  }
+}
+
+// Export as LaTeX: a .tex file, or a ZIP archive with the .tex file and its pictures.
+async function exportLatexFile() {
+  if (doc.kind !== 'rich') return;
+  if (view.hfEditing) finishHeaderFooterEditing();
+  const state = { ...documentState(), properties: doc.properties };
+  const base = doc.path ? doc.path.replace(/\.[^.\\/]+$/, '') : doc.name.replace(/\.[^.]+$/, '');
+  const pictures = /<img\b/i.test(state.html);
+  const filters = [{ name: 'LaTeX', extensions: ['tex'] }, { name: `LaTeX ${t('with pictures')} (ZIP)`, extensions: ['zip'] }];
+  const path = await ws.saveDialog(`${base}.${pictures ? 'zip' : 'tex'}`, pictures ? filters.reverse() : filters);
+  if (!path) return;
+  try {
+    let data;
+    if (/\.zip$/i.test(path)) {
+      const name = (path.split(/[\\/]/).pop() || 'document').replace(/\.zip$/i, '').replace(/[^\p{L}\p{N}._-]+/gu, '_') || 'document';
+      data = await exportLatexZip(state, name);
+    } else {
+      data = new TextEncoder().encode(writeLatex(state).text);
+    }
+    await ws.writeFile(path, data, false);
+    toast(pictures && !/\.zip$/i.test(path) ? t('LaTeX exported (the pictures are only in the ZIP archive)') : t('LaTeX exported'));
+  } catch (err) {
+    message(t('Export as LaTeX'), `${t('The file could not be written.')}\n${String(err?.message || err)}`);
   }
 }
 

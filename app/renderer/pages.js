@@ -15,7 +15,7 @@
 import { COLUMN_WRAP, flowColumns, isSection, mergeContinuations, splitSections, styleSections } from './columns.js';
 import { el } from './ui.js';
 import { formatNumber } from './numbering.js';
-import { defaultNoteFormats, kindOf, noteLabels, noteMarks } from './notes.js';
+import { cleanNoteFormats, defaultNoteFormats, kindOf, labelMarks, noteLabels, noteMarks, ruleStyle } from './notes.js';
 import { sanitizeNoteHtml } from './sanitize.js';
 import { layoutTabs } from './formatting.js';
 
@@ -155,6 +155,7 @@ export class PageView extends EventTarget {
       this.pageCount = 1;
       this.sheets.replaceChildren();
       this.renderNoteItems(noteMarks(root), g);
+      this.setLabels(null);
       this.clearNotePositions();
     }
     this.updateSize();
@@ -294,15 +295,29 @@ export class PageView extends EventTarget {
       el2.style.marginTop = Math.max(0, p.gap) + p.add + 'px';
     }
 
-    // The footnotes at the bottom of their pages, the endnotes after the text.
+    // The labels (footnotes may start again on each page).
+    this.setLabels(cleanNoteFormats(this.noteFormats).footRestart === 'page' ? (mark) => plan.notePages.get(mark) ?? 0 : null);
+
+    // The footnotes at the bottom of their pages (or below the text), the endnotes after the text.
     const pageEnd = (page) => page * step + C - (reserve[page] || 0);
+    const belowText = cleanNoteFormats(this.noteFormats).footPos === 'text';
+    const textEnd = [];
+    if (belowText) {
+      for (const m of measured) {
+        if (m.finalBottom === undefined) continue;
+        for (let page = Math.floor((m.finalTop + 3) / step); page <= Math.floor((m.finalBottom - 1) / step); page++) {
+          textEnd[page] = Math.max(textEnd[page] || 0, Math.min(m.finalBottom, pageEnd(page)));
+        }
+      }
+    }
     const items = [];
     const areas = [];
     const used = [];
     for (const mark of marks) {
       if (kindOf(mark) !== 'foot' || !plan.notePages.has(mark)) continue;
       const page = plan.notePages.get(mark);
-      if (!areas[page]) areas[page] = { page, top: pageEnd(page) + NOTE_SEPARATOR, height: reserve[page] };
+      const top = belowText && textEnd[page] ? textEnd[page] + 6 : pageEnd(page);
+      if (!areas[page]) areas[page] = { page, top: top + NOTE_SEPARATOR, height: reserve[page] };
       used[page] = used[page] || 0;
       items.push({ mark, page, top: areas[page].top + used[page] });
       used[page] += heights.get(mark);
@@ -512,6 +527,18 @@ export class PageView extends EventTarget {
     this.editor.changed('note');
   }
 
+  // The labels of the marks in the text and of their notes; pageOf(mark) for footnotes that
+  // start again on each page.
+  setLabels(pageOf) {
+    const labels = noteLabels(this.editor.root, this.noteFormats, pageOf);
+    labelMarks(labels);
+    for (const [mark, item] of this.noteItems) {
+      const label = labels.get(mark) ?? '';
+      if (item.firstChild.textContent !== label) item.firstChild.textContent = label;
+    }
+    this.noteLabelMap = labels;
+  }
+
   // The note items for all marks: existing ones are kept (with the cursor in them).
   renderNoteItems(marks, g) {
     const labels = noteLabels(this.editor.root, this.noteFormats);
@@ -573,6 +600,7 @@ export class PageView extends EventTarget {
     const rule = (top, kind) => {
       const line = el('div', { class: 'ws-note-rule' });
       line.dataset.kind = kind;
+      if (kind === 'foot') line.style.cssText = ruleStyle(this.noteFormats, g.contentW);
       Object.assign(line.style, { left: g.ml + 'px', top: g.mt + top - NOTE_SEPARATOR / 2 + 'px' });
       this.noteLayer.append(line);
     };

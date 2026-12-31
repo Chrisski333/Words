@@ -14,11 +14,11 @@ import { fxFromFormat, setDropCap, setParagraphOptions } from '../formatting.js'
 import { columnsFromDocx, wrapSections } from '../columns.js';
 import { featuresToCss } from '../typography.js';
 import { ZipReader } from './zip.js';
-import { defaultHeaderFooter, defaultPage, PAPER_SIZES } from '../pages.js';
+import { defaultHeaderFooter, defaultPage, PAPER_SIZES, pageSizeMm } from '../pages.js';
 import { StyleSet, builtInStyles, blankStyle, builtInIdOf, isBuiltIn, SINGLE_LINE } from '../styles.js';
 import { sanitizeFragment } from '../sanitize.js';
 import { MAX_LEVELS, cleanLevel, defaultLevel, definitionToString, formatFromDocx, shiftDefinition } from '../lists.js';
-import { createMark, defaultNoteFormats } from '../notes.js';
+import { cleanNoteFormats, createMark, defaultNoteFormats } from '../notes.js';
 import { addBookmark } from '../bookmarks.js';
 import { makeRevision } from '../revisions.js';
 import { applyTextBoxProps, createTextBox, DEFAULT_WIDTH } from '../textboxes.js';
@@ -47,7 +47,7 @@ const NUMBER_FORMATS = {
 };
 // Styles shown by where the paragraph is (notes, header, footer), not by data-style
 const PLAIN_STYLES = new Set(['footnoteText', 'endnoteText', 'header', 'footer']);
-const NOTE_FORMATS = { decimal: 'arabic', upperRoman: 'roman', lowerRoman: 'roman', lowerLetter: 'lower', upperLetter: 'upper', chicago: 'symbols' };
+const NOTE_FORMATS = { decimal: 'arabic', upperRoman: 'roman', lowerRoman: 'lowerRoman', lowerLetter: 'lower', upperLetter: 'upper', chicago: 'symbols' };
 const PAGE_FORMATS = { decimal: 'arabic', upperRoman: 'roman', lowerRoman: 'lowerRoman', lowerLetter: 'lower', upperLetter: 'upper' };
 
 // ---------------------------------------------------------------------------
@@ -425,8 +425,7 @@ class DocxReader {
     this.noteFormats = defaultNoteFormats();
     const footPr = child(settings, 'footnotePr');
     const endPr = child(settings, 'endnotePr');
-    if (NOTE_FORMATS[val(footPr, 'numFmt')]) this.noteFormats.foot = NOTE_FORMATS[val(footPr, 'numFmt')];
-    if (NOTE_FORMATS[val(endPr, 'numFmt')]) this.noteFormats.end = NOTE_FORMATS[val(endPr, 'numFmt')];
+    this.readNotePr(footPr, endPr);
 
     for (const [kind, suffix] of [['foot', '/footnotes'], ['end', '/endnotes']]) {
       const part = target(suffix);
@@ -437,6 +436,16 @@ class DocxReader {
       this.rels = await this.rels_(part);
       for (const note of children(root, kind === 'foot' ? 'footnote' : 'endnote')) {
         const type = attr(note, 'type');
+        if (kind === 'foot' && type === 'separator') {
+          // a separator of its own (a paragraph with a top border instead of Word's line)
+          const p = child(note, 'p');
+          const pPr = child(p, 'pPr');
+          if (p && !p.getElementsByTagNameNS('*', 'separator').length) {
+            const top = child(child(pPr, 'pBdr'), 'top');
+            const none = !top || ['nil', 'none'].includes(attr(top, 'val'));
+            this.footSeparator = { width: none ? 0 : num(attr(top, 'sz'), 4) / 8, color: none ? '' : color(attr(top, 'color')), right: num(attr(child(pPr, 'ind'), 'right') ?? attr(child(pPr, 'ind'), 'end'), 0) };
+          }
+        }
         if (type && type !== 'normal') continue;
         const holder = document_createElement('div');
         await this.blocks(note, holder, 1, { inNote: true });
@@ -479,12 +488,20 @@ class DocxReader {
       };
     }
     if (this.watermark) page.watermark = this.watermark;
+    if (this.headingNumbering) page.headingNumbering = this.headingNumbering;
     if (toggle(settings, 'autoHyphenation')) page.hyphenate = true;
     if (sectPr) {
       const fp = child(sectPr, 'footnotePr');
       const ep = child(sectPr, 'endnotePr');
-      if (NOTE_FORMATS[val(fp, 'numFmt')]) this.noteFormats.foot = NOTE_FORMATS[val(fp, 'numFmt')];
-      if (NOTE_FORMATS[val(ep, 'numFmt')]) this.noteFormats.end = NOTE_FORMATS[val(ep, 'numFmt')];
+      this.readNotePr(fp, ep);
+    }
+    if (this.footSeparator) {
+      // the length in % of the text width (Words writes it as the right indent of the paragraph)
+      const textTwips = (pageSizeMm(page)[0] - page.margins.left - page.margins.right) * 1440 / 25.4;
+      const sep = this.footSeparator;
+      this.noteFormats.ruleWidth = sep.width;
+      if (sep.color) this.noteFormats.ruleColor = sep.color;
+      if (textTwips > 0) this.noteFormats.ruleLength = Math.max(0, Math.min(100, Math.round(100 * (textTwips - sep.right) / textTwips)));
     }
     const clean = document_createElement('div');
     clean.append(sanitizeFragment(holder.innerHTML));
@@ -862,6 +879,12 @@ class DocxReader {
     const style = this.paragraphStyle(direct.style);
     const element = document_createElement(style.tag);
     if (style.id !== 'normal' && !/^heading\d$/.test(style.id)) element.dataset.style = style.id;
+    // numbered headings (a numbering of the heading or of its style); numId 0: unnumbered
+    if (/^H[1-6]$/.test(style.tag) && !context.inNote) {
+      const numId = direct.numId ?? this.resolveParagraphStyle(style.wordId)?.numId;
+      if (numId && numId !== '0' && this.numbering.has(numId)) this.headingNumbering ||= this.listDefinition(numId);
+      else if (numId === '0') element.setAttribute('data-nonum', '');
+    }
     const s = element.style;
     if (direct.align) s.textAlign = direct.align;
     if (direct.before !== undefined) s.marginTop = `${direct.before}pt`;
@@ -1061,7 +1084,9 @@ class DocxReader {
       if (target === out && ['t', 'delText', 'tab', 'sym', 'noBreakHyphen', 'softHyphen', 'br', 'cr'].includes(name)) target = spanFor();
       switch (name) {
         case 'delText':
-        case 't': target.append(node.textContent.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, '')); break;
+        case 't':
+          if (node.wsCustomMark) break;  // the custom mark of a note (below)
+          target.append(node.textContent.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, '')); break;
         case 'tab': {
           const tab = document_createElement('span');
           tab.style.whiteSpace = 'pre';
@@ -1103,13 +1128,44 @@ class DocxReader {
         case 'footnoteReference': case 'endnoteReference': {
           if (state.context.inNote) break;
           const kind = name === 'footnoteReference' ? 'foot' : 'end';
-          const html = this.notes[kind].get(attr(node, 'id'));
-          out.append(createMark(kind, html || ''));
+          let html = this.notes[kind].get(attr(node, 'id')) || '';
+          // a custom mark: the text that follows in the run (and before the text of the note)
+          let custom = '';
+          if (['1', 'true', 'on'].includes(attr(node, 'customMarkFollows'))) {
+            for (let n = node.nextElementSibling; n; n = n.nextElementSibling) {
+              if (n.localName === 't') {
+                custom = n.textContent.trim().slice(0, 10);
+                n.wsCustomMark = true;
+                break;
+              }
+            }
+            if (custom) {
+              const holder = document_createElement('div');
+              holder.innerHTML = html;
+              const first = document.createTreeWalker(holder, NodeFilter.SHOW_TEXT).nextNode();
+              if (first && first.data.startsWith(custom)) first.data = first.data.slice(custom.length).replace(/^\s+/, '');
+              html = holder.innerHTML;
+            }
+          }
+          out.append(createMark(kind, html, custom));
           break;
         }
         default: break;  // footnoteRef (the number inside a note), lastRenderedPageBreak, ...
       }
     }
+  }
+
+  // w:footnotePr and w:endnotePr (of the settings or of the section): format, first number,
+  // numbering per page, position.
+  readNotePr(footPr, endPr) {
+    const f = this.noteFormats;
+    if (NOTE_FORMATS[val(footPr, 'numFmt')]) f.foot = NOTE_FORMATS[val(footPr, 'numFmt')];
+    if (NOTE_FORMATS[val(endPr, 'numFmt')]) f.end = NOTE_FORMATS[val(endPr, 'numFmt')];
+    if (num(val(footPr, 'numStart'))) f.footStart = num(val(footPr, 'numStart'));
+    if (num(val(endPr, 'numStart'))) f.endStart = num(val(endPr, 'numStart'));
+    if (val(footPr, 'numRestart')) f.footRestart = val(footPr, 'numRestart') === 'eachPage' ? 'page' : 'continuous';
+    if (val(footPr, 'pos')) f.footPos = val(footPr, 'pos') === 'beneathText' ? 'text' : 'page';
+    Object.assign(f, cleanNoteFormats(f));
   }
 
   // Text boxes (DrawingML wps:txbx or VML v:textbox) become frames (textboxes.js) before the

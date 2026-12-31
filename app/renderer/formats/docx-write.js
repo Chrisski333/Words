@@ -14,8 +14,8 @@ import { ZipWriter } from './zip.js';
 import { imageToPngBase64, tableGrid, cssColorToHex, cleanProperties } from './txtp.js';
 import { pageSizeMm } from '../pages.js';
 import { sanitizeFragment } from '../sanitize.js';
-import { DOCX_FORMATS, definitionOf } from '../lists.js';
-import { defaultNoteFormats, kindOf } from '../notes.js';
+import { DOCX_FORMATS, definitionOf, definitionToString } from '../lists.js';
+import { cleanNoteFormats, customMark, defaultNoteFormats, kindOf } from '../notes.js';
 import { WORD_STYLE_IDS, WORD_STYLE_NAMES, isBuiltIn } from '../styles.js';
 import { isTextBox, textBoxProps } from '../textboxes.js';
 import { isMath, toOmml, treeOf } from '../math.js';
@@ -33,7 +33,7 @@ const NS = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/mai
   'xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" mc:Ignorable="w14"';
 const REL = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
 // numbering.xml also holds picture bullets (VML)
-const NUMBERING_NS = `${NS} xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office"`;
+const NUMBERING_NS = NS;  // NS has the VML namespaces of picture bullets
 // number formats that Word 2010 writes as a custom format with a fallback
 const CUSTOM_FORMATS = { 'decimal-zero3': '001, 002, 003, ...', 'decimal-zero4': '0001, 0002, 0003, ...' };
 const MM_TWIPS = 1440 / 25.4;
@@ -41,7 +41,18 @@ const PX_TWIPS = 15;
 const PX_EMU = 9525;
 const MAX_DEPTH = 20;
 
-const NOTE_FORMATS = { arabic: 'decimal', roman: 'upperRoman', lower: 'lowerLetter', upper: 'upperLetter', symbols: 'chicago' };
+const NOTE_FORMATS = { arabic: 'decimal', roman: 'upperRoman', lowerRoman: 'lowerRoman', lower: 'lowerLetter', upper: 'upperLetter', symbols: 'chicago' };
+
+// w:footnotePr / w:endnotePr of the note options (in the order of the schema: pos, numFmt,
+// numStart, numRestart), with "extra" (the ids of the separators in the settings).
+function notePrXml(kind, formats, extra = '') {
+  const f = cleanNoteFormats(formats);
+  if (kind === 'foot') {
+    return `<w:footnotePr>${f.footPos === 'text' ? '<w:pos w:val="beneathText"/>' : ''}<w:numFmt w:val="${NOTE_FORMATS[f.foot] || 'decimal'}"/>` +
+      `${f.footStart !== 1 ? `<w:numStart w:val="${f.footStart}"/>` : ''}${f.footRestart === 'page' ? '<w:numRestart w:val="eachPage"/>' : ''}${extra}</w:footnotePr>`;
+  }
+  return `<w:endnotePr><w:numFmt w:val="${NOTE_FORMATS[f.end] || 'upperRoman'}"/>${f.endStart !== 1 ? `<w:numStart w:val="${f.endStart}"/>` : ''}${extra}</w:endnotePr>`;
+}
 const PAGE_FORMATS = { arabic: 'decimal', roman: 'upperRoman', lowerRoman: 'lowerRoman', lower: 'lowerLetter', upper: 'upperLetter' };
 
 function esc(text) {
@@ -147,6 +158,15 @@ class DocxWriter {
     if (extra.frame) p += extra.frame;
     if (!o.widowControl) p += '<w:widowControl w:val="0"/>';
     if (extra.numId) p += `<w:numPr><w:ilvl w:val="${extra.level}"/><w:numId w:val="${extra.numId}"/></w:numPr>`;
+    else if (/^H[1-6]$/.test(block.nodeName) && this.doc.page?.headingNumbering && !extra.inNote) {
+      // numbered headings: a numbering of their own (numId 0: this heading has no number)
+      if (!this.headingNumId) {
+        const holder = document.createElement('ol');
+        holder.setAttribute('data-list', definitionToString(this.doc.page.headingNumbering));
+        this.headingNumId = this.numbering(holder);
+      }
+      p += `<w:numPr><w:ilvl w:val="${Number(block.nodeName[1]) - 1}"/><w:numId w:val="${block.hasAttribute('data-nonum') ? 0 : this.headingNumId}"/></w:numPr>`;
+    }
     const sides = ['top', 'left', 'bottom', 'right'].filter((side) => o.borders[side]);
     if (sides.length) {
       p += `<w:pBdr>${sides.map((side) => {
@@ -208,10 +228,10 @@ class DocxWriter {
       const letterRuns = await this.inline(split.letter, letterFormat, context, 0);
       const letterProps = `<w:pPr><w:keepNext/>${frame}<w:spacing w:after="0" w:line="${lineTw}" w:lineRule="exact"/><w:textAlignment w:val="baseline"/></w:pPr>`;
       const runs = await this.inline(split.rest, this.langFormat(block), context, 0);
-      return `<w:p>${letterProps}${letterRuns}</w:p><w:p>${this.paragraphProps(block, extra)}${this.bookmarks(block)}${runs}</w:p>`;
+      return `<w:p>${letterProps}${letterRuns}</w:p><w:p>${this.paragraphProps(block, { ...extra, inNote: context?.inNote })}${this.bookmarks(block)}${runs}</w:p>`;
     }
     const runs = await this.inline(block, this.langFormat(block), context, 0);
-    return `<w:p>${this.paragraphProps(block, extra)}${this.bookmarks(block)}${runs}</w:p>`;
+    return `<w:p>${this.paragraphProps(block, { ...extra, inNote: context?.inNote })}${this.bookmarks(block)}${runs}</w:p>`;
   }
 
   // The language of a block that differs from the document's: on every run.
@@ -655,10 +675,12 @@ class DocxWriter {
 
   noteReference(mark) {
     const kind = kindOf(mark);
-    this.notes[kind].push(mark.dataset.note || '');
+    const custom = customMark(mark);
+    this.notes[kind].push({ html: mark.dataset.note || '', custom });
     const id = this.notes[kind].length;
     const element = kind === 'foot' ? 'footnoteReference' : 'endnoteReference';
     const style = kind === 'foot' ? 'FootnoteReference' : 'EndnoteReference';
+    if (custom) return `<w:r><w:rPr><w:rStyle w:val="${style}"/></w:rPr><w:${element} w:customMarkFollows="1" w:id="${id}"/><w:t>${esc(custom)}</w:t></w:r>`;
     return `<w:r><w:rPr><w:rStyle w:val="${style}"/></w:rPr><w:${element} w:id="${id}"/></w:r>`;
   }
 
@@ -667,16 +689,30 @@ class DocxWriter {
     const textStyle = kind === 'foot' ? 'FootnoteText' : 'EndnoteText';
     const refStyle = kind === 'foot' ? 'FootnoteReference' : 'EndnoteReference';
     const ref = kind === 'foot' ? 'footnoteRef' : 'endnoteRef';
+    // the separator line: Word's own, or a paragraph with a top border of the chosen length
+    const f = cleanNoteFormats(this.doc.noteFormats);
+    const d = defaultNoteFormats();
+    let separator = '<w:r><w:separator/></w:r>';
+    let separatorPr = '';
+    if (kind === 'foot' && (f.ruleLength !== d.ruleLength || f.ruleWidth !== d.ruleWidth || f.ruleColor !== d.ruleColor)) {
+      separator = '';
+      if (f.ruleWidth > 0 && f.ruleLength > 0) {
+        separatorPr = `<w:pBdr><w:top w:val="single" w:sz="${Math.max(2, Math.round(f.ruleWidth * 8))}" w:space="1" w:color="${f.ruleColor.slice(1).toUpperCase()}"/></w:pBdr>`;
+      }
+      separatorPr += `<w:spacing w:after="0" w:line="240" w:lineRule="auto"/><w:ind w:right="${Math.round((this.textWidth || 9000) * (100 - f.ruleLength) / 100)}"/><w:rPr><w:sz w:val="2"/></w:rPr>`;
+    } else {
+      separatorPr = '<w:spacing w:after="0" w:line="240" w:lineRule="auto"/>';
+    }
     let xml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<w:${element}s ${NS}>` +
-      `<w:${element} w:type="separator" w:id="-1"><w:p><w:pPr><w:spacing w:after="0" w:line="240" w:lineRule="auto"/></w:pPr><w:r><w:separator/></w:r></w:p></w:${element}>` +
+      `<w:${element} w:type="separator" w:id="-1"><w:p><w:pPr>${separatorPr}</w:pPr>${separator}</w:p></w:${element}>` +
       `<w:${element} w:type="continuationSeparator" w:id="0"><w:p><w:pPr><w:spacing w:after="0" w:line="240" w:lineRule="auto"/></w:pPr><w:r><w:continuationSeparator/></w:r></w:p></w:${element}>`;
-    for (const [i, html] of this.notes[kind].entries()) {
+    for (const [i, { html, custom }] of this.notes[kind].entries()) {
       const holder = document.createElement('div');
       holder.append(sanitizeFragment(html || '<p></p>'));
       if (!holder.firstElementChild) holder.append(document.createElement('p'));
       let body = await this.blocks(holder, 1, { inNote: true });
       // the number of the note at the start of its first paragraph, and the paragraph style
-      const mark = `<w:r><w:rPr><w:rStyle w:val="${refStyle}"/></w:rPr><w:${ref}/></w:r><w:r><w:t xml:space="preserve"> </w:t></w:r>`;
+      const mark = `<w:r><w:rPr><w:rStyle w:val="${refStyle}"/></w:rPr>${custom ? `<w:t>${esc(custom)}</w:t>` : `<w:${ref}/>`}</w:r><w:r><w:t xml:space="preserve"> </w:t></w:r>`;
       body = body.replace(/<w:p>(?!<w:pPr><w:pStyle)(<w:pPr>)?/, (m, pPr) => (pPr ? `<w:p><w:pPr><w:pStyle w:val="${textStyle}"/>` : `<w:p><w:pPr><w:pStyle w:val="${textStyle}"/></w:pPr>`));
       body = body.replace(/(<w:p><w:pPr>.*?<\/w:pPr>)/, `$1${mark}`);
       body = body.replace(/<w:p>(?!<w:pPr>)/g, `<w:p><w:pPr><w:pStyle w:val="${textStyle}"/></w:pPr>`);
@@ -755,9 +791,8 @@ class DocxWriter {
     const m = doc.page.margins;
     const formats = doc.noteFormats || defaultNoteFormats();
     const textWidth = (wMm - m.left - m.right) * MM_TWIPS;
-    const sect = (def) => `<w:sectPr>${refs}` +
-      `<w:footnotePr><w:numFmt w:val="${NOTE_FORMATS[formats.foot] || 'decimal'}"/></w:footnotePr>` +
-      `<w:endnotePr><w:numFmt w:val="${NOTE_FORMATS[formats.end] || 'upperRoman'}"/></w:endnotePr>` +
+    this.textWidth = textWidth;
+    const sect = (def) => `<w:sectPr>${refs}${notePrXml('foot', formats)}${notePrXml('end', formats)}` +
       `<w:pgSz w:w="${Math.round(wMm * MM_TWIPS)}" w:h="${Math.round(hMm * MM_TWIPS)}"${doc.page.orientation === 'landscape' ? ' w:orient="landscape"' : ''}/>` +
       `<w:pgMar w:top="${Math.round(m.top * MM_TWIPS)}" w:right="${Math.round(m.right * MM_TWIPS)}" w:bottom="${Math.round(m.bottom * MM_TWIPS)}" ` +
       `w:left="${Math.round(m.left * MM_TWIPS)}" w:header="708" w:footer="708" w:gutter="0"/>` + pageBordersXml(doc.page.border) +
@@ -1047,8 +1082,8 @@ function settingsXml(hf, formats, track, page = {}) {
   return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<w:settings ${NS}>` +
     `${page.color ? '<w:displayBackgroundShape/>' : ''}${track ? '<w:trackRevisions/>' : ''}` +
     `<w:defaultTabStop w:val="709"/>${page.hyphenate ? '<w:autoHyphenation/>' : ''}${hf.differentOddEven ? '<w:evenAndOddHeaders/>' : ''}` +
-    `<w:footnotePr><w:numFmt w:val="${NOTE_FORMATS[formats.foot] || 'decimal'}"/><w:footnote w:id="-1"/><w:footnote w:id="0"/></w:footnotePr>` +
-    `<w:endnotePr><w:numFmt w:val="${NOTE_FORMATS[formats.end] || 'upperRoman'}"/><w:endnote w:id="-1"/><w:endnote w:id="0"/></w:endnotePr>` +
+    notePrXml('foot', formats, '<w:footnote w:id="-1"/><w:footnote w:id="0"/>') +
+    notePrXml('end', formats, '<w:endnote w:id="-1"/><w:endnote w:id="0"/>') +
     '<w:compat><w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="15"/></w:compat></w:settings>';
 }
 

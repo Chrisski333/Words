@@ -15,7 +15,7 @@ import { dropCapOf, paragraphOptions } from '../formatting.js';
 import { pageSizeMm } from '../pages.js';
 import { sanitizeFragment } from '../sanitize.js';
 import { definitionOf } from '../lists.js';
-import { defaultNoteFormats, kindOf } from '../notes.js';
+import { cleanNoteFormats, customMark, defaultNoteFormats, kindOf } from '../notes.js';
 import { WORD_STYLE_NAMES, isBuiltIn } from '../styles.js';
 import { isTextBox, textBoxProps } from '../textboxes.js';
 import { isMath, toMathml, treeOf } from '../math.js';
@@ -40,7 +40,7 @@ const LIST_FORMATS = {
   'lower-alpha': 'a', 'lower-latin': 'a', 'upper-alpha': 'A', 'upper-latin': 'A', 'lower-roman': 'i', 'upper-roman': 'I',
   ordinal: '1st', 'cardinal-text': 'One', 'ordinal-text': 'First', 'decimal-enclosed-circle': '①, ②, ③, ...', chicago: '*, †, ‡, §, **, ††, ...',
 };
-const NOTE_FORMATS = { arabic: '1', roman: 'I', lower: 'a', upper: 'A', symbols: '1' };
+const NOTE_FORMATS = { arabic: '1', roman: 'I', lowerRoman: 'i', lower: 'a', upper: 'A', symbols: '1' };
 const PAGE_FORMATS = { arabic: '1', roman: 'I', lowerRoman: 'i', lower: 'a', upper: 'A' };
 const HEADER_GAP_MM = 2.5;
 const HEADER_HEIGHT_MM = 5;
@@ -255,6 +255,40 @@ export function styleName(id) {
 // The writer
 // ---------------------------------------------------------------------------
 
+// Numbered headings: the outline style (prefix, number format of each level, the levels shown,
+// suffix; the levels of a number are separated by dots in ODF).
+const OUTLINE_FORMATS = { decimal: '1', 'upper-roman': 'I', 'lower-roman': 'i', 'upper-alpha': 'A', 'lower-alpha': 'a', none: '' };
+function outlineStyle(levels) {
+  let xml = '<text:outline-style style:name="Outline">';
+  for (let l = 0; l < 10; l++) {
+    const def = levels?.[Math.min(l, levels.length - 1)];
+    if (!def || l >= levels.length) {
+      xml += `<text:outline-level-style text:level="${l + 1}" style:num-format=""/>`;
+      continue;
+    }
+    const first = def.text.search(/%[1-9]/);
+    const placeholders = def.text.match(/%[1-9]/g) || [];
+    const last = def.text.lastIndexOf(placeholders[placeholders.length - 1] || '');
+    const prefix = first > 0 ? def.text.slice(0, first) : (first < 0 ? def.text : '');
+    const suffix = placeholders.length ? def.text.slice(last + 2) : '';
+    const format = placeholders.length ? OUTLINE_FORMATS[def.format] ?? '1' : '';
+    const follow = def.follow === 'tab' ? 'listtab' : def.follow === 'space' ? 'space' : 'nothing';
+    xml += `<text:outline-level-style text:level="${l + 1}" style:num-format="${format}"${prefix ? ` style:num-prefix="${esc(prefix)}"` : ''}` +
+      `${suffix ? ` style:num-suffix="${esc(suffix)}"` : ''}${placeholders.length > 1 ? ` text:display-levels="${placeholders.length}"` : ''}` +
+      `${def.start !== 1 ? ` text:start-value="${def.start}"` : ''}><style:list-level-properties text:list-level-position-and-space-mode="label-alignment">` +
+      `<style:list-level-label-alignment text:label-followed-by="${follow}"${follow === 'listtab' ? ' text:list-tab-stop-position="0.762cm"' : ''} fo:text-indent="0cm" fo:margin-left="0cm"/>` +
+      '</style:list-level-properties></text:outline-level-style>';
+  }
+  return xml + '</text:outline-style>';
+}
+
+// The separator line above the footnotes (style:footnote-sep of the page layout).
+function footnoteSep(formats) {
+  const f = cleanNoteFormats(formats);
+  return `<style:footnote-sep style:width="${(f.ruleWidth / 72 * 2.54).toFixed(4)}cm" style:distance-before-sep="0.101cm" style:distance-after-sep="0.101cm" ` +
+    `style:line-style="${f.ruleWidth > 0 && f.ruleLength > 0 ? 'solid' : 'none'}" style:adjustment="left" style:rel-width="${f.ruleLength}%" style:color="${f.ruleColor}"/>`;
+}
+
 class OdtWriter {
   constructor(doc) {
     this.doc = doc;
@@ -385,7 +419,8 @@ class OdtWriter {
     const { name, id } = this.paragraphStyle(block, extra);
     const runs = this.bookmarks(block) + await this.inline(block, {}, { ...context, space: { space: true } }, 0);
     const level = /^heading([1-6])$/.exec(id);
-    if (level && !extra.inList) return `<text:h text:style-name="${name}" text:outline-level="${level[1]}">${runs}</text:h>`;
+    const unnumbered = this.doc.page?.headingNumbering && block.hasAttribute('data-nonum') ? ' text:is-list-header="true"' : '';
+    if (level && !extra.inList) return `<text:h text:style-name="${name}" text:outline-level="${level[1]}"${unnumbered}>${runs}</text:h>`;
     return `<text:p text:style-name="${name}">${runs}</text:p>`;
   }
 
@@ -722,7 +757,9 @@ class OdtWriter {
     const style = kind === 'foot' ? 'Footnote' : 'Endnote';
     const body = await this.blocks(holder, 1, { inNote: true, noteStyle: style });
     const cls = kind === 'foot' ? 'footnote' : 'endnote';
-    return `<text:note text:id="${cls === 'footnote' ? 'ftn' : 'edn'}${n}" text:note-class="${cls}"><text:note-citation>${n}</text:note-citation>` +
+    const custom = customMark(mark);
+    const citation = custom ? `<text:note-citation text:label="${esc(custom)}">${esc(custom)}</text:note-citation>` : `<text:note-citation>${n}</text:note-citation>`;
+    return `<text:note text:id="${cls === 'footnote' ? 'ftn' : 'edn'}${n}" text:note-class="${cls}">${citation}` +
       `<text:note-body>${body.replace(/style:parent-style-name="Standard"/g, `style:parent-style-name="${style}"`).replace(/text:style-name="Standard"/g, `text:style-name="${style}"`)}</text:note-body></text:note>`;
   }
 
@@ -758,7 +795,7 @@ class OdtWriter {
       `fo:${part === 'header' ? 'margin-bottom' : 'margin-top'}="${mm(HEADER_GAP_MM)}" style:dynamic-spacing="false"/></style:${part}-style>` : `<style:${part}-style/>`;
     return `<style:page-layout style:name="pm1"><style:page-layout-properties fo:page-width="${mm(w)}" fo:page-height="${mm(h)}" ` +
       `style:print-orientation="${page.orientation === 'landscape' ? 'landscape' : 'portrait'}" style:num-format="${PAGE_FORMATS[this.doc.hf.numberFormat] || '1'}" ` +
-      `${pageMargins(page, top, bottom)} style:writing-mode="lr-tb"${pageColor(page)}>${page.color ? `<style:background-image/>` : ''}</style:page-layout-properties>` +
+      `${pageMargins(page, top, bottom)} style:writing-mode="lr-tb"${pageColor(page)}>${page.color ? `<style:background-image/>` : ''}${footnoteSep(this.doc.noteFormats)}</style:page-layout-properties>` +
       `${hfStyle('header', hasHeader)}${hfStyle('footer', hasFooter)}</style:page-layout>`;
   }
 
@@ -799,9 +836,10 @@ class OdtWriter {
     xml += '<style:style style:name="Formula" style:family="graphic"><style:graphic-properties text:anchor-type="as-char" svg:y="0cm" style:vertical-pos="middle" style:vertical-rel="text"/></style:style>';
     xml += '<style:style style:name="Frame" style:family="graphic"><style:graphic-properties text:anchor-type="paragraph" svg:x="0cm" svg:y="0cm" style:wrap="parallel" style:number-wrapped-paragraphs="no-limit"/></style:style>';
     xml += '<style:style style:name="Graphics" style:family="graphic"><style:graphic-properties text:anchor-type="as-char" svg:y="0cm" style:vertical-pos="top" style:vertical-rel="baseline"/></style:style>';
-    const formats = this.doc.noteFormats || defaultNoteFormats();
-    xml += `<text:notes-configuration text:note-class="footnote" text:default-style-name="Footnote" style:num-format="${NOTE_FORMATS[formats.foot] || '1'}" text:start-value="0" text:footnotes-position="page" text:start-numbering-at="document"/>` +
-      `<text:notes-configuration text:note-class="endnote" text:default-style-name="Endnote" style:num-format="${NOTE_FORMATS[formats.end] || 'I'}" text:start-value="0"/>`;
+    xml += outlineStyle(this.doc.page?.headingNumbering);
+    const formats = cleanNoteFormats(this.doc.noteFormats || defaultNoteFormats());
+    xml += `<text:notes-configuration text:note-class="footnote" text:default-style-name="Footnote" style:num-format="${NOTE_FORMATS[formats.foot] || '1'}" text:start-value="${formats.footStart - 1}" text:footnotes-position="page" text:start-numbering-at="${formats.footRestart === 'page' ? 'page' : 'document'}"/>` +
+      `<text:notes-configuration text:note-class="endnote" text:default-style-name="Endnote" style:num-format="${NOTE_FORMATS[formats.end] || 'I'}" text:start-value="${formats.endStart - 1}"/>`;
     return xml;
   }
 
