@@ -19,9 +19,10 @@ import { pageSizeMm } from '../pages.js';
 import { sanitizeFragment } from '../sanitize.js';
 import { DOCX_FORMATS, definitionOf, definitionToString } from '../lists.js';
 import { cleanNoteFormats, customMark, defaultNoteFormats, kindOf } from '../notes.js';
-import { WORD_STYLE_IDS, WORD_STYLE_NAMES, isBuiltIn } from '../styles.js';
+import { WORD_STYLE_IDS, WORD_STYLE_NAMES, atLeastPoints, isBuiltIn } from '../styles.js';
 import { isTextBox, textBoxProps } from '../textboxes.js';
 import { isMath, toOmml, treeOf } from '../math.js';
+import { mediaOptions, mimeOf, parseOnlineVideo } from '../media.js';
 
 const NS = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" ' +
   'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" ' +
@@ -35,6 +36,8 @@ const NS = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/mai
   'xmlns:w10="urn:schemas-microsoft-com:office:word" ' +
   'xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" mc:Ignorable="w14"';
 const REL = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
+// the extension of Words on a picture with audio or video (docx-read.js)
+const WS_MEDIA_EXT = '{6F3D1B5C-2A4E-4C8B-9E71-5D0A3C7B8E21}';
 // numbering.xml also holds picture bullets (VML)
 const NUMBERING_NS = NS;  // NS has the VML namespaces of picture bullets
 // number formats that Word 2010 writes as a custom format with a fallback
@@ -94,6 +97,7 @@ class DocxWriter {
     this.notes = { foot: [], end: [] };
     this.parts = [];         // headers and footers: {name, xml, type}
     this.pictureCount = 0;
+    this.mediaCount = 0;
     this.comments = new Map();      // id -> comment (with its replies in .replies)
     this.commentLast = new Map();   // id -> last marked element in the text
     this.commentStarted = new Set();
@@ -192,6 +196,7 @@ class DocxWriter {
     if (after !== null) spacing.push(`w:after="${Math.round(after * 20)}"`);
     if (s.lineHeight) {
       if (/^[\d.]+$/.test(s.lineHeight)) spacing.push(`w:line="${Math.round(parseFloat(s.lineHeight) / 1.2 * 240)}" w:lineRule="auto"`);
+      else if (atLeastPoints(s.lineHeight)) spacing.push(`w:line="${Math.round(atLeastPoints(s.lineHeight) * 20)}" w:lineRule="atLeast"`);
       else {
         const pt = points(s.lineHeight);
         if (pt) spacing.push(`w:line="${Math.round(pt * 20)}" w:lineRule="exact"`);
@@ -594,6 +599,9 @@ class DocxWriter {
           if (sides) tcPr += `<w:tcBorders>${sides}</w:tcBorders>`;
           const bg = cssColorToHex(cell.style.backgroundColor);
           if (bg) tcPr += `<w:shd w:val="clear" w:color="auto" w:fill="${bg.slice(1)}"/>`;
+          // text direction: top to bottom (tbRl) or bottom to top (btLr)
+          if (cell.dataset.textDir === 'down') tcPr += '<w:textDirection w:val="tbRl"/>';
+          else if (cell.dataset.textDir === 'up') tcPr += '<w:textDirection w:val="btLr"/>';
           if (cell.style.verticalAlign === 'middle') tcPr += '<w:vAlign w:val="center"/>';
           else if (cell.style.verticalAlign === 'bottom') tcPr += '<w:vAlign w:val="bottom"/>';
         }
@@ -660,6 +668,35 @@ class DocxWriter {
 
   // ---- pictures -----------------------------------------------------------
 
+  // Audio and video on a picture. An online video as Word stores it (Insert → Online Video: the
+  // embed code in wp15:webVideoPr, the picture linked to the video); a media file as a part of the
+  // package with an extension of Words (Word shows the picture, Words plays the file).
+  mediaExtension(img, cx, cy) {
+    const url = img.dataset.mediaUrl;
+    const item = img.dataset.media ? this.doc.media?.get(img.dataset.media) : null;
+    if (!url && !item?.data) return '';
+    const o = mediaOptions(img);
+    const options = (o.loop ? ` loop="${o.loop}"` : '') + (o.start ? ` start="${o.start}"` : '') + (o.end ? ` end="${o.end}"` : '') +
+      (o.volume < 100 ? ` volume="${o.volume}"` : '') + (o.muted ? ' muted="1"' : '');
+    if (url) {
+      const info = parseOnlineVideo(url);
+      if (!info) return '';
+      const link = this.rel(`${REL}/hyperlink`, info.url, true);
+      const w = Math.round(cx / PX_EMU);
+      const h = Math.round(cy / PX_EMU);
+      const html = `<iframe width="${w}" height="${h}" src="${info.embed}" frameborder="0" allowfullscreen></iframe>`;
+      return `<a:hlinkClick r:id="${link}"/><a:extLst><a:ext uri="{C809E66F-F1BF-436E-b5F7-EEA9579F0CBA}">` +
+        `<wp15:webVideoPr xmlns:wp15="http://schemas.microsoft.com/office/word/2012/wordprocessingDrawing" embeddedHtml="${esc(html)}" h="${h}" w="${w}"/></a:ext>` +
+        (options ? `<a:ext uri="${WS_MEDIA_EXT}"><ws:media xmlns:ws="urn:padoffice:wordspace:1.0"${options}/></a:ext>` : '') + '</a:extLst>';
+    }
+    const ext = (item.name.split('.').pop() || 'bin').toLowerCase().replace(/[^a-z0-9]/g, '') || 'bin';
+    const name = `media/media${++this.mediaCount}.${ext}`;
+    this.media.push({ name: `word/${name}`, data: item.data, type: mimeOf(item.name) });
+    const id = this.rel(`${REL}/${item.video ? 'video' : 'audio'}`, name);
+    return `<a:extLst><a:ext uri="${WS_MEDIA_EXT}"><ws:media xmlns:ws="urn:padoffice:wordspace:1.0" r:embed="${id}" ` +
+      `name="${esc(item.name)}" video="${item.video ? 1 : 0}"${options}/></a:ext></a:extLst>`;
+  }
+
   async picture(img) {
     const data = await imageToPngBase64(img.getAttribute('src'));
     if (!data) return '';
@@ -688,7 +725,7 @@ class DocxWriter {
     const effects = st.shadow ? '<a:effectLst><a:outerShdw blurRad="76200" dist="50800" dir="2700000" algn="tl" rotWithShape="0"><a:srgbClr val="000000"><a:alpha val="40000"/></a:srgbClr></a:outerShdw></a:effectLst>' : '';
     const graphic = `<wp:docPr id="${n}" name="Picture ${n}" descr="${alt}"/><wp:cNvGraphicFramePr><a:graphicFrameLocks noChangeAspect="1"/></wp:cNvGraphicFramePr>` +
       '<a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic>' +
-      `<pic:nvPicPr><pic:cNvPr id="${n}" name="image${n}.png"/><pic:cNvPicPr/></pic:nvPicPr>` +
+      `<pic:nvPicPr><pic:cNvPr id="${n}" name="image${n}.png">${this.mediaExtension(img, cx, cy)}</pic:cNvPr><pic:cNvPicPr/></pic:nvPicPr>` +
       `<pic:blipFill><a:blip r:embed="${id}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill>` +
       `<pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm>${geometry}${line}${effects}</pic:spPr>` +
       '</pic:pic></a:graphicData></a:graphic>';
@@ -838,12 +875,12 @@ class DocxWriter {
     const [wMm, hMm] = pageSizeMm(doc.page);
     const m = doc.page.margins;
     const formats = doc.noteFormats || defaultNoteFormats();
-    const textWidth = (wMm - m.left - m.right) * MM_TWIPS;
+    const textWidth = (wMm - m.left - m.right - (doc.page.gutterPos === 'top' ? 0 : doc.page.gutter || 0)) * MM_TWIPS;
     this.textWidth = textWidth;
     const sect = (def) => `<w:sectPr>${refs}${notePrXml('foot', formats)}${notePrXml('end', formats)}` +
       `<w:pgSz w:w="${Math.round(wMm * MM_TWIPS)}" w:h="${Math.round(hMm * MM_TWIPS)}"${doc.page.orientation === 'landscape' ? ' w:orient="landscape"' : ''}/>` +
       `<w:pgMar w:top="${Math.round(m.top * MM_TWIPS)}" w:right="${Math.round(m.right * MM_TWIPS)}" w:bottom="${Math.round(m.bottom * MM_TWIPS)}" ` +
-      `w:left="${Math.round(m.left * MM_TWIPS)}" w:header="708" w:footer="708" w:gutter="0"/>` + pageBordersXml(doc.page.border) +
+      `w:left="${Math.round(m.left * MM_TWIPS)}" w:header="708" w:footer="708" w:gutter="${Math.round((doc.page.gutter || 0) * MM_TWIPS)}"/>` + pageBordersXml(doc.page.border) +
       `<w:pgNumType w:fmt="${PAGE_FORMATS[hf.numberFormat] || 'decimal'}"${hf.firstNumber !== 1 ? ` w:start="${hf.firstNumber}"` : ''}/>` +
       `${docxCols(def, textWidth)}${hf.differentFirstPage ? '<w:titlePg/>' : ''}</w:sectPr>`;
     body = body.replace(/\u0000SECT(\d+)\u0000/g, (_, i) => sect(groups[Number(i)].def));
@@ -860,7 +897,7 @@ class DocxWriter {
       this.rels.map((r) => `<Relationship Id="${r.id}" Type="${r.type}" Target="${esc(r.target)}"${r.external ? ' TargetMode="External"' : ''}/>`).join('');
 
     const zip = new ZipWriter();
-    zip.add('[Content_Types].xml', contentTypes(this.parts));
+    zip.add('[Content_Types].xml', contentTypes(this.parts, this.media.filter((m) => m.type)));
     zip.add('_rels/.rels', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
       `<Relationship Id="rId1" Type="${REL}/officeDocument" Target="word/document.xml"/>` +
       '<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties" Target="docProps/core.xml"/>' +
@@ -1133,7 +1170,7 @@ function stylesXml(styles, lang, tableStyles = null) {
 
 function settingsXml(hf, formats, track, page = {}) {
   return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<w:settings ${NS}>` +
-    `${page.color ? '<w:displayBackgroundShape/>' : ''}${track ? '<w:trackRevisions/>' : ''}` +
+    `${page.color ? '<w:displayBackgroundShape/>' : ''}${page.gutter && page.gutterPos === 'top' ? '<w:gutterAtTop/>' : ''}${track ? '<w:trackRevisions/>' : ''}` +
     `<w:defaultTabStop w:val="709"/>${page.hyphenate ? '<w:autoHyphenation/>' : ''}${hf.differentOddEven ? '<w:evenAndOddHeaders/>' : ''}` +
     notePrXml('foot', formats, '<w:footnote w:id="-1"/><w:footnote w:id="0"/>') +
     notePrXml('end', formats, '<w:endnote w:id="-1"/><w:endnote w:id="0"/>') +
@@ -1175,7 +1212,7 @@ function watermarkXml(m, page, kind) {
     `<w10:wrap anchorx="margin" anchory="margin"/></v:shape></w:pict></w:r></w:p>`.replace('PowerPlusWaterMarkObject', `PowerPlusWaterMarkObject${kind === 'primary' ? '' : kind}`);
 }
 
-function contentTypes(parts) {
+function contentTypes(parts, files = []) {
   const main = 'application/vnd.openxmlformats-officedocument.wordprocessingml';
   return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">' +
     '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>' +
@@ -1189,6 +1226,7 @@ function contentTypes(parts) {
     `<Override PartName="/word/endnotes.xml" ContentType="${main}.endnotes+xml"/>` +
     `<Override PartName="/word/fontTable.xml" ContentType="${main}.fontTable+xml"/>` +
     parts.map((p) => `<Override PartName="/word/${p.name}" ContentType="${main}.${p.part}+xml"/>`).join('') +
+    files.map((f) => `<Override PartName="/${f.name}" ContentType="${esc(f.type)}"/>`).join('') +
     '<Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/>' +
     '<Override PartName="/docProps/app.xml" ContentType="application/vnd.openxmlformats-officedocument.extended-properties+xml"/></Types>';
 }

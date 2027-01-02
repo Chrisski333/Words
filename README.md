@@ -1,4 +1,4 @@
-# AUTEVICO Bureau Words 0.5.4
+# AUTEVICO Bureau Words 0.5.5
 
 **AUTEVICO Bureau Words** (kurz **Words**) ist die Textverarbeitung von **AUTEVICO Bureau**. Die
 Oberfläche ist in HTML und JavaScript geschrieben, das Programm darum herum in Rust mit
@@ -6,14 +6,14 @@ Oberfläche ist in HTML und JavaScript geschrieben, das Programm darum herum in 
 werden vorbereitet. Words ist der Nachfolger von WordSpace (Electron) und TextPAD (C++/Qt) und
 liest deren Dateien. Lizenz: GNU General Public License v3 oder neuer.
 
-> **Status:** Version 0.5.4 (frühe Entwicklungsversion). Funktionen und Oberfläche entsprechen
+> **Status:** Version 0.5.5 (frühe Entwicklungsversion). Funktionen und Oberfläche entsprechen
 > WordSpace 0.3.2; was noch fehlt, steht unter „Noch offen“.
 
 ## Starten und bauen
 
 Voraussetzungen: Node.js (aktuelle LTS-Version), Rust (stable, mindestens 1.92) und die
 [Voraussetzungen von Tauri](https://tauri.app/start/prerequisites/) für das jeweilige System
-(unter Linux u. a. `libwebkit2gtk-4.1-dev`).
+(unter Linux u. a. `libwebkit2gtk-4.1-dev` und `libasound2-dev`).
 
 ```bash
 npm install
@@ -80,7 +80,7 @@ Vordergrund- und Monochrom-Ebene sowie rundem Symbol, iOS randlos ohne Transpare
 Akzentfarbe der Oberfläche ist das dunklere Grün `#00853a` (ausreichender Kontrast für weiße
 Schrift), im dunklen Design `#00cc66`.
 
-## Funktionen (Stand 0.5.4)
+## Funktionen (Stand 0.5.5)
 
 | Bereich | Stand |
 |---|---|
@@ -109,7 +109,8 @@ Schrift), im dunklen Design `#00cc66`.
 | Seite einrichten: A4, A3, A5, Letter, Legal, individuell; Hoch-/Querformat; Ränder | umgesetzt |
 | Rechtschreibprüfung beim Tippen (rot markiert) mit Vorschlägen und „Zum Wörterbuch hinzufügen“ im Kontextmenü; Hunspell-Wörterbücher (in Rust geprüft) für Deutsch (DE, AT, CH), Englisch (US, GB), Französisch, Italienisch, Niederländisch, Portugiesisch (PT, BR) und Spanisch, dazu die Wörterbücher des Systems unter Linux; Sprache je Absatz oder in den Einstellungen | umgesetzt (0.4.0: auf allen Systemen gleich) |
 | Literaturverwaltung: Quellen verwalten (Buch, Artikel, Kapitel, Webseite, …), Import/Export BibTeX und RIS, Zitate (Autor–Jahr oder Nummern, mit Seitenangabe; Doppelklick bearbeitet), Literaturverzeichnis; gespeichert in .wsd/.txtp (kompatibel mit TextPAD) | umgesetzt |
-| Audio und Video im Dokument (MP3, WAV, OGG, FLAC, M4A, MP4, WebM, …, bis 40 MB): als Bild im Text (Player-Leiste bzw. erstes Videobild), Abspielen per Doppelklick oder „Abspielen“; gespeichert in .wsd/.txtp (kompatibel mit TextPAD) | umgesetzt |
+| Audio und Video im Dokument (MP3, WAV, OGG, FLAC, M4A, MP4, WebM, …, bis 40 MB): als Bild im Text (Player-Leiste bzw. erstes Videobild), Abspielen per Doppelklick oder „Abspielen“; Einfügen auch durch Ziehen der Datei ins Dokument; gespeichert in .wsd/.txtp (kompatibel mit TextPAD), seit 0.5.5 auch in DOCX (Mediendatei im Paket), ODT (`draw:plugin` wie Writer) und EPUB (`<video>`/`<audio>`) | umgesetzt |
+| Audio und Video wie in Word, Writer und Pages (0.5.5): **Onlinevideo** (Einfügen → Audio oder Video → Onlinevideo: Adresse oder Einbettungscode von YouTube, Vimeo, Dailymotion oder einer anderen https-Adresse; gezeichnetes Vorschaubild ohne Netzabruf, Abspielen im Browser, in DOCX als Words Onlinevideo, in ODT/RTF/EPUB/HTML als Verweis, im PDF als Link); **Audio aufnehmen** (Mikrofon, Pegelanzeige, Vorhören; unter Windows, macOS und Linux über das Programm, unter Android und iOS über die Web-Ansicht); neuer Reiter **Wiedergabe** mit *Wiedergabeoptionen* (Anfang und Ende kürzen mit „Aktuelle Position“, Wiederholen: Endlosschleife oder – bei Videos – vor und zurück, Lautstärke, Stumm), *Posterbild* (ein Bild des Videos oder ein Bild aus einer Datei), *Medien ersetzen*, *Medien speichern unter*, *Im Browser öffnen*; alle Optionen bleiben in .wsd/.txtp, DOCX, ODT und EPUB erhalten | umgesetzt (0.5.5) |
 | Textspalten (Layout → Spalten): bis zu vier Spalten je Abschnitt, Abstand, Trennlinie, ausgeglichene Spalten am Abschnittsende; für das ganze Dokument, den Abschnitt oder ab einem Absatz (neue Seite); Spalten mit unterschiedlichen Breiten (z. B. „Links“/„Rechts“) werden auch so angezeigt; in der Seitenansicht, beim Drucken und im PDF; gespeichert in .wsd/.txtp (wie TextPAD), DOCX, ODT und RTF (lesen und schreiben) | umgesetzt (in WebKit teilt Words einen Abschnitt seitenweise auf; ein Absatz am Spaltenende rückt dort ganz auf die nächste Seite; 0.4.0: unterschiedliche Breiten) |
 | Bilder links/rechts mit Textumfluss sowie hinter oder vor dem Text (mit der Maus verschiebbar); in DOCX, ODT und .wsd/.txtp gespeichert | umgesetzt |
 | Grammatikprüfung beim Tippen (blau markiert): doppelte Wörter, mehrere Leerzeichen, Leerzeichen vor bzw. fehlend nach Satzzeichen, Kleinbuchstabe am Satzanfang, Klammern ohne Gegenstück; Korrektur und „Ignorieren“ im Kontextmenü | umgesetzt |
@@ -144,6 +145,7 @@ Schrift), im dunklen Design `#00cc66`.
 | Export als LaTeX (Datei → Als LaTeX exportieren): `.tex`-Datei für pdfLaTeX, XeLaTeX und LuaLaTeX oder ZIP-Archiv mit den Bildern (z. B. für Overleaf) – Seitenformat und Ränder, Sprache (babel), Überschriften mit der Nummerierung des Dokuments, Zeichen- und Absatzformat, Listen mit ihren Zahlenformaten, Tabellen mit verbundenen Zellen und Zellfarben, Bilder, Links und Textmarken, Fuß- und Endnoten mit ihren Optionen, Formeln, Textspalten, Textfelder, Initialen, Inhaltsverzeichnis, Kopf- und Fußzeile mit Seitenzahlen, Wasserzeichen, Seitenfarbe und Dokumenteigenschaften; seit 0.5.3 auch Bilder in allen Formaten (umgewandelt in PNG, mit Bildformatvorlage), Textumfluss (`wrapfig`), Beschriftungen und Abbildungsverzeichnisse, Tabstopps (`tabto`), Kommentare am Rand (`marginnote`), Änderungsverfolgung mit Autoren (`changes`), Zeicheneffekte und Schriftarten (XeLaTeX/LuaLaTeX) | umgesetzt (0.5.2; Erweiterungen 0.5.3) |
 | Tabellen wie in Word, Writer und Pages (0.5.3): **Tabellenformatvorlagen** (Kontext-Tab *Tabelle* → Tabellenformatvorlagen: Tabellenraster, einfache Tabellen sowie *Hell*, *Liste*, *Gitternetz* und *Dunkel* in sechs Farben, mit Vorschau) und **Optionen** Kopfzeile, Ergebniszeile, gebänderte Zeilen und Spalten, erste und letzte Spalte; **Tabelleneigenschaften** (Ausrichtung links/zentriert/rechts, Einzug, bevorzugte Breite, Zellenbegrenzungen, „Zeilenwechsel auf Seiten zulassen“, Alternativtext/Titel); **AutoAnpassen** (an Inhalt, an Fenster, feste Spaltenbreite), Zeilen und Spalten gleichmäßig verteilen, Tabelle teilen und löschen; Menü **Rahmenlinien** für Zellen (alle, außen, innen, je Seite, keine); **Text in Tabelle** und **Tabelle in Text** umwandeln (Tabstopps, Semikolons, Kommas, Absatzmarken oder eigenes Zeichen); **Formeln** in Zellen wie in Word (`=SUM(ABOVE)`, `AVERAGE`, `MIN`, `MAX`, `COUNT`, `PRODUCT`, `ABS`, `ROUND`, `INT`, Bezüge wie `A1:B3`, LEFT/RIGHT/BELOW, Zahlenformate) mit **Felder aktualisieren** (F9); alles in `.wsd`/`.txtp`, DOCX (Tabellenformat als Zellformat, `w:jc`, `w:tblInd`, `w:tblLayout`, `w:tblCellMar`, `w:tblLook`, `w:tblCaption`, `w:cantSplit`, Formeln als `=`-Felder), ODT und RTF | umgesetzt (0.5.3) |
 | Bilder wie in Word, Writer und Pages (0.5.3): Kontext-Tab *Bild* mit **Korrekturen** (Helligkeit, Kontrast, Schärfen und Weichzeichnen), **Farbe** (Graustufen, Sepia, Ausgewaschen, Schwarzweiß, Sättigung, Einfärben), **Transparenz** und **transparente Farbe bestimmen**, **Bild ändern** (Größe und Format bleiben), **Bild zurücksetzen**, **Als Bild speichern**; **Bildformatvorlagen** (Rahmen dünn/einfach/dick/weiß mit Schatten, abgerundete Ecken, weicher Schatten, Oval, Akzentrahmen), **Bildrahmen** (Linie, Breite, Farbe); **Auf Form zuschneiden** (Ellipse, abgerundetes Rechteck, Dreieck, Raute, Sechseck); Dialog **Größe** (Höhe, Breite, Skalierung, Seitenverhältnis sperren, Originalgröße); Textumfluss **oben und unten** und **Position** (links, zentriert, rechts); **Alternativtext** (mit „Als dekorativ markieren“); **Bilder komprimieren** (E-Mail 96, Web 150, Druck 220 ppi, ein Bild oder alle) | umgesetzt (0.5.3) |
+| Überarbeitung 0.5.5: **Zeilenabstand „mindestens“** (Absatz-Dialog; DOCX `atLeast`, ODT `line-height-at-least`, RTF `\\sl` ohne `\\slmult`, TextPAD-Mindesthöhe); **Bundsteg** links oder oben (Seite einrichten; DOCX, ODT als `loext:margin-gutter`, RTF `\\gutter`, LaTeX `bindingoffset`); **Textrichtung in Tabellenzellen** (Tabelle → Textrichtung: von oben nach unten, von unten nach oben; DOCX, ODT, RTF); Wasserzeichen jetzt auch in ODT und RTF (dort als WordArt-Form wie in Word), Seitenfarbe aus RTF gelesen, Initiale „im Rand“ bleibt in ODT erhalten, RTF speichert die Tabellenformatvorlage; Thesaurus führt unregelmäßige Formen auf die Grundform zurück (Deutsch: „ging“ → „gehen“, „besser“ → „gut“; Englisch: „went“ → „go“, „children“ → „child“) | umgesetzt (0.5.5) |
 | Überarbeitung 0.5.4: **Tabulatoren** – der Cursor bleibt neben und zwischen Tabulatoren sichtbar, die Pfeiltasten überspringen einen Tabulator wie ein Zeichen, beim Tippen vor zentrierten, rechten und dezimalen Tabstopps springt der Text nicht mehr, die Tab-Taste setzt den Cursor hinter den neuen Tabulator; **Markierung** – markierter Text behält seine Farbe (kein Wechsel zwischen Original und Weiß); **Verschieben mit der Maus** – die Einfügelinie folgt der Maus ruckelfrei, am Fensterrand wird automatisch gescrollt, ein kleines Ziehbild statt eines großen Abbilds; **Bildeffekte** (Bild → Bildeffekte): Leuchten in fünf Farben, weiche Kanten, Spiegelung; **künstlerische Effekte** (Weichzeichner, Bleistiftskizze, Mosaik, Tontrennung, Prägung); **Hintergrund entfernen** (einfarbiger Hintergrund wird durchsichtig); Tabellenformatvorlagen in DOCX unter Words Namen (z. B. „Grid Table 4 Accent 6“) und zurückgelesen, auch aus ODT; RTF speichert Tabellentitel und Umfluss/Position von Bildern; LaTeX setzt zentrierte, rechte und dezimale Tabstopps richtig und kurze Absätze neben ein umflossenes Bild | umgesetzt (0.5.4) |
 | Beschriftungen und Verzeichnisse (Verweise → Beschriftungen): **Beschriftung einfügen** für Abbildungen, Tabellen und Formeln (Bezeichnung, Nummernformat 1/A/a/I/i, Position über oder unter dem Element, Bezeichnung weglassen) mit automatischer Nummerierung; **Abbildungsverzeichnis** (Abbildungen, Tabellen oder Formeln, mit Seitenzahlen, wird mit F9 aktualisiert); gespeichert als `SEQ`-Felder in DOCX und RTF, als `text:sequence` in ODT | umgesetzt (0.5.3) |
 | Mobile Geräte: Oberfläche für Touch und schmale Bildschirme (Menüband scrollt, Seite in Seitenbreite, sichere Bereiche bei Notch und Home-Indikator), Dateien über die Dateiauswahl des Systems | vorbereitet (0.4.0; noch nicht auf Geräten erprobt) |
@@ -160,16 +162,20 @@ Schrift), im dunklen Design `#00cc66`.
   mit voller letzter Zeile nicht zu trennen, Tabellen ohne sichtbare Lücken zwischen den Spalten
   bleiben Absätze
 - Diktieren unter Linux nur mit installiertem nerd-dictation (es gibt keine Diktierfunktion des Systems)
-- Thesaurus: unregelmäßige Formen („ging“) stehen im Wörterbuch als eigene Wörter und werden nicht
-  auf die Grundform („gehen“) zurückgeführt; für den niederländischen Thesaurus lädt
+- Thesaurus: unregelmäßige Formen werden nur für Deutsch und Englisch über eine eigene Tabelle auf
+  die Grundform zurückgeführt; für den niederländischen Thesaurus lädt
   `npm run dictionaries` rund 140 MB Wiktionary-Daten von kaikki.org (ist die Seite nicht erreichbar,
   enthält er nur das Open Dutch WordNet mit rund 29 600 Einträgen)
-- Formatierung: das Wasserzeichen wird in ODT und RTF nicht gespeichert (dort bleibt es nur in
-  `.wsd`/`.txtp` und DOCX), die Seitenfarbe wird aus RTF nicht gelesen; eine Initiale „im Rand“ wird in
-  ODT als Initiale im Text gespeichert (ODT kennt keine); die Kontur zeigt der Bildschirm immer mit
-  schwarzer Linie um weiße Buchstaben; noch nicht umgesetzt sind u. a. Zeilennummern, Zeilenabstand
-  „mindestens“ (wird als „genau“ behandelt), Bundsteg und gespiegelte Ränder, gedrehter oder
-  vertikaler Text, Bild-Wasserzeichen und Effektrahmen (ClipArt-Seitenränder)
+- Formatierung: das Wasserzeichen steht in ODT nur in eigenen Angaben (Writer zeigt es nicht), eine
+  Initiale „im Rand“ zeigt Writer als Initiale im Text; die Kontur zeigt der Bildschirm immer mit
+  schwarzer Linie um weiße Buchstaben; der Bundsteg oben steht in ODT im oberen Rand und in RTF in
+  einer eigenen Angabe; noch nicht umgesetzt sind u. a. Zeilennummern, gespiegelte Ränder, gedrehter
+  Text außerhalb von Tabellenzellen (in LaTeX bleibt Zelltext waagerecht), Bild-Wasserzeichen und
+  Effektrahmen (ClipArt-Seitenränder)
+- Audio und Video: RTF behält nur Onlinevideos (eingebettete Dateien bleiben dort als Bild), HTML
+  und PDF zeigen Onlinevideos als Verweis; ein Onlinevideo wird im Browser abgespielt, nicht im
+  Dokument; Aufnehmen braucht unter Linux ALSA (oder PulseAudio/PipeWire mit ALSA-Anbindung);
+  „vor und zurück“ spielt Videos rückwärts in Einzelbildern (ruckelt bei großen Videos)
 - Noten: Endnoten „am Ende des Abschnitts“ stehen am Ende ihres Spaltenabschnitts (Words kennt keine
   anderen Abschnitte); ODT speichert sie zusätzlich in den Abschnitten mit Spalten
   (`text:notes-configuration`), „unterhalb des Textes“ nur mit einem eigenen Attribut
@@ -177,7 +183,7 @@ Schrift), im dunklen Design `#00cc66`.
   Betonungszeichen als Unterstreichung); eigene Schriftarten nur mit XeLaTeX/LuaLaTeX und wenn sie
   installiert sind; ein Tabstopp mit Formatierung im Text dahinter wird wie ein linker gesetzt
 - Tabellen und Bilder: Writer kennt die Tabellenformatvorlagen nicht (das Aussehen steht in den
-  Zellen); RTF speichert die Vorlage nicht, Tabellentitel und Bildumfluss nur mit eigenen Angaben, die
+  Zellen); RTF speichert Vorlage, Tabellentitel und Bildumfluss nur mit eigenen Angaben, die
   andere Programme übergehen; abgerundete Ecken und ovale Bilder werden in ODT, RTF und LaTeX in das
   Bild gerechnet, Bildeffekte in allen Formaten; „Hintergrund entfernen“ erkennt nur einfarbige
   Hintergründe (keine Motiverkennung wie in Word); 3D-Drehung fehlt
@@ -193,14 +199,14 @@ Schrift), im dunklen Design `#00cc66`.
   Textspalten (`columns.js`), Änderungsverfolgung (`revisions.js`), Textfelder (`textboxes.js`),
   Formeln (`math.js`: Schreibweise, MathML, Office Math, RTF), Formatvorlagen (`styles.js`),
   Rechtschreibung (`spelling.js`) und Grammatik (`grammar.js`), Sprache des Textes (`textlang.js`),
-  Thesaurus-Bereich (`thesaurus-ui.js`), Verschieben mit der Maus (`textdrag.js`), Texteffekte,
+  Thesaurus-Bereich (`thesaurus-ui.js`), Audio und Video (`media.js`, Dialoge in `media-ui.js`), Verschieben mit der Maus (`textdrag.js`), Texteffekte,
   Absatzoptionen, Tabstopps und Initialen (`formatting.js`), Tabellen, Bilder, Suchen, Dialoge,
   Dateiformate (`formats/`), Übersetzungen (`locales/`, erzeugt). `bridge.js` verbindet die
   Oberfläche mit dem Programm (`window.ws`).
 - `src-tauri/` – Programm in Rust: Fenster, Dateizugriff (nur auf ausgewählte Dateien),
   Einstellungen, Rechtschreibung (`spell.rs`, Hunspell-Wörterbücher mit `spellbook`), Thesaurus
-  (`thesaurus.rs`, MyThes-Dateien, auch gzip-komprimiert; Grundformen mit `stem.rs`), Schriften,
-  Zwischenablage, Vorlesen und Diktieren (`speech.rs`), PDF-Export und Drucken je System
+  (`thesaurus.rs`, MyThes-Dateien, auch gzip-komprimiert; Grundformen mit `stem.rs`, unregelmäßige Formen in `irregular.rs`), Schriften,
+  Zwischenablage, Vorlesen und Diktieren (`speech.rs`), Audioaufnahme (`recorder.rs` mit `cpal`), PDF-Export und Drucken je System
   (`printing/`; Android mit dem Kotlin-Plugin in `android/`), Symbole (`icons/`, erzeugt),
   eigener PDF-Leser und -Editor (`pdf/`, u. a. ICC-Profile in `icc.rs`, Umwandeln in Text in
   `convert.rs` mit Seitenanalyse in `layout.rs`; Anbindung an die Oberfläche in `pdfview.rs` und

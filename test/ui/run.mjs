@@ -578,14 +578,15 @@ try {
       const [dw, dr, ow, or, rw, rr, st, pg, nt, tx, fm] = await Promise.all(['formats/docx-write.js', 'formats/docx-read.js',
         'formats/odt-write.js', 'formats/odt-read.js', 'formats/rtf-write.js', 'formats/rtf-read.js', 'styles.js', 'pages.js', 'notes.js', 'formats/txtp.js', 'formatting.js']
         .map((f) => import(new URL(f, location.href).href)));
-      const page = { ...pg.defaultPage(), color: '#fff2cc', hyphenate: true, border: { style: 'double', width: 1.5, color: '#1f4e79', offset: 24 },
+      const page = { ...pg.defaultPage(), gutter: 12, color: '#fff2cc', hyphenate: true, border: { style: 'double', width: 1.5, color: '#1f4e79', offset: 24 },
         watermark: { text: 'ENTWURF', font: '', color: '#c0c0c0', layout: 'diagonal', semitransparent: true } };
       const doc = {
         html: '<p>A <span data-fx="outline">kontur</span> <span data-fx="emboss">relief</span> <span data-fx="hidden">verborgen</span> <span data-fx="border">rahmen</span> <span data-fx="emph-dot">betont</span> <span data-fx="shadow">schatten</span> <span style="vertical-align: 3pt">hoch</span></p>' +
           '<p style="break-after: avoid; break-inside: avoid; widows: 1; orphans: 1; hyphens: manual; -webkit-hyphens: manual">Optionen</p>' +
           '<p style="border-top: 0.75pt solid #ff0000; padding-top: 1pt; border-bottom: 1.5pt double #0000ff; padding-bottom: 4pt">Rahmen</p>' +
           '<p data-tabs="72l 216c. 360r-">Eins\\tZwei\\tDrei\\tVier</p>' +
-          '<p data-dropcap="drop" data-drop-lines="3" data-drop-gap="2">Initiale mit Text</p>',
+          '<p data-dropcap="drop" data-drop-lines="3" data-drop-gap="2">Initiale mit Text</p>' +
+          '<p style="line-height: max(18pt, 1.2em)">Mindestens</p>',
         page, hf: pg.defaultHeaderFooter(), styles: new st.StyleSet(), noteFormats: nt.defaultNoteFormats(), extras: [], comments: [], lang: 'de-DE', properties: {},
       };
       const wsd = [(d) => tx.writeTxtp(d, 'wordspace', '0'), (b) => tx.parseTxtp(typeof b === 'string' ? b : new TextDecoder().decode(b))];
@@ -611,6 +612,8 @@ try {
           tabs: tabs.map((t) => Math.round(t.pos) + t.align[0] + (t.leader || '')).join(' '),
           tabText: byText('Eins').textContent,
           drop: drop ? [drop.dataset.dropcap, drop.dataset.dropLines, drop.textContent].join(':') : '',
+          atLeast: byText('Mindestens')?.style.lineHeight || '',
+          gutter: [back.page.gutter || 0, back.page.gutterPos || 'left', back.page.margins.left, back.page.margins.top].join('|'),
           page: [back.page.color || '', back.page.hyphenate || false, back.page.border ? back.page.border.style + ':' + back.page.border.color : '', back.page.watermark?.text || ''].join('|'),
         };
       }
@@ -634,8 +637,10 @@ try {
       const [color, hyph, border, mark] = x.page.split('|');
       assert.equal(hyph, 'true', f);
       assert.equal(border, 'double:#1f4e79', f);
-      if (f !== 'rtf') assert.equal(color, '#fff2cc', f);
-      if (f === 'docx' || f === 'wsd') assert.equal(mark, 'ENTWURF', f);
+      assert.equal(color, '#fff2cc', f);
+      assert.equal(x.gutter, '12|left|25|25', f);
+      assert.match(x.atLeast, /^max\((18pt|24px), 1\.2em\)$/, f);
+      assert.equal(mark, 'ENTWURF', f);
     }
   });
   await test('notes options, custom marks, heading numbering and LaTeX in all formats', async () => {
@@ -713,6 +718,8 @@ try {
       const cells = [...table.querySelectorAll('td, th')];
       ['A', 'B', '1', '2', '3', '4'].forEach((v, i) => { cells[i].innerHTML = v; });
       cells[5].replaceChildren(tb.createFormula('=SUM(ABOVE)', '0.00'));
+      cells[2].dataset.textDir = 'up';
+      cells[3].dataset.textDir = 'down';
       tb.setTableProperties(table, { align: 'right', padding: 9, allowBreak: false, title: 'Zahlen' });
       table.setAttribute('data-table-style', 'gridcolor-green');
       tb.applyTableStyle(table);
@@ -757,6 +764,7 @@ try {
           alt: im2?.getAttribute('alt') || '', wrap: im2?.dataset.wrap || '', imgAlign: im2?.dataset.align || '',
           border: im2 ? im2.style.border || im2.style.borderStyle || '' : '',
           tableStyle: t2?.getAttribute('data-table-style') || '',
+          textDir: t2 ? [...t2.querySelectorAll('td, th')].map((c) => c.dataset.textDir || '-').join(',') : '',
         };
       }
       const side = '<p><img src="' + img.src + '" width="120" height="90" data-wrap="left">Kurz.</p>';
@@ -805,7 +813,8 @@ try {
       assert.equal(x.wrap, 'block', f);
       assert.equal(x.imgAlign, 'center', f);
       assert.equal(x.title, 'Zahlen', f);
-      if (f !== 'rtf') assert.equal(x.tableStyle, 'gridcolor-green', f);
+      assert.equal(x.tableStyle, 'gridcolor-green', f);
+      assert.equal(x.textDir, '-,-,up,down,-,-', f);
       assert.equal(x.padding, 9, f);
       assert.notEqual(x.header, 'rgba(0, 0, 0, 0)', f);
     }
@@ -817,6 +826,123 @@ try {
     assert.ok(r.changed && r.reset, 'picture tools');
     assert.ok(r.effects, 'picture effects');
     assert.ok(r.background, 'remove background');
+  });
+  await test('audio and video: online video, playback options and all formats', async () => {
+    const r = await s.run(`
+      const [md, dw, dr, ow, or, rw, rr, ew, tx, st, pg, nt, san] = await Promise.all(['media.js', 'formats/docx-write.js', 'formats/docx-read.js',
+        'formats/odt-write.js', 'formats/odt-read.js', 'formats/rtf-write.js', 'formats/rtf-read.js', 'formats/epub.js', 'formats/txtp.js',
+        'styles.js', 'pages.js', 'notes.js', 'sanitize.js'].map((f) => import(new URL(f, location.href).href)));
+      const parse = (x) => { const i = md.parseOnlineVideo(x); return i ? [i.provider, i.id, i.start, i.url].join('|') : null; };
+      const urls = {
+        watch: parse('https://www.youtube.com/watch?v=abcDEF12345&t=1m5s'),
+        short: parse('https://youtu.be/abcDEF12345?t=30'),
+        embed: parse('<iframe width="560" src="https://www.youtube-nocookie.com/embed/abcDEF12345?start=7"></iframe>'),
+        vimeo: parse('https://vimeo.com/123456789'),
+        other: parse('https://example.org/film.mp4'),
+        http: parse('http://example.org/film.mp4'),
+        script: parse('javascript:alert(1)'),
+      };
+      const times = [md.formatTime(65.5), md.parseTime('1:05'), md.parseTime('90'), md.parseTime('x')];
+      // a short WAV file (silence) and an online video
+      const wav = new Uint8Array(44 + 800);
+      const dv = new DataView(wav.buffer);
+      [..."RIFF"].forEach((c, i) => { wav[i] = c.charCodeAt(0); });
+      dv.setUint32(4, 36 + 800, true);
+      [..."WAVEfmt "].forEach((c, i) => { wav[8 + i] = c.charCodeAt(0); });
+      dv.setUint32(16, 16, true); dv.setUint16(20, 1, true); dv.setUint16(22, 1, true); dv.setUint32(24, 8000, true);
+      dv.setUint32(28, 16000, true); dv.setUint16(32, 2, true); dv.setUint16(34, 16, true);
+      [..."data"].forEach((c, i) => { wav[36 + i] = c.charCodeAt(0); });
+      dv.setUint32(40, 800, true);
+      const media = new md.MediaStore();
+      const id = media.add({ name: 'ton.wav', video: false, data: wav });
+      const poster = md.onlinePoster(md.parseOnlineVideo('https://youtu.be/abcDEF12345'), 'Ein Film');
+      const a = document.createElement('img');
+      a.src = (await md.posterOf(media.get(id))).src;
+      a.dataset.media = String(id);
+      md.setMediaOptions(a, { loop: 'loop', start: 1.5, end: 4, volume: 40, muted: false });
+      const v = document.createElement('img');
+      v.src = poster.src;
+      v.setAttribute('width', '240');
+      v.dataset.mediaUrl = 'https://www.youtube.com/watch?v=abcDEF12345';
+      md.setMediaOptions(v, { loop: '', start: 0, end: 0, volume: 100, muted: true });
+      const holder = document.createElement('div');
+      const p = document.createElement('p');
+      p.append('Ton ', a, ' Film ', v);
+      holder.append(p);
+      const clean = document.createElement('div');
+      clean.append(san.sanitizeFragment('<p><img src="' + poster.src + '" data-media-url="javascript:alert(1)" data-media-volume="x" data-media-loop="loop"></p>'));
+      const doc = { html: holder.innerHTML, page: pg.defaultPage(), hf: pg.defaultHeaderFooter(), styles: new st.StyleSet(),
+        noteFormats: nt.defaultNoteFormats(), extras: [], comments: [], lang: 'de-DE', media, properties: { title: 'T' }, title: 'T' };
+      const wsd = [(d) => tx.writeTxtp(d, 'wordspace', '0'), (b) => tx.parseTxtp(typeof b === 'string' ? b : new TextDecoder().decode(b))];
+      const out = { urls, times, posterW: poster.width, clean: [...clean.querySelector('img')?.attributes || []].map((x) => x.name).sort().join(',') };
+      for (const [name, write, read] of [['docx', dw.writeDocx, dr.parseDocx], ['odt', ow.writeOdt, or.parseOdt], ['rtf', rw.writeRtf, rr.parseRtf],
+        ['epub', ew.writeEpub, ew.parseEpub], ['wsd', ...wsd]]) {
+        let bytes = await write(doc);
+        if (typeof bytes === 'string') bytes = new TextEncoder().encode(bytes);
+        const back = await read(bytes);
+        const h = document.createElement('div');
+        h.innerHTML = back.html;
+        const store = back.media || (back.extras || []).length && null;
+        const imgs = [...h.querySelectorAll('img[data-media], img[data-media-url]')];
+        out[name] = imgs.map((i) => {
+          const o = md.mediaOptions(i);
+          const item = i.dataset.media && back.media ? back.media.get(i.dataset.media) : null;
+          return [i.dataset.mediaUrl || (item ? item.name + ':' + item.data.length : 'lost'), o.loop, o.start, o.end, o.volume, o.muted].join('|');
+        });
+        if (name === 'odt') out.odtPlugin = new TextDecoder().decode(bytes).includes('draw:plugin') || 'zipped';
+      }
+      return out;`);
+    assert.equal(r.urls.watch, 'YouTube|abcDEF12345|65|https://www.youtube.com/watch?v=abcDEF12345&t=65s');
+    assert.equal(r.urls.short, 'YouTube|abcDEF12345|30|https://www.youtube.com/watch?v=abcDEF12345&t=30s');
+    assert.equal(r.urls.embed, 'YouTube|abcDEF12345|7|https://www.youtube.com/watch?v=abcDEF12345&t=7s');
+    assert.ok(r.urls.vimeo?.startsWith('Vimeo|123456789|'), r.urls.vimeo);
+    assert.ok(r.urls.other?.endsWith('https://example.org/film.mp4'), r.urls.other);
+    assert.ok(r.urls.http?.endsWith('|https://example.org/film.mp4'), r.urls.http);
+    assert.equal(r.urls.script, null);
+    assert.deepEqual(r.times, ['1:05.5', 65, 90, null]);
+    assert.equal(r.posterW, 480);
+    assert.ok(!/data-media-url|data-media-volume/.test(r.clean), r.clean);
+    const audio = 'ton.wav:844|loop|1.5|4|40|false';
+    const video = 'https://www.youtube.com/watch?v=abcDEF12345||0|0|100|true';
+    for (const f of ['docx', 'odt', 'epub', 'wsd']) assert.deepEqual(r[f], [audio, video], f);
+    assert.deepEqual(r.rtf, [video], 'rtf keeps online videos');
+  });
+  await test('audio and video in the editor: online video dialog, playback tab, recording', async () => {
+    await s.exec("const e = document.getElementById('editor'); e.innerHTML = '<p>Video: </p>'; e.focus(); const r = document.createRange(); r.selectNodeContents(e.firstChild); r.collapse(false); getSelection().removeAllRanges(); getSelection().addRange(r);");
+    await s.exec(`document.querySelector('[data-tab="insert"]').click()`);
+    await s.exec(`document.querySelector('.rb-large-split[data-command="media"] .rb-large-arrow').click()`);
+    await wait(200);
+    const items = await s.exec("return [...document.querySelectorAll('.popup-menu .popup-item')].map((b) => b.textContent.trim()).join('|')");
+    assert.ok(/Online video/.test(items) && /Record audio/.test(items), items);
+    await s.exec("[...document.querySelectorAll('.popup-menu .popup-item')].find((b) => /Online video/.test(b.textContent)).click()");
+    await wait(300);
+    const d = "[...document.querySelectorAll('.dialog-backdrop')].pop()";
+    await s.exec(`const t = ${d}.querySelector('textarea'); t.value = 'ftp://x'; t.dispatchEvent(new Event('input'));`);
+    assert.ok(await s.exec(`return ${d}.querySelector('.media-hint').classList.contains('error')`));
+    await s.exec(`const d = ${d}; const t = d.querySelector('textarea'); t.value = 'https://youtu.be/abcDEF12345'; t.dispatchEvent(new Event('input'));
+      d.querySelector('input').value = 'Mein Film'; d.querySelector('button.primary').click();`);
+    await wait(400);
+    const img = await s.exec("const i = document.querySelector('#editor img[data-media-url]'); return i && [i.dataset.mediaUrl, i.alt].join('|')");
+    assert.equal(img, 'https://www.youtube.com/watch?v=abcDEF12345|Mein Film');
+    await s.exec("const i = document.querySelector('#editor img[data-media-url]'); i.click();");
+    await wait(300);
+    assert.ok(await s.exec("const t = document.querySelector('[data-tab=\"playback\"]'); return !!t && !t.hidden"), 'playback tab');
+    // recording: without a microphone the dialog says so and inserts nothing
+    await s.exec(`document.querySelector('[data-tab="insert"]').click(); document.querySelector('.rb-large-split[data-command="media"] .rb-large-arrow').click()`);
+    await wait(200);
+    await s.exec(`[...document.querySelectorAll('.popup-menu .popup-item')].find((b) => /Record audio/.test(b.textContent)).click()`);
+    await wait(300);
+    await s.exec(`${d}.querySelector('.record-button').click()`);
+    await wait(1500);
+    const state = await s.exec(`const d = ${d}; return d.querySelector('.record-button').textContent + '|' + d.querySelector('.hint').textContent`);
+    await s.exec(`const d = ${d}; if (/Stop/.test(d.querySelector('.record-button').textContent)) d.querySelector('.record-button').click();`);
+    await wait(800);
+    await s.exec(`${d}.querySelector('button:not(.primary):not(.record-button)').click()`);
+    await wait(300);
+    assert.ok(/microphone could not be used|Recording|Recorded|Nothing was recorded/.test(state), state);
+    // the command itself is allowed (a missing permission would read "not allowed")
+    assert.ok(!/not allowed|permission/i.test(state), state);
+    assert.equal(await s.exec("return document.querySelectorAll('.record-dialog').length"), 0);
   });
   await test('endnotes at the end of the section', async () => {
     const r = await s.run(`

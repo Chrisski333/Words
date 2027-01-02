@@ -1304,3 +1304,64 @@ Reflection: half|Spiegelung: halb|Réflexion : moitié|Riflesso: metà|Weerspieg
 Reflection: tight|Spiegelung: knapp|Réflexion : serrée|Riflesso: stretto|Weerspiegeling: smal|Reflexo: estreito|Reflejo: estrecho
 Remove background|Hintergrund entfernen|Supprimer l’arrière-plan|Rimuovi sfondo|Achtergrond verwijderen|Remover fundo|Quitar fondo
 Soft edges:|Weiche Kanten:|Bordures adoucies :|Bordi sfumati:|Zachte randen:|Margens suaves:|Bordes suaves:
+Address or embed code:|Adresse oder Einbettungscode:|Adresse ou code d’intégration :|Indirizzo o codice di incorporamento:|Adres of insluitcode:|Endereço ou código de incorporação:|Dirección o código para insertar:
+Audio or video from file...|Audio oder Video aus Datei...|Audio ou vidéo à partir d’un fichier...|Audio o video da file...|Audio of video uit bestand...|Áudio ou vídeo a partir de ficheiro...|Audio o vídeo desde archivo...
+Back and forth|Vor und zurück|Aller-retour|Avanti e indietro|Heen en weer|Para a frente e para trás|Adelante y atrás
+Choose the frame that the document shows for the video.|Wählen Sie das Bild, das das Dokument für das Video zeigt.|Choisissez l’image que le document affiche pour la vidéo.|Scegli il fotogramma che il documento mostra per il video.|Kies het beeld dat het document voor de video toont.|Escolha o fotograma que o documento mostra para o vídeo.|Elija el fotograma que el documento muestra para el vídeo.
+Chooses the picture that the document shows for the video|Wählt das Bild, das das Dokument für das Video zeigt|Choisit l’image que le document affiche pour la vidéo|Sceglie l’immagine che il documento mostra per il video|Kiest de afbeelding die het document voor de video toont|Escolhe a imagem que o documento mostra para o vídeo|Elige la imagen que el documento muestra para el vídeo
+Click Record and speak. Click Stop when you are done.|Klicken Sie auf „Aufnehmen“ und sprechen Sie. Klicken Sie auf „Stopp“, wenn Sie fertig sind.|Cliquez sur Enregistrer et parlez. Cliquez sur Arrêter lorsque vous avez terminé.|Fai clic su Registra e parla. Fai clic su Interrompi quando hai finito.|Klik op Opnemen en spreek. Klik op Stoppen als u klaar bent.|Clique em Gravar e fale. Clique em Parar quando terminar.|Haga clic en Grabar y hable. Haga clic en Detener cuando termine.
+Current position|Aktuelle Position|Position actuelle|Posizione corrente|Huidige positie|Posição atual|Posición actual
+Editing|Bearbeiten|Modification|Modifica|Bewerken|Edição|Edición
+End of the file|Ende der Datei|Fin du fichier|Fine del file|Einde van het bestand|Fim do ficheiro|Final del archivo
+End:|Ende:|Fin :|Fine:|Einde:|Fim:|Final:
+Enter times as minutes:seconds (for example 1:05).|Geben Sie Zeiten als Minuten:Sekunden ein (zum Beispiel 1:05).|Saisissez les durées en minutes:secondes (par exemple 1:05).|Inserisci i tempi come minuti:secondi (ad esempio 1:05).|Voer tijden in als minuten:seconden (bijvoorbeeld 1:05).|Introduza os tempos como minutos:segundos (por exemplo 1:05).|Introduzca los tiempos como minutos:segundos (por ejemplo 1:05).
+High|Hoch|Élevé|Alto|Hoog|Alto|Alto
+Image from file...|Bild aus Datei...|Image à partir d’un fichier...|Immagine da file...|Afbeelding uit bestand...|Imagem a partir de ficheiro...|Imagen desde archivo...
+Inserts a video from YouTube, Vimeo or another website|Fügt ein Video von YouTube, Vimeo oder einer anderen Website ein|Insère une vidéo de YouTube, Vimeo ou d’un autre site web|Inserisce un video da YouTube, Vimeo o un altro sito web|Voegt een video van YouTube, Vimeo of een andere website in|Insere um vídeo do YouTube, Vimeo ou de outro site|Inserta un vídeo de YouTube, Vimeo u otro sitio web
+Length:|Länge:|Durée :|Durata:|Lengte:|Duração:|Duración:
+Loop|Endlosschleife|En boucle|Ripeti a ciclo continuo|Herhalen|Repetir continuamente|Repetir en bucle
+Low|Niedrig|Faible|Basso|Laag|Baixo|Bajo
+Media saved|Medien gespeichert|Média enregistré|Contenuto multimediale salvato|Media opgeslagen|Multimédia guardado|Multimedia guardado
+Mute|Stumm|Muet|Disattiva audio|Dempen|Sem som|Silenciar
+Nothing was recorded.|Es wurde nichts aufgenommen.|Rien n’a été enregistré.|Non è stato registrato nulla.|Er is niets opgenomen.|Nada foi gravado.|No se grabó nada.
+Online video|Onlinevideo|Vidéo en ligne|Video online|Onlinevideo|Vídeo online|Vídeo en línea
+Online video...|Onlinevideo...|Vidéo en ligne...|Video online...|Onlinevideo...|Vídeo online...|Vídeo en línea...
+Open in browser|Im Browser öffnen|Ouvrir dans le navigateur|Apri nel browser|Openen in browser|Abrir no navegador|Abrir en el navegador
+Options|Optionen|Options|Opzioni|Opties|Opções|Opciones
+Paste the address of the video or its embed code (YouTube, Vimeo, Dailymotion or another https address).|Fügen Sie die Adresse des Videos oder seinen Einbettungscode ein (YouTube, Vimeo, Dailymotion oder eine andere https-Adresse).|Collez l’adresse de la vidéo ou son code d’intégration (YouTube, Vimeo, Dailymotion ou une autre adresse https).|Incolla l’indirizzo del video o il suo codice di incorporamento (YouTube, Vimeo, Dailymotion o un altro indirizzo https).|Plak het adres van de video of de insluitcode (YouTube, Vimeo, Dailymotion of een ander https-adres).|Cole o endereço do vídeo ou o código de incorporação (YouTube, Vimeo, Dailymotion ou outro endereço https).|Pegue la dirección del vídeo o su código para insertar (YouTube, Vimeo, Dailymotion u otra dirección https).
+Playback|Wiedergabe|Lecture|Riproduzione|Afspelen|Reprodução|Reproducción
+Playback options|Wiedergabeoptionen|Options de lecture|Opzioni di riproduzione|Afspeelopties|Opções de reprodução|Opciones de reproducción
+Playback options...|Wiedergabeoptionen...|Options de lecture...|Opzioni di riproduzione...|Afspeelopties...|Opções de reprodução...|Opciones de reproducción...
+Plays the media again and again|Spielt die Medien immer wieder ab|Lit le média en boucle|Riproduce il contenuto più volte di seguito|Speelt de media steeds opnieuw af|Reproduz o conteúdo repetidamente|Reproduce el contenido una y otra vez
+Plays the video forwards and backwards|Spielt das Video vorwärts und rückwärts ab|Lit la vidéo en avant puis en arrière|Riproduce il video avanti e indietro|Speelt de video vooruit en achteruit af|Reproduz o vídeo para a frente e para trás|Reproduce el vídeo hacia delante y hacia atrás
+Poster frame|Posterbild|Image d’affiche|Fotogramma di anteprima|Voorbeeldframe|Fotograma de capa|Fotograma de póster
+Poster frame...|Posterbild...|Image d’affiche...|Fotogramma di anteprima...|Voorbeeldframe...|Fotograma de capa...|Fotograma de póster...
+Record|Aufnehmen|Enregistrer|Registra|Opnemen|Gravar|Grabar
+Record again|Erneut aufnehmen|Enregistrer à nouveau|Registra di nuovo|Opnieuw opnemen|Gravar novamente|Grabar de nuevo
+Record audio|Audio aufnehmen|Enregistrer un son|Registra audio|Audio opnemen|Gravar áudio|Grabar audio
+Record audio...|Audio aufnehmen...|Enregistrer un son...|Registra audio...|Audio opnemen...|Gravar áudio...|Grabar audio...
+Recorded. Click Insert to add it to the document.|Aufgenommen. Klicken Sie auf „Einfügen“, um die Aufnahme in das Dokument einzufügen.|Enregistré. Cliquez sur Insérer pour l’ajouter au document.|Registrato. Fai clic su Inserisci per aggiungerlo al documento.|Opgenomen. Klik op Invoegen om het aan het document toe te voegen.|Gravado. Clique em Inserir para o adicionar ao documento.|Grabado. Haga clic en Insertar para añadirlo al documento.
+Recording|Aufnahme|Enregistrement|Registrazione|Opname|Gravação|Grabación
+Recording…|Aufnahme läuft…|Enregistrement en cours…|Registrazione in corso…|Bezig met opnemen…|A gravar…|Grabando…
+Records audio with the microphone|Nimmt Audio mit dem Mikrofon auf|Enregistre un son avec le microphone|Registra l’audio con il microfono|Neemt audio op met de microfoon|Grava áudio com o microfone|Graba audio con el micrófono
+Repeat:|Wiederholen:|Répéter :|Ripeti:|Herhalen:|Repetir:|Repetir:
+Replace media...|Medien ersetzen...|Remplacer le média...|Sostituisci contenuto multimediale...|Media vervangen...|Substituir multimédia...|Reemplazar multimedia...
+Replaces the audio or video file and keeps the size of its picture|Ersetzt die Audio- oder Videodatei und behält die Größe ihres Bildes bei|Remplace le fichier audio ou vidéo et conserve la taille de son image|Sostituisce il file audio o video e mantiene le dimensioni della sua immagine|Vervangt het audio- of videobestand en behoudt de grootte van de afbeelding|Substitui o ficheiro de áudio ou vídeo e mantém o tamanho da imagem|Reemplaza el archivo de audio o vídeo y mantiene el tamaño de su imagen
+Save media as...|Medien speichern unter...|Enregistrer le média sous...|Salva contenuto multimediale con nome...|Media opslaan als...|Guardar multimédia como...|Guardar multimedia como...
+Start and end (trim), repeat, volume|Anfang und Ende (kürzen), Wiederholen, Lautstärke|Début et fin (découpage), répétition, volume|Inizio e fine (taglio), ripetizione, volume|Begin en einde (inkorten), herhalen, volume|Início e fim (cortar), repetir, volume|Inicio y final (recortar), repetir, volumen
+Start:|Anfang:|Début :|Inizio:|Begin:|Início:|Inicio:
+Stop|Stopp|Arrêter|Interrompi|Stoppen|Parar|Detener
+The end must come after the start.|Das Ende muss nach dem Anfang liegen.|La fin doit se situer après le début.|La fine deve venire dopo l’inizio.|Het einde moet na het begin komen.|O fim tem de ser depois do início.|El final debe estar después del inicio.
+The maximum length was reached.|Die maximale Länge wurde erreicht.|La durée maximale a été atteinte.|È stata raggiunta la durata massima.|De maximale lengte is bereikt.|Foi atingida a duração máxima.|Se alcanzó la duración máxima.
+The microphone could not be used.|Das Mikrofon konnte nicht verwendet werden.|Le microphone n’a pas pu être utilisé.|Non è stato possibile usare il microfono.|De microfoon kon niet worden gebruikt.|Não foi possível usar o microfone.|No se pudo usar el micrófono.
+The video is played in your browser. Nothing is loaded before you play it.|Das Video wird in Ihrem Browser abgespielt. Vor dem Abspielen wird nichts geladen.|La vidéo est lue dans votre navigateur. Rien n’est chargé avant la lecture.|Il video viene riprodotto nel browser. Non viene caricato nulla prima della riproduzione.|De video wordt in uw browser afgespeeld. Er wordt niets geladen voordat u hem afspeelt.|O vídeo é reproduzido no seu navegador. Nada é carregado antes de o reproduzir.|El vídeo se reproduce en su navegador. No se carga nada antes de reproducirlo.
+This is not an https address of a video.|Dies ist keine https-Adresse eines Videos.|Ce n’est pas une adresse https de vidéo.|Questo non è un indirizzo https di un video.|Dit is geen https-adres van een video.|Isto não é um endereço https de um vídeo.|Esta no es una dirección https de un vídeo.
+Title (optional):|Titel (optional):|Titre (facultatif) :|Titolo (facoltativo):|Titel (optioneel):|Título (opcional):|Título (opcional):
+Use this frame|Dieses Bild verwenden|Utiliser cette image|Usa questo fotogramma|Dit beeld gebruiken|Usar este fotograma|Usar este fotograma
+Video:|Video:|Vidéo :|Video:|Video:|Vídeo:|Vídeo:
+Volume|Lautstärke|Volume|Volume|Volume|Volume|Volumen
+At least|Mindestens|Au moins|Almeno|Minstens|Pelo menos|Mínimo
+Gutter:|Bundsteg:|Reliure :|Rilegatura:|Rugmarge:|Medianiz:|Encuadernación:
+Gutter position:|Bundstegposition:|Position de la reliure :|Posizione rilegatura:|Positie rugmarge:|Posição da medianiz:|Posición de encuadernación:
+Text direction|Textrichtung|Orientation du texte|Direzione testo|Tekstrichting|Direção do texto|Dirección del texto
+Turns the text of the cells: top to bottom, bottom to top or horizontal|Dreht den Text der Zellen: von oben nach unten, von unten nach oben oder waagerecht|Fait pivoter le texte des cellules : de haut en bas, de bas en haut ou horizontal|Ruota il testo delle celle: dall’alto in basso, dal basso in alto o orizzontale|Draait de tekst van de cellen: van boven naar beneden, van beneden naar boven of horizontaal|Roda o texto das células: de cima para baixo, de baixo para cima ou horizontal|Gira el texto de las celdas: de arriba abajo, de abajo arriba u horizontal

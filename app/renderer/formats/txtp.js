@@ -26,7 +26,7 @@ import { createMath, isMath } from '../math.js';
 import { definitionOf, definitionToString, parseDefinition } from '../lists.js';
 import { cleanHeadingNumbering } from '../headings.js';
 import { defaultHeaderFooter, defaultPage } from '../pages.js';
-import { SINGLE_LINE, StyleSet, blankStyle, builtInStyles, isBuiltIn, isElementStyle } from '../styles.js';
+import { SINGLE_LINE, StyleSet, atLeastCss, atLeastPoints, blankStyle, builtInStyles, isBuiltIn, isElementStyle } from '../styles.js';
 import { sanitizeFragment, sanitizeNoteHtml } from '../sanitize.js';
 import { NOTE_FORMATS, changedNoteOptions, cleanNoteFormats, defaultNoteFormats, kindOf } from '../notes.js';
 import { dropCapOf, fxTokens, paragraphOptions, parseTabs, setParagraphOptions } from '../formatting.js';
@@ -166,6 +166,11 @@ function parsePage(el) {
     left: num(el, 'marginLeft', 25, 0, 200), top: num(el, 'marginTop', 25, 0, 200),
     right: num(el, 'marginRight', 25, 0, 200), bottom: num(el, 'marginBottom', 20, 0, 200),
   };
+  const gutter = num(el, 'gutter', 0, 0, 100);
+  if (gutter) {
+    page.gutter = gutter;
+    if (el.getAttribute('gutterPos') === 'top') page.gutterPos = 'top';
+  }
   // Design: page colour, page border, watermark; automatic hyphenation
   const hex = (name) => (/^#[0-9a-f]{6}$/i.test(el.getAttribute(name) || '') ? el.getAttribute(name).toLowerCase() : '');
   if (hex('color')) page.color = hex('color');
@@ -329,7 +334,7 @@ function paragraph(node, depth) {
   const lh = num(node, 'lineHeight', 0, 0, 10000);
   if (type === 1 && lh > 0 && lh !== 100) block.style.lineHeight = String(Math.round(lh * SINGLE_LINE) / 100);
   else if (type === 2 && lh > 0) block.style.lineHeight = `${lh}px`;
-  else if (type === 3 && lh > 0) block.style.minHeight = `${lh}px`;
+  else if (type === 3 && lh > 0) block.style.lineHeight = atLeastCss(Math.round(lh * 0.75 * 100) / 100);
   for (const [attr, css] of [['leftMargin', 'margin-left'], ['rightMargin', 'margin-right'],
     ['topMargin', 'margin-top'], ['bottomMargin', 'margin-bottom'], ['textIndent', 'text-indent']]) {
     const value = num(node, attr, 0, -5000, 5000);
@@ -562,6 +567,14 @@ function image(node) {
   if (node.getAttribute('offsetX')) img.dataset.offsetX = String(num(node, 'offsetX', 0, -100000, 100000));
   if (node.getAttribute('offsetY')) img.dataset.offsetY = String(num(node, 'offsetY', 0, -100000, 100000));
   if (node.getAttribute('media')) img.dataset.media = String(Math.round(num(node, 'media', 0, 0, 1e9)));
+  // online video and playback options (media.js)
+  const url = node.getAttribute('mediaUrl');
+  if (url && /^https:\/\/[^\s"<>]+$/i.test(url) && url.length <= 2000) img.dataset.mediaUrl = url;
+  if (/^(loop|alternate)$/.test(node.getAttribute('mediaLoop') || '')) img.dataset.mediaLoop = node.getAttribute('mediaLoop');
+  for (const key of ['mediaStart', 'mediaEnd', 'mediaVolume']) {
+    if (node.getAttribute(key)) img.dataset[key] = String(num(node, key, 0, 0, 86400));
+  }
+  if (node.getAttribute('mediaMuted') === '1') img.dataset.mediaMuted = '1';
   return img;
 }
 
@@ -647,6 +660,8 @@ function parseTable(node, depth) {
     const valign = cell.getAttribute('vAlign');
     if (valign === 'middle' || valign === 'bottom') td.style.verticalAlign = valign;
     else td.style.verticalAlign = 'top';
+    const dir = cell.getAttribute('textDir');
+    if (dir === 'up' || dir === 'down') td.dataset.textDir = dir;
     td.innerHTML = containerHtml(cell, depth + 1);
     trs[r].append(td);
   }
@@ -723,6 +738,7 @@ export async function writeTxtp(doc, rootName, appVersion) {
   w.open('page', {
     size: p.size === 'Legal' ? 'Custom' : p.size, width: p.width, height: p.height, orientation: p.orientation,
     marginLeft: p.margins.left, marginTop: p.margins.top, marginRight: p.margins.right, marginBottom: p.margins.bottom,
+    gutter: p.gutter || undefined, gutterPos: p.gutter && p.gutterPos === 'top' ? 'top' : undefined,
     color: p.color || undefined, hyphenate: p.hyphenate ? 1 : undefined,
     borderStyle: p.border?.style, borderWidth: p.border?.width, borderColor: p.border?.color, borderOffset: p.border?.offset,
     watermark: p.watermark?.text, watermarkFont: p.watermark?.font || undefined, watermarkColor: p.watermark?.color,
@@ -895,6 +911,10 @@ async function writeParagraph(w, block, list) {
     if (s.lineHeight.endsWith('px')) {
       attrs.lineHeightType = 2;
       attrs.lineHeight = parseFloat(s.lineHeight);
+    } else if (atLeastPoints(s.lineHeight)) {
+      // the minimum height of the lines (TextPad: QTextBlockFormat::MinimumHeight, in pixels)
+      attrs.lineHeightType = 3;
+      attrs.lineHeight = Math.round(atLeastPoints(s.lineHeight) / 0.75 * 100) / 100;
     } else if (Number.isFinite(Number(s.lineHeight))) {
       attrs.lineHeightType = 1;
       attrs.lineHeight = Math.round(Number(s.lineHeight) / SINGLE_LINE * 100);
@@ -1076,6 +1096,8 @@ async function writeImage(w, img) {
     float: ['left', 'right', 'behind', 'front', 'block'].includes(img.dataset.wrap) ? img.dataset.wrap : undefined,
     align: img.dataset.wrap === 'block' && img.dataset.align ? img.dataset.align : undefined,
     offsetX: img.dataset.offsetX, offsetY: img.dataset.offsetY, media: img.dataset.media,
+    mediaUrl: img.dataset.mediaUrl, mediaLoop: img.dataset.mediaLoop, mediaStart: img.dataset.mediaStart,
+    mediaEnd: img.dataset.mediaEnd, mediaVolume: img.dataset.mediaVolume, mediaMuted: img.dataset.mediaMuted,
     alt: img.getAttribute('alt') || undefined,
     border: img.style.borderStyle && img.style.borderStyle !== 'none'
       ? `${parseFloat(img.style.borderWidth) || 1}px ${img.style.borderStyle} ${cssColorToHex(img.style.borderColor) || '#000000'}` : undefined,
@@ -1139,6 +1161,7 @@ async function writeTable(w, table, depth) {
       row, column, rowSpan: cell.rowSpan || 1, columnSpan: cell.colSpan || 1,
       background: cssColorToHex(s.backgroundColor),
       vAlign: s.verticalAlign === 'middle' || s.verticalAlign === 'bottom' ? s.verticalAlign : undefined,
+      textDir: cell.dataset.textDir === 'up' || cell.dataset.textDir === 'down' ? cell.dataset.textDir : undefined,
     };
     const sides = ['Top', 'Right', 'Bottom', 'Left'].map((side) => (s[`border${side}Style`] === 'none' ? 0 : parseFloat(s[`border${side}Width`])));
     if (sides.some((v) => Number.isFinite(v) && v !== border)) {

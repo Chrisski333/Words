@@ -412,3 +412,24 @@ I['savepicture'] = PIC + '<rect x="11" y="10.5" width="7.5" height="7.5" rx=".8"
 I['wrapblock'] = (lines([4], 2.5, 17.5) + '<rect x="6" y="6.5" width="8" height="7" rx="1" fill="{ac}" fill-opacity=".3" stroke="{ac}" stroke-width="1.3"/>' + lines([16], 2.5, 17.5))
 I['position'] = ('<rect x="2.5" y="2.5" width="15" height="15" rx="1" fill="{bg}" stroke="{fg}" stroke-width="1.3"/>'
                  '<rect x="7" y="7" width="6" height="6" rx=".8" fill="{ac}" fill-opacity=".35" stroke="{ac}" stroke-width="1.2"/>' + lines([5], 5, 15) + lines([15], 5, 15))
+# ---- 0.5.5: audio and video
+SPK = '<path d="M3 8h2.5L9 5v10l-3.5-3H3z" fill="{bg}" stroke="{fg}" stroke-width="1.3" stroke-linejoin="round"/>'
+I['onlinevideo'] = ('<rect x="2.5" y="4.5" width="12" height="9" rx="1.5" fill="{bg}" stroke="{fg}" stroke-width="1.3"/>'
+                    '<path d="M7 7v4l3.3-2z" fill="{ac}"/>'
+                    '<circle cx="14.5" cy="14.5" r="3.5" fill="{bg}" stroke="{ac}" stroke-width="1.1"/>'
+                    '<path d="M11 14.5h7M14.5 11c-1.6 2-1.6 5 0 7M14.5 11c1.6 2 1.6 5 0 7" fill="none" stroke="{ac}" stroke-width=".9"/>')
+I['recordaudio'] = ('<rect x="6.5" y="2.5" width="5" height="9" rx="2.5" fill="{bg}" stroke="{fg}" stroke-width="1.3"/>'
+                    '<path d="M4 9.5a5 5 0 0 0 10 0M9 14.5v3M6.5 17.5h5" ' + S + '/><circle cx="16" cy="4.5" r="2.5" fill="#e04040"/>')
+I['trim'] = ('<rect x="2.5" y="6.5" width="15" height="7" rx="1" fill="{bg}" stroke="{fg}" stroke-width="1.3"/>'
+             '<path d="M6.5 6.5v7M13.5 6.5v7" stroke="{ac}" stroke-width="2"/><path d="M6.5 4v2.5M13.5 4v2.5M6.5 13.5V16M13.5 13.5V16" ' + A + '/>')
+I['loop'] = '<path d="M5 8.5a4 4 0 0 1 4-4h4.5M15 11.5a4 4 0 0 1-4 4H6.5" ' + S + '/><path d="M11.5 2.5l2 2-2 2M8.5 13.5l-2 2 2 2" ' + A + '/>'
+I['backforth'] = '<path d="M3 7h12M17 13H5" ' + S + '/><path d="M13 4.5L15.5 7 13 9.5M7 10.5L4.5 13 7 15.5" ' + A + '/>'
+I['mute'] = SPK + '<path d="M12 7.5l5 5M17 7.5l-5 5" ' + A + '/>'
+I['volume'] = SPK + '<path d="M11.5 7.5a3.5 3.5 0 0 1 0 5M13.5 5.5a6.5 6.5 0 0 1 0 9" ' + A + '/>'
+I['posterframe'] = ('<rect x="2.5" y="3.5" width="15" height="13" rx="1" fill="{bg}" stroke="{fg}" stroke-width="1.3"/>'
+                    '<path d="M2.5 6.5h15M2.5 13.5h15M5.5 3.5v3M9.5 3.5v3M13.5 3.5v3M5.5 13.5v3M9.5 13.5v3M13.5 13.5v3" ' + S + '/>'
+                    '<path d="M8.5 8.2v3.6l3-1.8z" fill="{ac}"/>')
+# text direction in table cells: a cell with letters turned by 90 degrees and an arrow
+I['textdirection'] = ('<rect x="2.5" y="2.5" width="15" height="15" rx="1" fill="{bg}" stroke="{fg}" stroke-width="1.3"/>'
+                      + '<text x="0" y="0" transform="translate(9 10) rotate(90)" font-family="Arial, sans-serif" font-size="7" font-weight="bold" text-anchor="middle" dominant-baseline="central" fill="{fg}">A</text>'
+                      + '<path d="M13.5 5.5v9M11.5 12.5l2 2 2-2" ' + A + '/>')

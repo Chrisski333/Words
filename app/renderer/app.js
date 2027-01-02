@@ -12,7 +12,7 @@ import { PAGE_GAP, PageView, PAPER_SIZES, defaultHeaderFooter, defaultPage } fro
 import { Ribbon, matchesShortcut } from './ribbon.js';
 import { colorPalette, normalizeColor } from './colors.js';
 import { dropCapOf, layoutTabs, paragraphOptions } from './formatting.js';
-import { DEFAULT_FONT, StyleSet, isBuiltIn, quoteFamily, SINGLE_LINE } from './styles.js';
+import { DEFAULT_FONT, StyleSet, isBuiltIn, quoteFamily, SINGLE_LINE, atLeastCss, atLeastPoints } from './styles.js';
 import { CONTENT_CSS } from './content-css.js';
 import { FormatError, PROPERTY_KEYS, cleanProperties, parseTxtp, writeTxtp } from './formats/txtp.js';
 import { Comments, CommentsPane, markSelection } from './comments.js';
@@ -26,7 +26,9 @@ import { BULLET_LIBRARY, MAX_LEVELS, MULTILEVEL_LIBRARY, NUMBER_LIBRARY, cleanLe
   continuedLists, markerText, promoteItem, demoteItem, removeNumber, setDefinition, setListLanguage, topList } from './lists.js';
 import { bulletDialog, indentDialog, multilevelDialog, numberFormatDialog, numberingValueDialog } from './lists-ui.js';
 import { cleanHeadingNumbering, headingScheme } from './headings.js';
-import { AUDIO_EXTENSIONS, MAX_MEDIA_SIZE, MediaPlayer, MediaStore, VIDEO_EXTENSIONS, isVideoFile, posterOf } from './media.js';
+import { AUDIO_EXTENSIONS, MAX_MEDIA_SIZE, MediaPlayer, MediaStore, VIDEO_EXTENSIONS, isVideoFile, mediaOptions, onlinePoster,
+  parseOnlineVideo, posterOf, setMediaOptions } from './media.js';
+import { onlineVideoDialog, playbackDialog, posterFrameDialog, recordDialog, systemRecorder } from './media-ui.js';
 import { CODE_EXTENSIONS, CodeView, languageName, languageOf } from './code.js';
 import { exportTable as exportSheet } from './formats/sheet.js';
 import { parseDocx } from './formats/docx-read.js';
@@ -513,8 +515,37 @@ function buildCommands() {
     equation: cmd(t('Equation...'), 'equation', () => editEquation(), { shortcut: 'Alt+Plus' }),
     textBoxProperties: cmd(t('Text box properties...'), 'textbox', () => editTextBox(), { enabled: () => !!currentTextBox() }),
     media: cmd(t('Audio or video...'), 'media', () => insertMedia(), { tip: t('Insert audio or video') }),
+    onlineVideo: cmd(t('Online video...'), 'onlinevideo', () => insertOnlineVideo(), {
+      tip: t('Inserts a video from YouTube, Vimeo or another website'),
+    }),
+    recordAudio: cmd(t('Record audio...'), 'recordaudio', () => recordAudio(), { tip: t('Records audio with the microphone') }),
     playMedia: cmd(t('Play'), 'play', () => playMedia(editor.currentImage()), {
-      enabled: () => !!doc.media.get(editor.currentImage()?.dataset.media),
+      enabled: () => isMediaPicture(editor.currentImage()),
+    }),
+    playbackOptions: cmd(t('Playback options...'), 'trim', () => editPlayback(), {
+      tip: t('Start and end (trim), repeat, volume'), enabled: () => !!mediaItemOf(editor.currentImage()),
+    }),
+    mediaLoop: cmd(t('Loop'), 'loop', () => toggleMediaOption('loop'), {
+      tip: t('Plays the media again and again'), enabled: () => !!mediaItemOf(editor.currentImage()),
+      checked: () => mediaOptions(editor.currentImage()).loop === 'loop',
+    }),
+    mediaAlternate: cmd(t('Back and forth'), 'backforth', () => toggleMediaOption('alternate'), {
+      tip: t('Plays the video forwards and backwards'), enabled: () => !!mediaItemOf(editor.currentImage())?.video,
+      checked: () => mediaOptions(editor.currentImage()).loop === 'alternate',
+    }),
+    mediaMute: cmd(t('Mute'), 'mute', () => toggleMediaOption('muted'), {
+      enabled: () => !!mediaItemOf(editor.currentImage()), checked: () => mediaOptions(editor.currentImage()).muted,
+    }),
+    posterFrame: cmd(t('Poster frame...'), 'posterframe', () => choosePosterFrame(), {
+      tip: t('Chooses the picture that the document shows for the video'),
+      enabled: () => { const img = editor.currentImage(); return !!(mediaItemOf(img)?.video || img?.dataset.mediaUrl); },
+    }),
+    replaceMedia: cmd(t('Replace media...'), 'changepicture', () => replaceMedia(), {
+      tip: t('Replaces the audio or video file and keeps the size of its picture'), enabled: () => !!mediaItemOf(editor.currentImage()),
+    }),
+    saveMedia: cmd(t('Save media as...'), 'savepicture', () => saveMediaAs(), { enabled: () => !!mediaItemOf(editor.currentImage()) }),
+    openOnline: cmd(t('Open in browser'), 'web', () => openOnlineVideo(editor.currentImage()), {
+      enabled: () => !!editor.currentImage()?.dataset.mediaUrl,
     }),
     link: cmd(t('Link...'), 'web', () => insertLink(), { shortcut: 'Mod+K' }),
     header: cmd(t('Header'), 'header', () => editHeaderFooter('header')),
@@ -554,6 +585,14 @@ function buildCommands() {
     alignTop: cmd(t('Align top'), 'valigntop', tableCmd((c) => tables.setCellStyle(selectedCells(c), { 'vertical-align': 'top' }))),
     alignMiddle: cmd(t('Align center vertically'), 'valignmiddle', tableCmd((c) => tables.setCellStyle(selectedCells(c), { 'vertical-align': 'middle' }))),
     alignBottom: cmd(t('Align bottom'), 'valignbottom', tableCmd((c) => tables.setCellStyle(selectedCells(c), { 'vertical-align': 'bottom' }))),
+    // Word's Text Direction: horizontal → top to bottom → bottom to top
+    textDirection: cmd(t('Text direction'), 'textdirection', tableCmd((c) => {
+      const next = { '': 'down', down: 'up', up: '' }[c.dataset.textDir || ''] ?? '';
+      for (const cell of selectedCells(c)) {
+        if (next) cell.dataset.textDir = next;
+        else delete cell.dataset.textDir;
+      }
+    }), { tip: t('Turns the text of the cells: top to bottom, bottom to top or horizontal') }),
     repeatHeader: cmd(t('Repeat header rows'), 'headerrow', tableCmd((c) => tables.toggleHeaderRows(c)), {
       tip: t('Repeats the rows from the top of the table to the row of the cursor at the top of every page'),
       checked: () => !!editor.currentCell()?.closest('table')?.tHead,
@@ -742,7 +781,11 @@ function buildRibbon() {
   ribbon.addTab('insert', t('Insert'), [
     { label: t('Pages'), items: ['pageBreak'] },
     { label: t('Tables'), items: ['table', { small: ['textToTable'] }] },
-    { label: t('Illustrations'), items: ['image', 'shape', 'media'] },
+    { label: t('Illustrations'), items: ['image', 'shape', ribbon.largeSplitButton('media', () => [
+      { label: t('Audio or video from file...'), icon: 'media', run: () => insertMedia() },
+      { label: t('Online video...'), icon: 'onlinevideo', run: () => insertOnlineVideo() },
+      { label: t('Record audio...'), icon: 'recordaudio', run: () => recordAudio() },
+    ])] },
     { label: t('Text'), items: ['textBox', 'dropCap'] },
     { label: t('Symbols'), items: ['equation'] },
     { label: t('Links'), items: ['link'] },
@@ -843,7 +886,7 @@ function buildRibbon() {
       ribbon.item({ menu: () => autoFitMenu(), icon: 'autofit', label: t('AutoFit'), large: false })] }] },
     { label: t('Borders and shading'), items: [{ small: ['cellColor',
       ribbon.item({ menu: () => cellBordersMenu(), icon: 'borders', label: t('Borders'), large: false }), 'borderColor'] }, { small: ['borderWidth'] }] },
-    { label: t('Alignment'), items: [{ small: ['alignTop', 'alignMiddle', 'alignBottom'] }, 'repeatHeader'] },
+    { label: t('Alignment'), items: [{ small: ['alignTop', 'alignMiddle', 'alignBottom'] }, 'textDirection', 'repeatHeader'] },
     { label: t('Data'), items: ['sort', { small: ['formula', 'tableToText', 'exportTable'] }] },
   ], { contextual: true });
 
@@ -877,6 +920,15 @@ function buildRibbon() {
       ribbon.item({ menu: () => cropShapeMenu(), icon: 'cropshape', label: t('Crop to shape'), large: false }),
       'imageSize', 'compressPictures'] }] },
     { label: t('Accessibility'), items: ['altText', { small: ['caption'] }] },
+  ], { contextual: true });
+
+  // audio and video (Word: Playback; Writer: Media Playback; Pages: Movie/Audio)
+  ribbon.addTab('playback', t('Playback'), [
+    { label: t('Preview'), items: ['playMedia'] },
+    { label: t('Editing'), items: ['playbackOptions', 'posterFrame'] },
+    { label: t('Options'), items: [{ small: ['mediaLoop', 'mediaAlternate', 'mediaMute'] }, {
+      small: [ribbon.item({ menu: () => volumeMenu(), icon: 'volume', label: t('Volume'), large: false })] }] },
+    { label: t('Media'), items: [{ small: ['replaceMedia', 'saveMedia', 'openOnline'] }] },
   ], { contextual: true });
 
   for (const id of ['save', 'undo', 'redo']) ribbon.addQuick(id);
@@ -1451,6 +1503,7 @@ function syncRibbon() {
   }
   ribbon.showContextual('table', inTable());
   ribbon.showContextual('picture', !!editor.currentImage());
+  ribbon.showContextual('playback', isMediaPicture(editor.currentImage()));
   updateContextMenu();
 }
 
@@ -1747,10 +1800,14 @@ function connectEvents() {
   });
   // A double click on the picture of an audio or video file plays it.
   editor.root.addEventListener('dblclick', (event) => {
-    const img = event.target.closest?.('img[data-media]');
-    if (!img || !doc.media.get(img.dataset.media)) return;
+    const img = event.target.closest?.('img[data-media], img[data-media-url]');
+    if (!isMediaPicture(img)) return;
     event.preventDefault();
     playMedia(img);
+  });
+  // audio and video files dropped on the document
+  editor.addEventListener('mediafiles', async (event) => {
+    for (const file of event.detail) await addMediaFile(file.name, new Uint8Array(await file.arrayBuffer()));
   });
   view.scroller.addEventListener('scroll', () => mediaPlayer.close());
   // A double click on a citation edits it.
@@ -1986,8 +2043,8 @@ async function openParagraphDialog() {
   const cs = getComputedStyle(block);
   const pt = (v) => Math.round((parseFloat(v) || 0) * 0.75 * 10) / 10;
   const inline = block.style.lineHeight;
-  const lineSpacing = inline && !/^[\d.]+$/.test(inline)
-    ? { rule: 'exact', value: pt(cs.lineHeight) }
+  const lineSpacing = atLeastPoints(inline) ? { rule: 'atLeast', value: atLeastPoints(inline) }
+    : inline && !/^[\d.]+$/.test(inline) ? { rule: 'exact', value: pt(cs.lineHeight) }
     : { rule: 'multiple', value: cs.lineHeight === 'normal' ? 1 : Math.round(parseFloat(cs.lineHeight) / parseFloat(cs.fontSize) / SINGLE_LINE * 100) / 100 };
   const options = paragraphOptions(block);
   const current = {
@@ -2005,7 +2062,7 @@ async function openParagraphDialog() {
   if (r.before !== current.before) css['margin-top'] = `${r.before}pt`;
   if (r.after !== current.after) css['margin-bottom'] = `${r.after}pt`;
   if (JSON.stringify(r.lineSpacing) !== JSON.stringify(current.lineSpacing)) {
-    css['line-height'] = r.lineSpacing.rule === 'exact' ? `${r.lineSpacing.value}pt` : String(Math.round(r.lineSpacing.value * SINGLE_LINE * 1000) / 1000);
+    css['line-height'] = r.lineSpacing.rule === 'exact' ? `${r.lineSpacing.value}pt` : r.lineSpacing.rule === 'atLeast' ? atLeastCss(r.lineSpacing.value) : String(Math.round(r.lineSpacing.value * SINGLE_LINE * 1000) / 1000);
   }
   const changed = {};
   for (const key of ['rtl', 'keepNext', 'keepLines', 'pageBreakBefore', 'widowControl', 'noHyphen', 'shading']) {
@@ -2298,21 +2355,35 @@ async function insertImage() {
 
 const mediaPlayer = new MediaPlayer();
 
-async function insertMedia() {
+const recorder = systemRecorder(ws);
+
+function mediaItemOf(img) {
+  return img?.dataset.media ? doc.media.get(img.dataset.media) : null;
+}
+
+// a picture that stands for audio, video or an online video
+function isMediaPicture(img) {
+  return !!(img && (mediaItemOf(img) || img.dataset.mediaUrl));
+}
+
+async function pickMediaFile() {
   const all = [...AUDIO_EXTENSIONS, ...VIDEO_EXTENSIONS];
-  let file;
   try {
-    file = await ws.pickFile([{ name: plain(t('Audio and video (%1);;All files (*)', '')).split(' (')[0], extensions: all }]);
+    return await ws.pickFile([{ name: plain(t('Audio and video (%1);;All files (*)', '')).split(' (')[0], extensions: all }]);
   } catch {
     message(t('Insert audio or video'), t('The file is too large.'));
-    return;
+    return null;
   }
-  if (!file) return;
-  if (file.data.length > MAX_MEDIA_SIZE) {
+}
+
+// Adds a media file to the document and puts its picture at the cursor.
+async function addMediaFile(name, data) {
+  if (!data?.length) return;
+  if (data.length > MAX_MEDIA_SIZE) {
     message(t('Insert audio or video'), t('The file is too large.'));
     return;
   }
-  const item = { name: file.name, video: isVideoFile(file.name), data: file.data };
+  const item = { name, video: isVideoFile(name), data };
   const poster = await posterOf(item);
   const id = doc.media.add(item);
   // Shown at three quarters of its size in pixels (like a picture of 96 dpi in points).
@@ -2320,9 +2391,146 @@ async function insertMedia() {
   editor.insertImage(poster.src, poster.width * scale, poster.height * scale, { media: String(id) });
 }
 
+async function insertMedia() {
+  const file = await pickMediaFile();
+  if (file) await addMediaFile(file.name, file.data);
+}
+
+async function insertOnlineVideo() {
+  const result = await onlineVideoDialog();
+  if (!result) return;
+  const poster = onlinePoster(result.info, result.title);
+  editor.insertImage(poster.src, poster.width * 0.75, poster.height * 0.75, { mediaUrl: result.info.url });
+  const img = [...editor.root.querySelectorAll('img[data-media-url]')].find((i) => i.src === poster.src);
+  if (img) mediaEdit(() => img.setAttribute('alt', result.title || `${t('Video:')} ${result.info.provider}`));
+}
+
+async function recordAudio() {
+  const result = await recordDialog(recorder);
+  if (!result) return;
+  const stamp = new Date().toISOString().slice(0, 16).replace('T', ' ').replace(':', '-');
+  await addMediaFile(`${t('Recording')} ${stamp}.${result.extension}`, result.data);
+}
+
+function openOnlineVideo(img) {
+  const info = img?.dataset.mediaUrl ? parseOnlineVideo(img.dataset.mediaUrl) : null;
+  if (!info) return;
+  const start = Number(img.dataset.mediaStart) || 0;
+  let url = info.url;
+  if (start && info.provider === 'YouTube') url = `https://www.youtube.com/watch?v=${info.id}&t=${Math.round(start)}s`;
+  else if (start && info.provider === 'Vimeo') url = `${info.url}#t=${Math.round(start)}s`;
+  ws.openExternal(url);
+}
+
 function playMedia(img) {
-  const item = img && doc.media.get(img.dataset.media);
+  if (img?.dataset.mediaUrl) {
+    openOnlineVideo(img);
+    return;
+  }
+  const item = mediaItemOf(img);
   if (item) mediaPlayer.open(img, item);
+}
+
+// A change of the media picture as one step to undo.
+function mediaEdit(fn) {
+  editor.edit(fn);
+  ribbon.update();
+}
+
+async function editPlayback() {
+  const img = editor.currentImage();
+  const item = mediaItemOf(img);
+  if (!item) return;
+  const o = await playbackDialog(item, mediaOptions(img));
+  if (!o) return;
+  mediaEdit(() => setMediaOptions(img, o));
+}
+
+function toggleMediaOption(which) {
+  const img = editor.currentImage();
+  if (!mediaItemOf(img)) return;
+  const o = mediaOptions(img);
+  if (which === 'muted') o.muted = !o.muted;
+  else o.loop = o.loop === which ? '' : which;
+  mediaEdit(() => setMediaOptions(img, o));
+}
+
+function volumeMenu() {
+  const img = editor.currentImage();
+  const o = mediaOptions(img);
+  return [[100, t('High')], [60, t('Medium')], [30, t('Low')], [0, t('Mute')]].map(([v, label]) => ({
+    label: v ? `${label} (${v} %)` : label, checked: v ? !o.muted && o.volume === v : o.muted || o.volume === 0,
+    run: () => {
+      if (!mediaItemOf(img)) return;
+      mediaEdit(() => setMediaOptions(img, { ...mediaOptions(img), volume: v || mediaOptions(img).volume, muted: v === 0 }));
+    },
+  }));
+}
+
+// The picture of a video: a frame of it or a picture from a file (the shown size is kept).
+async function choosePosterFrame() {
+  const img = editor.currentImage();
+  const item = mediaItemOf(img);
+  if (!item?.video && !img?.dataset.mediaUrl) return;
+  const choice = item?.video ? await posterFrameDialog(item) : { file: true };
+  if (!choice) return;
+  let src = null;
+  if (choice.file) {
+    const file = await ws.pickFile([{ name: plain(t('Insert image')), extensions: ['png', 'jpg', 'jpeg', 'gif', 'bmp', 'webp'] }]);
+    if (!file) return;
+    const ext = file.name.split('.').pop().toLowerCase();
+    const type = { jpg: 'jpeg', jpeg: 'jpeg', gif: 'gif', bmp: 'bmp', webp: 'webp' }[ext] || 'png';
+    src = await new Promise((resolve) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result);
+      reader.readAsDataURL(new Blob([file.data], { type: `image/${type}` }));
+    });
+  } else {
+    src = (await posterOf(item, choice.time)).src;
+  }
+  const width = Number(img.getAttribute('width')) || img.width;
+  const probe = new Image();
+  probe.src = src;
+  await probe.decode().catch(() => {});
+  mediaEdit(() => {
+    img.src = src;
+    if (width && probe.naturalWidth) {
+      img.setAttribute('width', String(Math.round(width)));
+      img.setAttribute('height', String(Math.round(width * probe.naturalHeight / probe.naturalWidth)));
+    }
+  });
+}
+
+async function replaceMedia() {
+  const img = editor.currentImage();
+  if (!mediaItemOf(img)) return;
+  const file = await pickMediaFile();
+  if (!file) return;
+  if (file.data.length > MAX_MEDIA_SIZE) {
+    message(t('Insert audio or video'), t('The file is too large.'));
+    return;
+  }
+  const item = { name: file.name, video: isVideoFile(file.name), data: file.data };
+  const poster = await posterOf(item);
+  const width = Number(img.getAttribute('width')) || poster.width * 0.75;
+  const id = String(doc.media.add(item));
+  mediaEdit(() => {
+    img.dataset.media = id;
+    img.src = poster.src;
+    img.setAttribute('width', String(Math.round(width)));
+    img.setAttribute('height', String(Math.round(width * poster.height / poster.width)));
+    setMediaOptions(img, { ...mediaOptions(img), start: 0, end: 0 });
+  });
+}
+
+async function saveMediaAs() {
+  const item = mediaItemOf(editor.currentImage());
+  if (!item) return;
+  const ext = item.name.includes('.') ? item.name.split('.').pop().toLowerCase() : 'bin';
+  const path = await ws.saveDialog(item.name, [{ name: ext.toUpperCase(), extensions: [ext] }]);
+  if (!path) return;
+  await ws.writeFile(path, item.data, false);
+  toast(t('Media saved'));
 }
 
 async function insertShape() {
@@ -4436,11 +4644,12 @@ async function save(askForPath) {
       const title = doc.name.replace(/\.[^.]+$/, '');
       const writer = { docx: writeDocx, odt: writeOdt, rtf: writeRtf }[format];
       // These formats keep headers, footers and comments; the citations stay as text.
-      if ((!state.library.isEmpty || /data-media="/.test(state.html)) && !await warnLostFeatures(format.toUpperCase(),
-        { ...state, hf: defaultHeaderFooter(), comments: [] })) return false;
+      // audio and video: DOCX and ODT store the files, RTF only online videos
+      if ((!state.library.isEmpty || (format === 'rtf' && /data-media="/.test(state.html))) && !await warnLostFeatures(format.toUpperCase(),
+        { ...state, hf: defaultHeaderFooter(), comments: [], mediaKept: format !== 'rtf' })) return false;
       data = await writer({ ...state, title });
     } else if (format === 'epub') {
-      if (!await warnLostFeatures('EPUB', state)) return false;
+      if (!await warnLostFeatures('EPUB', { ...state, mediaKept: true })) return false;
       data = await writeEpub({ ...state, title: doc.name.replace(/\.[^.]+$/, '') });
     } else if (format === 'html') {
       if (!await warnLostFeatures('HTML', state)) return false;
@@ -4474,7 +4683,7 @@ async function warnLostFeatures(formatName, state) {
   if (['header', 'footer'].some((p) => hf[p].primary || hf[p].first || hf[p].even)) lost.push(t('headers and footers'));
   if (state.comments.length) lost.push(t('comments'));
   if (state.library && !state.library.isEmpty) lost.push(t('the sources of the citations'));
-  if (/data-media="/.test(state.html)) lost.push(t('audio and video (only their pictures are kept)'));
+  if (!state.mediaKept && /data-media="/.test(state.html)) lost.push(t('audio and video (only their pictures are kept)'));
   if (!lost.length) return true;
   return confirm(t('Features will be lost'), t('The format "%1" cannot store the following parts of this document: %2.\nSave it anyway?', formatName, lost.join(', ')));
 }

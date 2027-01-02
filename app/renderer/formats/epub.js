@@ -17,6 +17,7 @@ import { CONTENT_CSS } from '../content-css.js';
 import { sanitizeFragment } from '../sanitize.js';
 import { defaultNoteFormats } from '../notes.js';
 import { t } from '../i18n.js';
+import { MAX_MEDIA_SIZE, MEDIA_DATA, MediaStore, mediaOptions, mimeOf, parseOnlineVideo, posterOf } from '../media.js';
 
 const MAX_CHAPTERS = 2000;
 const MAX_PICTURE = 64 * 1024 * 1024;
@@ -75,6 +76,43 @@ export async function writeEpub(doc) {
     if (!img.hasAttribute('alt')) img.setAttribute('alt', '');
     if (img.dataset.wrap) img.classList.add(`wrap-${img.dataset.wrap}`);
   }
+  // audio and video (EPUB 3): the file in the book, a player in the text (a video shows the picture
+  // as its poster, audio keeps the picture above the player); online videos link to the video
+  const files = [];
+  for (const img of [...holder.querySelectorAll('img[data-media], img[data-media-url]')]) {
+    const item = img.dataset.media ? doc.media?.get(img.dataset.media) : null;
+    const o = mediaOptions(img);
+    if (item?.data) {
+      const ext = (item.name.split('.').pop() || 'bin').toLowerCase().replace(/[^a-z0-9]/g, '') || 'bin';
+      const name = `media/media${files.length + 1}.${ext}`;
+      files.push({ name, data: item.data, type: mimeOf(item.name) });
+      const player = scratch.createElement(item.video ? 'video' : 'audio');
+      player.setAttribute('controls', 'controls');
+      player.setAttribute('src', name);
+      player.setAttribute('data-media-name', item.name);
+      if (o.loop) player.setAttribute('loop', 'loop');
+      if (o.muted) player.setAttribute('muted', 'muted');
+      for (const key of ['mediaLoop', 'mediaStart', 'mediaEnd', 'mediaVolume']) if (img.dataset[key]) player.dataset[key] = img.dataset[key];
+      if (item.video) {
+        player.setAttribute('poster', img.getAttribute('src'));
+        for (const a of ['width', 'height', 'class']) if (img.getAttribute(a)) player.setAttribute(a, img.getAttribute(a));
+        player.append(scratch.createTextNode(img.getAttribute('alt') || item.name));
+        img.replaceWith(player);
+      } else {
+        img.classList.add('ws-audio-poster');
+        player.append(scratch.createTextNode(item.name));
+        img.after(player);
+      }
+    } else if (img.dataset.mediaUrl) {
+      const a = scratch.createElement('a');
+      a.setAttribute('href', img.dataset.mediaUrl);
+      a.setAttribute('class', 'ws-online-video');
+      for (const key of ['mediaLoop', 'mediaStart', 'mediaEnd', 'mediaVolume', 'mediaMuted']) if (img.dataset[key]) a.dataset[key] = img.dataset[key];
+      img.replaceWith(a);
+      a.append(img);
+    }
+    for (const name of ['data-media', ...MEDIA_DATA]) img.removeAttribute(name);
+  }
   // headings get ids for the table of contents
   const toc = [];
   let n = 0;
@@ -121,6 +159,7 @@ export async function writeEpub(doc) {
     '<manifest><item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>' +
     '<item id="css" href="style.css" media-type="text/css"/><item id="chapter" href="chapter.xhtml" media-type="application/xhtml+xml"/>' +
     media.map((m, i) => `<item id="img${i + 1}" href="${m.name}" media-type="image/png"/>`).join('') +
+    files.map((m, i) => `<item id="media${i + 1}" href="${m.name}" media-type="${esc(m.type)}"/>`).join('') +
     '</manifest><spine><itemref idref="chapter"/></spine></package>\n';
   const container = '<?xml version="1.0" encoding="UTF-8"?>\n<container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container">' +
     '<rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>\n';
@@ -133,6 +172,7 @@ export async function writeEpub(doc) {
   zip.add('OEBPS/style.css', css);
   zip.add('OEBPS/chapter.xhtml', chapter);
   for (const m of media) zip.add(`OEBPS/${m.name}`, m.data, false);
+  for (const m of files) zip.add(`OEBPS/${m.name}`, m.data, false);
   return zip.finish();
 }
 
@@ -182,6 +222,7 @@ export async function parseEpub(bytes) {
 
   const out = document.createElement('div');
   const pictures = new Map();
+  let store = null;
   for (const [index, item] of spine.slice(0, MAX_CHAPTERS).entries()) {
     const text = await zip.text(item.href);
     if (text === null) continue;
@@ -197,6 +238,61 @@ export async function parseEpub(bytes) {
       const img = page.createElementNS('http://www.w3.org/1999/xhtml', 'img');
       img.setAttribute('src', href);
       svg.replaceWith(img);
+    }
+    // audio and video: the file into the media of the document, a picture in the text (the poster
+    // of a video; an audio player keeps the picture before it or gets a drawn one)
+    for (const player of [...body.getElementsByTagNameNS('*', 'video'), ...body.getElementsByTagNameNS('*', 'audio')]) {
+      const src = player.getAttribute('src') || player.getElementsByTagNameNS('*', 'source')[0]?.getAttribute('src') || '';
+      if (!src || /^[a-z]+:/i.test(src)) {
+        player.remove();
+        continue;
+      }
+      const path = resolve(item.href, src);
+      const entry = zip.find(path);
+      if (entry === null || zip.entries.get(entry).size > MAX_MEDIA_SIZE) {
+        player.remove();
+        continue;
+      }
+      const video = player.localName === 'video';
+      const fileName = (player.getAttribute('data-media-name') || path.split('/').pop()).slice(0, 255);
+      const mediaItem = { name: fileName, video, data: await zip.read(entry) };
+      store ||= new MediaStore();
+      const id = store.add(mediaItem);
+      let img = null;
+      const before = player.previousElementSibling;
+      if (!video && before?.localName === 'img' && /ws-audio-poster/.test(before.getAttribute('class') || '')) img = before;
+      if (!img) {
+        img = page.createElementNS('http://www.w3.org/1999/xhtml', 'img');
+        if (video && player.getAttribute('poster')) {
+          img.setAttribute('src', player.getAttribute('poster'));
+        } else {
+          const poster = await posterOf(mediaItem);
+          img.setAttribute('src', poster.src);
+          img.setAttribute('width', String(Math.round(poster.width * 0.75)));
+          img.setAttribute('height', String(Math.round(poster.height * 0.75)));
+        }
+        for (const a of ['width', 'height']) if (player.getAttribute(a)) img.setAttribute(a, player.getAttribute(a));
+        player.before(img);
+      }
+      img.setAttribute('data-media', String(id));
+      for (const a of ['data-media-loop', 'data-media-start', 'data-media-end', 'data-media-volume']) {
+        if (player.getAttribute(a)) img.setAttribute(a, player.getAttribute(a));
+      }
+      if (player.hasAttribute('loop') && !img.getAttribute('data-media-loop')) img.setAttribute('data-media-loop', 'loop');
+      if (player.hasAttribute('muted')) img.setAttribute('data-media-muted', '1');
+      player.remove();
+    }
+    // online videos: the picture in the link to the video
+    for (const a of [...body.getElementsByTagNameNS('*', 'a')]) {
+      if (!/ws-online-video/.test(a.getAttribute('class') || '')) continue;
+      const img = a.getElementsByTagNameNS('*', 'img')[0];
+      const info = parseOnlineVideo(a.getAttribute('href') || '');
+      if (!img || !info) continue;
+      img.setAttribute('data-media-url', info.url);
+      for (const name of ['data-media-loop', 'data-media-start', 'data-media-end', 'data-media-volume', 'data-media-muted']) {
+        if (a.getAttribute(name)) img.setAttribute(name, a.getAttribute(name));
+      }
+      a.replaceWith(img);
     }
     // pictures from the archive as data URIs
     for (const img of [...body.getElementsByTagNameNS('*', 'img')]) {
@@ -240,5 +336,5 @@ export async function parseEpub(bytes) {
     }
     out.append(clean);
   }
-  return { html: out.innerHTML || '<p><br></p>', title, extras: [] };
+  return { html: out.innerHTML || '<p><br></p>', title, extras: [], media: store };
 }

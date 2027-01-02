@@ -10,7 +10,7 @@ import { sanitizeFragment } from '../sanitize.js';
 import { escapeHtml } from '../ui.js';
 import { defaultNoteFormats, kindOf, noteLabels, noteMarks } from '../notes.js';
 import { t } from '../i18n.js';
-import { mimeOf } from '../media.js';
+import { MEDIA_DATA, mimeOf, parseOnlineVideo } from '../media.js';
 import { pageSizeMm } from '../pages.js';
 
 export function parseHtml(text) {
@@ -93,6 +93,8 @@ export function exportHtml(doc, options = {}) {
       const src = `data:${mimeOf(item.name)};base64,${base64(item.data)}`;
       const player = document.createElement(item.video ? 'video' : 'audio');
       player.setAttribute('controls', '');
+      if (img.dataset.mediaLoop) player.setAttribute('loop', '');
+      if (img.dataset.mediaMuted === '1') player.setAttribute('muted', '');
       player.setAttribute('src', src);
       player.setAttribute('title', item.name);
       if (item.video) {
@@ -105,7 +107,32 @@ export function exportHtml(doc, options = {}) {
       }
     }
   }
-  for (const img of holder.querySelectorAll('img[data-media]')) img.removeAttribute('data-media');
+  // online videos: the player of the site (embedded) or the poster as a link to the video
+  for (const img of [...holder.querySelectorAll('img[data-media-url]')]) {
+    const info = parseOnlineVideo(img.dataset.mediaUrl);
+    if (!info) continue;
+    if (options.media && info.embed !== info.url) {
+      const frame = document.createElement('iframe');
+      frame.setAttribute('src', info.embed);
+      frame.setAttribute('width', img.getAttribute('width') || '480');
+      frame.setAttribute('height', img.getAttribute('height') || '270');
+      frame.setAttribute('title', img.getAttribute('alt') || info.provider);
+      frame.setAttribute('allow', 'fullscreen; picture-in-picture');
+      frame.setAttribute('allowfullscreen', '');
+      frame.setAttribute('loading', 'lazy');
+      frame.style.border = '0';
+      frame.style.maxWidth = '100%';
+      img.replaceWith(frame);
+    } else {
+      const a = document.createElement('a');
+      a.setAttribute('href', info.url);
+      img.replaceWith(a);
+      a.append(img);
+    }
+  }
+  for (const img of holder.querySelectorAll('img[data-media], img[data-media-url]')) {
+    for (const name of ['data-media', ...MEDIA_DATA]) img.removeAttribute(name);
+  }
   // comments: the commented text is marked and linked to its comment in the list after the text
   let commentList = '';
   const comments = options.comments ? (doc.comments || []) : [];

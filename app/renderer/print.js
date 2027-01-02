@@ -119,6 +119,14 @@ function labelledClone(unit, labels) {
     mark.setAttribute('data-label', labels.get(live[i]) || '');
     mark.removeAttribute('data-note');
   });
+  // the picture of an online video links to the video (a link in the PDF)
+  for (const img of copy.querySelectorAll('img[data-media-url]')) {
+    if (img.closest('a[href]') || !/^https:\/\//.test(img.dataset.mediaUrl)) continue;
+    const a = document.createElement('a');
+    a.href = img.dataset.mediaUrl;
+    img.replaceWith(a);
+    a.append(img);
+  }
   return copy;
 }
 

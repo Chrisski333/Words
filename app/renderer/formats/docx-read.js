@@ -15,7 +15,7 @@ import { columnsFromDocx, wrapSections } from '../columns.js';
 import { featuresToCss } from '../typography.js';
 import { ZipReader } from './zip.js';
 import { defaultHeaderFooter, defaultPage, PAPER_SIZES, pageSizeMm } from '../pages.js';
-import { StyleSet, builtInStyles, blankStyle, builtInIdOf, isBuiltIn, SINGLE_LINE } from '../styles.js';
+import { StyleSet, builtInStyles, blankStyle, builtInIdOf, isBuiltIn, SINGLE_LINE, atLeastCss } from '../styles.js';
 import { sanitizeFragment } from '../sanitize.js';
 import { MAX_LEVELS, cleanLevel, defaultLevel, definitionToString, formatFromDocx, shiftDefinition } from '../lists.js';
 import { cleanNoteFormats, createMark, defaultNoteFormats } from '../notes.js';
@@ -28,6 +28,7 @@ import { THICK_LINE, underlineCss } from './docx-write.js';
 import { t } from '../i18n.js';
 import { fieldInstruction, fieldSpan } from '../captions.js';
 import { applyTableStyle, tableStyleFromWord } from '../tables.js';
+import { MAX_MEDIA_SIZE, MediaStore, isVideoFile, parseOnlineVideo, setMediaOptions } from '../media.js';
 
 const MAX_DEPTH = 16;
 const MAX_ELEMENTS = 2_000_000;
@@ -223,7 +224,8 @@ function paraProps(pPr) {
     if (line) {
       const rule = attr(sp, 'lineRule') || 'auto';
       if (rule === 'auto') p.lineHeight = Math.round((line / 240) * 100);
-      else p.lineExact = line / 20;  // points ("exact" and "atLeast")
+      else if (rule === 'atLeast') p.lineAtLeast = line / 20;
+      else p.lineExact = line / 20;  // points
     }
   }
   const ind = child(pPr, 'ind');
@@ -424,6 +426,7 @@ class DocxReader {
     await this.readNumbering(parseXml(await this.zip.text(numberingPath)), numberingPath);
     const settings = parseXml(await this.zip.text(target('/settings') || 'word/settings.xml'));
     this.trackChanges = !!child(settings, 'trackRevisions');
+    this.gutterAtTop = !!child(settings, 'gutterAtTop');
     this.noteFormats = defaultNoteFormats();
     const footPr = child(settings, 'footnotePr');
     const endPr = child(settings, 'endnotePr');
@@ -518,7 +521,7 @@ class DocxReader {
     return {
       html: clean.innerHTML || '<p><br></p>', page, hf, styles: this.styleSet, noteFormats: this.noteFormats, extras: [],
       comments: [...this.comments.values()], properties: cleanProperties(properties), trackChanges: this.trackChanges,
-      lang: this.defaultLang || '',
+      lang: this.defaultLang || '', media: this.mediaStore || null,
     };
   }
 
@@ -893,6 +896,7 @@ class DocxReader {
     if (direct.after !== undefined) s.marginBottom = `${direct.after}pt`;
     if (direct.lineHeight) s.lineHeight = String(Math.round(direct.lineHeight * SINGLE_LINE) / 100);
     else if (direct.lineExact) s.lineHeight = `${direct.lineExact}pt`;
+    else if (direct.lineAtLeast) s.lineHeight = atLeastCss(direct.lineAtLeast);
     if (direct.indent !== undefined && !direct.numId) s.marginLeft = `${direct.indent}pt`;
     if (direct.firstLine !== undefined && !direct.numId) s.textIndent = `${direct.firstLine}pt`;
     if (direct.pageBreakBefore) s.breakBefore = 'page';
@@ -1334,7 +1338,33 @@ class DocxReader {
     const docPr = node.getElementsByTagNameNS('*', 'docPr')[0];
     const alt = attr(docPr, 'descr') || attr(docPr, 'title');
     if (alt) img.setAttribute('alt', alt.slice(0, 2000));
+    await this.pictureMedia(node, img);
     return img;
+  }
+
+  // An online video of Word (wp15:webVideoPr: the address from its embed code) or a media file
+  // of Words (its extension on the picture, docx-write.js) with the playback options.
+  async pictureMedia(node, img) {
+    const video = node.getElementsByTagNameNS('*', 'webVideoPr')[0];
+    const own = [...node.getElementsByTagNameNS('*', 'media')].find((m) => m.namespaceURI === 'urn:padoffice:wordspace:1.0');
+    if (video) {
+      const info = parseOnlineVideo(attr(video, 'embeddedHtml') || '');
+      if (info) img.dataset.mediaUrl = info.url;
+    } else if (own) {
+      const rel = this.rels.get(attr(own, 'embed'));
+      const name = (attr(own, 'name') || rel?.target.split('/').pop() || 'media').slice(0, 255);
+      if (rel && !rel.external && this.zip.has(rel.target) && this.zip.entries.get(this.zip.find(rel.target)).size <= MAX_MEDIA_SIZE) {
+        this.mediaStore ||= new MediaStore();
+        const id = this.mediaStore.add({ name, video: attr(own, 'video') === '1' || isVideoFile(name), data: await this.zip.read(rel.target) });
+        img.dataset.media = String(id);
+      }
+    }
+    if ((img.dataset.media || img.dataset.mediaUrl) && own) {
+      setMediaOptions(img, {
+        loop: attr(own, 'loop') || '', start: Number(attr(own, 'start')) || 0, end: Number(attr(own, 'end')) || 0,
+        volume: attr(own, 'volume') === null || attr(own, 'volume') === undefined ? 100 : Number(attr(own, 'volume')), muted: attr(own, 'muted') === '1',
+      });
+    }
   }
 
   // ---- tables -------------------------------------------------------------
@@ -1409,6 +1439,9 @@ class DocxReader {
         }
         const shd = color(attr(child(tcPr, 'shd'), 'fill'));
         if (shd) cs.backgroundColor = shd;
+        const dir = val(tcPr, 'textDirection');
+        if (dir === 'tbRl' || dir === 'tbRlV' || dir === 'tb') cell.dataset.textDir = 'down';
+        else if (dir === 'btLr' || dir === 'bt') cell.dataset.textDir = 'up';
         const v = val(tcPr, 'vAlign');
         if (v === 'center') cs.verticalAlign = 'middle';
         else if (v === 'bottom') cs.verticalAlign = 'bottom';
@@ -1540,6 +1573,11 @@ class DocxReader {
     if (margin) {
       const m = (name, fallback) => mmRound(Math.max(0, Math.min(200, Math.abs(num(attr(margin, name), fallback)) * TWIP_MM)));
       page.margins = { left: m('left', 1417), top: m('top', 1417), right: m('right', 1417), bottom: m('bottom', 1134) };
+      const gutter = Math.min(100, m('gutter', 0));
+      if (gutter) {
+        page.gutter = gutter;
+        if (this.gutterAtTop) page.gutterPos = 'top';
+      }
     }
     return page;
   }

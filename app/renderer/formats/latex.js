@@ -734,7 +734,7 @@ class LatexWriter {
     pre += '\\usepackage{iftex}\n\\ifPDFTeX\n  \\usepackage[utf8]{inputenc}\n  \\usepackage[T1]{fontenc}\n  \\usepackage{lmodern}\n  \\usepackage{textcomp}\n' +
       `${this.fonts ? '  \\newcommand{\\wsfont}[2]{#2}\n' : ''}\\else\n  \\usepackage{fontspec}\n${fontSetup}\\fi\n`;
     pre += `\\usepackage[${lang === 'pt' && /-br/i.test(doc.lang || '') ? 'brazilian' : babel}]{babel}\n`;
-    pre += `\\usepackage[${paper ? `${paper}, ` : `paperwidth=${round(w)}mm, paperheight=${round(h)}mm, `}left=${m.left}mm, right=${m.right}mm, top=${m.top}mm, bottom=${m.bottom}mm]{geometry}\n`;
+    pre += `\\usepackage[${paper ? `${paper}, ` : `paperwidth=${round(w)}mm, paperheight=${round(h)}mm, `}left=${m.left}mm, right=${m.right}mm, top=${m.top + (page.gutterPos === 'top' ? page.gutter || 0 : 0)}mm, bottom=${m.bottom}mm${page.gutter && page.gutterPos !== 'top' ? `, bindingoffset=${page.gutter}mm` : ''}]{geometry}\n`;
     if (this.packages.has('colortbl') || page.color || page.watermark || doc.noteFormats) this.use('xcolor');
     pre += pkg('xcolor', this.packages.has('colortbl') ? 'table' : '');
     pre += pkg('graphicx') + pkg('ulem', 'normalem') + pkg('enumitem') + pkg('array') + pkg('multirow') + pkg('multicol') + pkg('lettrine') + pkg('lastpage') + pkg('fancyhdr') + pkg('caption') +

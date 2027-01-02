@@ -621,3 +621,18 @@ body[data-view="print"] #editor .ws-columns, body[data-view="outline"] #editor .
 .picture-style-sample { max-width: 46px; max-height: 38px; }
 .ws-drag-image { position: fixed; left: -1000px; top: -1000px; max-width: 320px; padding: 2px 6px; font: 12px system-ui, sans-serif; color: #222;
   background: rgba(255, 255, 255, .92); border: 1px solid #8aa9d6; border-radius: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; }
+
+/* audio and video dialogs (media-ui.js) */
+.media-dialog { min-width: 420px; }
+.media-dialog .media-preview { width: 100%; max-height: 260px; background: #000; border-radius: 4px; margin-bottom: 6px; }
+.media-dialog audio.media-preview { background: transparent; height: 40px; }
+.media-dialog .media-row { display: flex; align-items: flex-end; gap: 8px; }
+.media-dialog .media-row .field { flex: 1; }
+.media-dialog .media-row input[type=range] { flex: 1; }
+.media-dialog textarea { width: 100%; box-sizing: border-box; font-family: inherit; }
+.media-dialog .hint { margin: 4px 0; opacity: .8; font-size: 12px; }
+.media-dialog .hint.error, .media-dialog .media-hint.error { color: #c42b1c; opacity: 1; }
+.record-dialog .record-button { min-width: 140px; font-weight: 600; }
+.record-dialog .record-time { font-variant-numeric: tabular-nums; font-size: 20px; min-width: 70px; text-align: right; }
+.record-meter { height: 8px; border-radius: 4px; background: var(--border, #ccc); overflow: hidden; margin: 8px 0; }
+.record-meter .record-level { height: 100%; width: 0; background: #2e9d4a; transition: width .1s linear; }

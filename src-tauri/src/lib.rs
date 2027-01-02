@@ -10,9 +10,12 @@ mod fonts;
 mod pdfview;
 pub mod pdf;
 mod printing;
+#[cfg(desktop)]
+mod recorder;
 mod settings;
 mod speech;
 mod spell;
+mod irregular;
 mod stem;
 mod thesaurus;
 
@@ -273,6 +276,50 @@ async fn print_document<R: Runtime>(app: AppHandle<R>, html: String) -> Result<p
 // System
 // ---------------------------------------------------------------------------
 
+// ---- recording audio (recorder.rs; desktop only, the page records itself on mobile) ----
+
+#[cfg(desktop)]
+type AudioRecorder = recorder::Recorder;
+#[cfg(not(desktop))]
+#[derive(Default)]
+struct AudioRecorder;
+
+#[tauri::command]
+async fn audio_record_start<R: Runtime>(app: AppHandle<R>) -> Result<()> {
+    #[cfg(desktop)]
+    let result = blocking(move || app.state::<AudioRecorder>().start()).await?;
+    #[cfg(not(desktop))]
+    let result = {
+        let _ = app;
+        Err("unsupported".into())
+    };
+    result
+}
+
+#[tauri::command]
+fn audio_record_level<R: Runtime>(app: AppHandle<R>) -> serde_json::Value {
+    #[cfg(desktop)]
+    let level = serde_json::to_value(app.state::<AudioRecorder>().level()).unwrap_or_default();
+    #[cfg(not(desktop))]
+    let level = {
+        let _ = app;
+        serde_json::json!({ "level": 0, "seconds": 0, "recording": false, "full": false })
+    };
+    level
+}
+
+#[tauri::command]
+async fn audio_record_stop<R: Runtime>(app: AppHandle<R>) -> Result<Response> {
+    #[cfg(desktop)]
+    let data = blocking(move || app.state::<AudioRecorder>().stop()).await?;
+    #[cfg(not(desktop))]
+    let data = {
+        let _ = app;
+        Vec::new()
+    };
+    Ok(Response::new(data))
+}
+
 #[tauri::command]
 fn open_external<R: Runtime>(app: AppHandle<R>, url: String) {
     let Ok(parsed) = tauri::Url::parse(&url) else { return };
@@ -466,6 +513,7 @@ pub fn run() {
         .manage(Shared::default())
         .manage(Access::default())
         .manage(printing::PrintStore::default())
+        .manage(AudioRecorder::default())
         .register_asynchronous_uri_scheme_protocol(printing::SCHEME, |ctx, request, responder| {
             responder.respond(printing::protocol(ctx, request));
         })
@@ -531,6 +579,9 @@ pub fn run() {
             pdfview::pdf_check,
             print_document,
             open_external,
+            audio_record_start,
+            audio_record_level,
+            audio_record_stop,
             window_title,
             window_close_confirmed,
             window_request_close,

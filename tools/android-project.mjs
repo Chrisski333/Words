@@ -5,6 +5,7 @@
 // in the repository):
 //   - the icons (src-tauri/icons/android),
 //   - the print plugin (src-tauri/android/PrintPlugin.kt) and its ProGuard rules,
+//   - the permission to record audio (Insert → Audio → Record audio: the web view asks for it),
 //   - signing of the release build, if ANDROID_KEYSTORE_FILE is set (with ANDROID_KEYSTORE_PASSWORD,
 //     ANDROID_KEY_ALIAS and ANDROID_KEY_PASSWORD; the values are read by Gradle when it builds,
 //     they are not written into the project).
@@ -33,6 +34,17 @@ const plugin = fs.readFileSync(path.join(tauri, 'android', 'PrintPlugin.kt'), 'u
 if (!plugin.includes(`package ${identifier}\n`)) throw new Error(`PrintPlugin.kt is not in the package ${identifier}`);
 fs.writeFileSync(path.join(sources, 'PrintPlugin.kt'), plugin);
 fs.copyFileSync(path.join(tauri, 'android', 'proguard-words.pro'), path.join(app, 'proguard-words.pro'));
+
+// recording audio in the web view
+export function addAudioPermission(manifest) {
+  if (manifest.includes('android.permission.RECORD_AUDIO')) return manifest;
+  const out = manifest.replace(/(<manifest[^>]*>\n?)/, '$1    <uses-permission android:name="android.permission.RECORD_AUDIO" />\n' +
+    '    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />\n');
+  if (out === manifest) throw new Error('AndroidManifest.xml has an unknown form: the audio permission could not be added');
+  return out;
+}
+const manifestFile = path.join(app, 'src', 'main', 'AndroidManifest.xml');
+fs.writeFileSync(manifestFile, addAudioPermission(fs.readFileSync(manifestFile, 'utf8')));
 
 // signing
 export function addSigning(gradle) {

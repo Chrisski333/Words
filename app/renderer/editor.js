@@ -1277,6 +1277,21 @@ export class Editor extends EventTarget {
   }
 
   onDrop(e) {
+    // audio and video files: inserted by the program (event 'mediafiles' with the files)
+    const mediaFiles = [...(e.dataTransfer?.files || [])].filter((f) => /^(audio|video)\//.test(f.type) ||
+      /\.(mp3|wav|ogg|oga|flac|m4a|aac|opus|wma|mp4|m4v|webm|mkv|mov|avi|wmv|ogv)$/i.test(f.name));
+    if (mediaFiles.length && !this.readOnly) {
+      e.preventDefault();
+      const pos = document.caretRangeFromPoint(e.clientX, e.clientY);
+      if (pos && this.areaOf(pos.startContainer)) {
+        const sel = window.getSelection();
+        sel.removeAllRanges();
+        sel.addRange(pos);
+        this.lastRange = pos.cloneRange();
+      }
+      this.dispatchEvent(new CustomEvent('mediafiles', { detail: mediaFiles }));
+      return;
+    }
     const files = [...(e.dataTransfer?.files || [])].filter((f) => f.type.startsWith('image/'));
     if (!files.length) {
       // text from another program: sanitized, at the place of the drop

@@ -290,17 +290,18 @@ impl Thesaurus {
     // The base forms of a word in a language; also of its lower case and capitalized form (a
     // word at the start of a sentence, a German noun).
     pub fn base_forms(&self, lang: &str, word: &str) -> Vec<String> {
-        let Some(key) = key_for(&self.affixes, lang) else { return Vec::new() };
+        // irregular forms first (the affix rules cannot derive "ging" from "gehen")
+        let mut out: Vec<String> = crate::irregular::base_forms(lang, word);
+        let Some(key) = key_for(&self.affixes, lang) else { return out };
         let source = &self.affixes[key];
         let Some(affixes) = source.loaded.get_or_init(|| Affixes::load(&source.aff, &source.dic).map(Arc::new)).clone() else {
-            return Vec::new();
+            return out;
         };
         let lower = word.to_lowercase();
         let mut capital = lower.clone();
         if let Some(first) = lower.chars().next() {
             capital = first.to_uppercase().collect::<String>() + &lower[first.len_utf8()..];
         }
-        let mut out: Vec<String> = Vec::new();
         for variant in [word.to_string(), lower, capital] {
             for base in affixes.stems(&variant) {
                 if !out.contains(&base) {

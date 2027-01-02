@@ -45,7 +45,7 @@ const CLASS_KEEP = /^(ws-[a-z-]+|ml-[a-z0-9-]+|dash|checked)$/;
 const DATA_KEEP = new Set(['data-style', 'data-wrap', 'data-kind', 'data-id', 'data-comment', 'data-cite',
   'data-media', 'data-level', 'data-toc', 'data-bibliography', 'data-columns', 'data-offset-x', 'data-offset-y',
   'data-marker', 'data-bullet', 'data-bookmark', 'data-author', 'data-date', 'data-custom', 'data-nonum',
-  'data-seq', 'data-seq-format', 'data-formula', 'data-number-format', 'data-table-style', 'data-table-look', 'data-title', 'data-align']);
+  'data-seq', 'data-seq-format', 'data-formula', 'data-number-format', 'data-table-style', 'data-table-look', 'data-title', 'data-align', 'data-text-dir']);
 
 let noteDepth = 0;
 let textBoxDepth = 0;  // > 0 inside a text box  // > 0 while the text of a note is sanitized
@@ -236,6 +236,13 @@ function copyAttributes(from, to, tag, depth = 0) {
       to.setAttribute(name, value);
     } else if ((name === 'data-drop-lines' || name === 'data-drop-gap') && /^\d{1,2}$/.test(value)) {
       to.setAttribute(name, value);
+    } else if (name === 'data-media-url' && tag === 'IMG') {
+      // online videos: https addresses only
+      if (/^https:\/\/[^\s"<>]+$/i.test(value) && value.length <= 2000) to.setAttribute(name, value);
+    } else if (/^data-media-(start|end|volume)$/.test(name) && tag === 'IMG') {
+      if (/^\d{1,5}(\.\d{1,3})?$/.test(value)) to.setAttribute(name, value);
+    } else if ((name === 'data-media-loop' && /^(loop|alternate)$/.test(value)) || (name === 'data-media-muted' && value === '1')) {
+      if (tag === 'IMG') to.setAttribute(name, value);
     } else if (DATA_KEEP.has(name)) {
       to.setAttribute(name, value.slice(0, 2000));
     } else if (name === 'lang' && /^[a-zA-Z]{2,3}(-[a-zA-Z0-9]{2,8})*$/.test(value)) {

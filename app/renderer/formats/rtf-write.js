@@ -21,7 +21,7 @@ const RTF_UNDERLINE = {
   single: '\\ul', double: '\\uldb', dotted: '\\uld', dash: '\\uldash', wave: '\\ulwave',
   thick: '\\ulth', dottedHeavy: '\\ulthd', dashedHeavy: '\\ulthdash', wavyHeavy: '\\ulhwave',
 };
-import { WORD_STYLE_NAMES, isBuiltIn } from '../styles.js';
+import { WORD_STYLE_NAMES, atLeastPoints, isBuiltIn } from '../styles.js';
 import { pageSizeMm } from '../pages.js';
 import { sanitizeFragment } from '../sanitize.js';
 import { definitionOf, definitionToString } from '../lists.js';
@@ -189,6 +189,7 @@ class RtfWriter {
     if (extra.list || extra.inTable) p += before === null ? '\\sb0' : '';
     if (s.lineHeight) {
       if (/^[\d.]+$/.test(s.lineHeight)) p += `\\sl${Math.round(parseFloat(s.lineHeight) / 1.2 * 240)}\\slmult1`;
+      else if (atLeastPoints(s.lineHeight)) p += `\\sl${Math.round(atLeastPoints(s.lineHeight) * 20)}\\slmult0`;
       else {
         const v = points(s.lineHeight);
         if (v) p += `\\sl-${Math.round(v * 20)}\\slmult0`;
@@ -541,6 +542,10 @@ ${rest}`;
       if (rows[r]?.style.breakInside === 'avoid') def += '\\trkeep';
       // the title of the table (alternative text): a destination of Words, skipped by others
       if (r === 0 && table.getAttribute('data-title')) def += `{\\*\\wstbltitle ${rtfText(table.getAttribute('data-title'))}}`;
+      // the table style (its look is in the cells; the name lets Words edit it again)
+      if (r === 0 && table.hasAttribute('data-table-style')) {
+        def += `{\\*\\wstblstyle ${rtfText(`${table.getAttribute('data-table-style')}|${table.getAttribute('data-table-look') || ''}`)}}`;
+      }
       const h = parseFloat(rows[r]?.style.height);
       if (h) def += `\\trrh${Math.round(h * PX_TWIPS)}`;
       let x = left / PX_TWIPS;
@@ -558,6 +563,9 @@ ${rest}`;
           cd += this.cellBorders(cell);
           const bg = cssColorToHex(cell.style.backgroundColor);
           if (bg) cd += `\\clcbpat${this.color(bg)}`;
+          // text direction: top to bottom (\\cltxtbrl) or bottom to top (\\cltxbtlr)
+          if (cell.dataset.textDir === 'down') cd += '\\cltxtbrl';
+          else if (cell.dataset.textDir === 'up') cd += '\\cltxbtlr';
           if (cell.style.verticalAlign === 'middle') cd += '\\clvertalc';
           else if (cell.style.verticalAlign === 'bottom') cd += '\\clvertalb';
         }
@@ -704,6 +712,13 @@ ${rest}`;
         if (Number.isFinite(v) && v) pp += sp(name, v);
       }
     }
+    // an online video and the playback options (media.js)
+    if (img.dataset.mediaUrl) pp += sp('wsMediaUrl', rtfText(img.dataset.mediaUrl));
+    if (img.dataset.mediaUrl || img.dataset.media) {
+      for (const [key, name] of [['mediaLoop', 'wsMediaLoop'], ['mediaStart', 'wsMediaStart'], ['mediaEnd', 'wsMediaEnd'], ['mediaVolume', 'wsMediaVolume'], ['mediaMuted', 'wsMediaMuted']]) {
+        if (img.dataset[key]) pp += sp(name, rtfText(img.dataset[key]));
+      }
+    }
     const props = pp ? `{\\*\\picprop${pp}}` : '';
     return `{\\*\\shppict{\\pict${props}\\pngblip\\picw${Math.round(nw)}\\pich${Math.round(nh)}\\picwgoal${Math.round(w * PX_TWIPS)}\\pichgoal${Math.round(h * PX_TWIPS)}\n${hex}}}`;
   }
@@ -762,18 +777,21 @@ ${rest}`;
     }
     const hf = doc.hf;
     let headers = '';
+    const mark = watermarkShape(doc.page);
     for (const part of ['header', 'footer']) {
       for (const [kind, word] of [['primary', part], ['first', `${part}f`], ['even', `${part}l`]]) {
         const html = hf[part][kind];
-        if (!html) continue;
+        // the watermark stands in every header (as Word writes it)
+        const withMark = part === 'header' && mark && (kind === 'primary' || (kind === 'first' && hf.differentFirstPage) || (kind === 'even' && hf.differentOddEven));
+        if (!html && !withMark) continue;
         if (kind === 'first' && !hf.differentFirstPage) continue;
         if (kind === 'even' && !hf.differentOddEven) continue;
         const h = document.createElement('div');
-        h.append(sanitizeFragment(html));
+        h.append(sanitizeFragment(html || ''));
         const text = await this.blocks(h, 1, { inNote: true, fields: true });
         // with different odd and even pages, Word reads \headerr for the odd ones
         const name = kind === 'primary' && hf.differentOddEven ? `${part}r` : word;
-        headers += `{\\${name}${text.replace(/\\par\n$/, '')}\\par}\n`;
+        headers += `{\\${name}${withMark ? `{${mark}}` : ''}${text.replace(/\\par\n$/, '')}\\par}\n`;
       }
     }
     const [w, h] = pageSizeMm(doc.page);
@@ -784,7 +802,9 @@ ${rest}`;
       `${doc.page.orientation === 'landscape' ? '\\landscape' : ''}${hf.differentOddEven ? '\\facingp' : ''}` +
       `\\fet2${formats.footPos === 'text' ? '\\ftntj' : '\\ftnbj'}${formats.endPos === 'section' ? '\\aendnotes' : '\\aenddoc'}\\ftnn${NOTE_FORMATS[formats.foot] || 'ar'}\\aftnn${NOTE_FORMATS[formats.end] || 'ruc'}` +
       `\\ftnstart${formats.footStart}\\aftnstart${formats.endStart}${formats.footRestart === 'page' ? '\\ftnrstpg' : '\\ftnrstcont'}` +
-      `${doc.page.hyphenate ? '\\hyphauto1' : ''}`;
+      `${doc.page.hyphenate ? '\\hyphauto1' : ''}` +
+      // the gutter; at the top only with an own destination (Word has no control word for it in RTF)
+      `${doc.page.gutter ? `\\gutter${Math.round(doc.page.gutter * MM_TWIPS)}${doc.page.gutterPos === 'top' ? '{\\*\\wsguttertop}' : ''}` : ''}`;
     const section = `\\sectd\\pgwsxn${Math.round(w * MM_TWIPS)}\\pghsxn${Math.round(h * MM_TWIPS)}${doc.page.orientation === 'landscape' ? '\\lndscpsxn' : ''}` +
       this.pageBorder(doc.page.border) +
       `${hf.differentFirstPage ? '\\titlepg' : ''}${PAGE_FORMATS[hf.numberFormat] || '\\pgndec'}${hf.firstNumber !== 1 ? `\\pgnrestart\\pgnstarts${hf.firstNumber}` : ''}`;
@@ -822,4 +842,23 @@ ${rest}`;
 // doc: {html, page, hf, styles, noteFormats, title}. Returns the bytes of the file.
 export async function writeRtf(doc) {
   return new RtfWriter(doc).write();
+}
+
+// A text watermark as Word writes it in RTF: a WordArt shape (type 136) behind the text of the header,
+// in the middle of the page.
+function watermarkShape(page) {
+  const m = page?.watermark;
+  if (!m?.text) return '';
+  const [w, h] = pageSizeMm(page);
+  const diagonal = m.layout !== 'horizontal';
+  const width = Math.round((diagonal ? Math.hypot(w, h) * 0.6 : w * 0.75) * MM_TWIPS);
+  const height = Math.round(width / Math.max(3, [...m.text].length) * 1.4);
+  const hex = /^#[0-9a-f]{6}$/i.test(m.color || '') ? m.color : '#c0c0c0';
+  const bgr = parseInt(hex.slice(5, 7) + hex.slice(3, 5) + hex.slice(1, 3), 16);
+  const sp = (n, v) => `{\\sp{\\sn ${n}}{\\sv ${v}}}`;
+  return `\\shp{\\*\\shpinst\\shpleft${-Math.round(width / 2)}\\shptop${-Math.round(height / 2)}\\shpright${Math.round(width / 2)}\\shpbottom${Math.round(height / 2)}` +
+    `\\shpfhdr1\\shpbxmargin\\shpbxignore\\shpbymargin\\shpbyignore\\shpwr3\\shpwrk0\\shpfblwtxt1\\shpz0` +
+    sp('shapeType', 136) + sp('rotation', diagonal ? 315 * 65536 : 0) + sp('gtextUNICODE', rtfText(m.text)) + sp('gtextFont', rtfText(m.font || 'Calibri')) +
+    sp('gtextFBold', 1) + sp('fillColor', bgr) + sp('fillOpacity', m.semitransparent === false ? 65536 : 32768) + sp('fLine', 0) +
+    sp('posh', 2) + sp('posrelh', 0) + sp('posv', 2) + sp('posrelv', 0) + sp('fBehindDocument', 1) + sp('wzName', 'PowerPlusWaterMarkObject1') + '}';
 }

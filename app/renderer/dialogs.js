@@ -51,6 +51,8 @@ export async function pageSetupDialog(page) {
   const bottom = numberInput(m.bottom, 0, 200, 0.5);
   const left = numberInput(m.left, 0, 200, 0.5);
   const right = numberInput(m.right, 0, 200, 0.5);
+  const gutter = numberInput(page.gutter || 0, 0, 100, 0.5);
+  const gutterPos = select([['left', t('Left')], ['top', t('Top')]], page.gutterPos === 'top' ? 'top' : 'left');
   const syncCustom = () => {
     const custom = size.value === 'Custom';
     width.disabled = !custom;
@@ -66,7 +68,8 @@ export async function pageSetupDialog(page) {
     field(t('Paper size:'), size), field(t('Width:') + ' (mm)', width), field(t('Height:') + ' (mm)', height),
     field(t('Orientation:'), orientation),
     el('div', { class: 'form-section' }, t('Margins') + ' (mm)'),
-    field(t('Top:'), top), field(t('Bottom:'), bottom), field(t('Left:'), left), field(t('Right:'), right));
+    field(t('Top:'), top), field(t('Bottom:'), bottom), field(t('Left:'), left), field(t('Right:'), right),
+    field(t('Gutter:'), gutter), field(t('Gutter position:'), gutterPos));
   if (!await dialog(t('Page setup'), content, okCancel())) return null;
   return {
     size: size.value,
@@ -77,6 +80,8 @@ export async function pageSetupDialog(page) {
       top: readNumber(top, 0, 200, m.top), bottom: readNumber(bottom, 0, 200, m.bottom),
       left: readNumber(left, 0, 200, m.left), right: readNumber(right, 0, 200, m.right),
     },
+    gutter: readNumber(gutter, 0, 100, 0),
+    gutterPos: gutterPos.value,
   };
 }
 
@@ -593,7 +598,7 @@ function tabbed(pages) {
 }
 
 // current: {align, rtl, left, right, firstLine (pt, negative = hanging), before, after,
-// lineSpacing: {rule: 'multiple'|'exact', value}, keepNext, keepLines, pageBreakBefore,
+// lineSpacing: {rule: 'multiple'|'exact'|'atLeast', value}, keepNext, keepLines, pageBreakBefore,
 // widowControl, noHyphen, borders, shading, tabs}. Resolves with the same fields.
 export async function paragraphDialog(current) {
   const cm = (pt) => String(Math.round(pt / CM_PT * 100) / 100);
@@ -607,15 +612,15 @@ export async function paragraphDialog(current) {
   const before = numberInput(Math.round(current.before), 0, 1584, 1);
   const after = numberInput(Math.round(current.after), 0, 1584, 1);
   const ls = current.lineSpacing;
-  const lineRule = select([['1', t('Single')], ['1.5', '1,5'], ['2', t('Double')], ['multiple', t('Multiple')], ['exact', t('Exactly')]],
-    ls.rule === 'exact' ? 'exact' : ['1', '1.5', '2'].includes(String(ls.value)) ? String(ls.value) : 'multiple');
-  const lineValue = numberInput(ls.rule === 'exact' ? Math.round(ls.value) : ls.value, 0.5, 1584, 0.05);
+  const lineRule = select([['1', t('Single')], ['1.5', '1,5'], ['2', t('Double')], ['atLeast', t('At least')], ['multiple', t('Multiple')], ['exact', t('Exactly')]],
+    ls.rule === 'exact' || ls.rule === 'atLeast' ? ls.rule : ['1', '1.5', '2'].includes(String(ls.value)) ? String(ls.value) : 'multiple');
+  const lineValue = numberInput(ls.rule === 'exact' || ls.rule === 'atLeast' ? Math.round(ls.value) : ls.value, 0.5, 1584, 0.05);
   const syncLine = () => {
-    lineValue.disabled = !['multiple', 'exact'].includes(lineRule.value);
+    lineValue.disabled = !['multiple', 'exact', 'atLeast'].includes(lineRule.value);
     by.disabled = special.value === 'none';
   };
   lineRule.addEventListener('change', () => {
-    if (lineRule.value === 'exact' && Number(lineValue.value) < 4) lineValue.value = '12';
+    if ((lineRule.value === 'exact' || lineRule.value === 'atLeast') && Number(lineValue.value) < 4) lineValue.value = '12';
     if (lineRule.value === 'multiple' && Number(lineValue.value) > 10) lineValue.value = '1.15';
     syncLine();
   });
@@ -723,7 +728,7 @@ export async function paragraphDialog(current) {
     left: readNumber(left, -50, 50, 0) * CM_PT, right: readNumber(right, -50, 50, 0) * CM_PT,
     firstLine: special.value === 'first' ? firstBy : special.value === 'hanging' ? -firstBy : 0,
     before: readNumber(before, 0, 1584, 0), after: readNumber(after, 0, 1584, 0),
-    lineSpacing: lineRule.value === 'exact' ? { rule: 'exact', value: readNumber(lineValue, 1, 1584, 12) }
+    lineSpacing: lineRule.value === 'exact' || lineRule.value === 'atLeast' ? { rule: lineRule.value, value: readNumber(lineValue, 1, 1584, 12) }
       : { rule: 'multiple', value: ['1', '1.5', '2'].includes(lineRule.value) ? Number(lineRule.value) : readNumber(lineValue, 0.5, 10, 1) },
     widowControl: widow.input.checked, keepNext: keepNext.input.checked, keepLines: keepLines.input.checked,
     pageBreakBefore: pageBreak.input.checked, noHyphen: noHyphen.input.checked,

@@ -30,6 +30,8 @@ export const CONTENT_CSS = `
 .ws-doc table { border-collapse: collapse; margin: 0 0 8pt; max-width: 100%; }
 .ws-doc td, .ws-doc th { border: 1px solid #808080; padding: 4px; vertical-align: top; min-width: 1.5em; text-align: left; font-weight: normal; }
 .ws-doc td > p:last-child, .ws-doc th > p:last-child { margin-bottom: 0; }
+.ws-doc td[data-text-dir] > *, .ws-doc th[data-text-dir] > * { writing-mode: vertical-rl; margin: 0; }
+.ws-doc td[data-text-dir="up"] > *, .ws-doc th[data-text-dir="up"] > * { transform: rotate(180deg); }
 .ws-doc img { max-width: 100%; height: auto; }
 .ws-doc img[width] { height: auto; }
 .ws-doc img[data-wrap="left"], .ws-doc table[data-wrap="left"] { float: left; margin: 0 12px 6px 0; }

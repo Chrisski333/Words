@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-audio-record-level"
+description = "Enables the audio_record_level command without any pre-configured scope."
+commands.allow = ["audio_record_level"]
+
+[[permission]]
+identifier = "deny-audio-record-level"
+description = "Denies the audio_record_level command without any pre-configured scope."
+commands.deny = ["audio_record_level"]

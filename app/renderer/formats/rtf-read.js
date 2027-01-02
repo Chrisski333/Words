@@ -13,7 +13,7 @@
 import { fxFromFormat, setParagraphOptions } from '../formatting.js';
 import { joinDropCaps } from './docx-read.js';
 import { defaultHeaderFooter, defaultPage, PAPER_SIZES, pageSizeMm } from '../pages.js';
-import { StyleSet, builtInStyles, blankStyle, builtInIdOf, SINGLE_LINE } from '../styles.js';
+import { StyleSet, builtInStyles, blankStyle, builtInIdOf, SINGLE_LINE, atLeastCss } from '../styles.js';
 import { sanitizeFragment } from '../sanitize.js';
 import { cleanNoteFormats, createMark, defaultNoteFormats } from '../notes.js';
 import { addBookmark } from '../bookmarks.js';
@@ -25,6 +25,7 @@ import { t } from '../i18n.js';
 import { equalColumns, wrapSections } from '../columns.js';
 import { MAX_LEVELS, cleanLevel, defaultLevel, definitionToString, shiftDefinition } from '../lists.js';
 import { fieldSpan } from '../captions.js';
+import { parseOnlineVideo, setMediaOptions } from '../media.js';
 
 const MAX_GROUPS = 4000;
 const MAX_TOKENS = 50_000_000;
@@ -364,6 +365,7 @@ class RtfReader {
       case 'pgwsxn': if (param > 0) this.pageWidth = param; break;
       case 'pghsxn': if (param > 0) this.pageHeight = param; break;
       case 'margl': case 'marglsxn': this.setMargin('left', param); break;
+      case 'gutter': case 'guttersxn': if (param > 0) this.page.gutter = Math.min(100, Math.round(param * TWIP_MM * 10) / 10); break;
       case 'margr': case 'margrsxn': this.setMargin('right', param); break;
       case 'margt': case 'margtsxn': this.setMargin('top', param); break;
       case 'margb': case 'margbsxn': this.setMargin('bottom', param); break;
@@ -570,6 +572,8 @@ class RtfReader {
       case 'clvmrg': this.cellDef().vmerge = 'cont'; break;
       case 'clcbpat': this.cellDef().shading = param ?? 0; break;
       case 'clvertalc': this.cellDef().valign = 'middle'; break;
+      case 'cltxtbrl': case 'cltxtbrlv': this.cellDef().textDir = 'down'; break;
+      case 'cltxbtlr': this.cellDef().textDir = 'up'; break;
       case 'clvertalb': this.cellDef().valign = 'bottom'; break;
       case 'clbrdrt': case 'clbrdrb': case 'clbrdrl': case 'clbrdrr': this.lastBorder = 'cell'; this.cellDef().borderSide = name.slice(6); this.cellDef().borders[name.slice(6)] = { width: 1, style: 'solid', color: 0 }; break;
       case 'brdrnone': case 'brdrnil': this.setBorder({ style: 'none' }); break;
@@ -675,7 +679,7 @@ class RtfReader {
       case 'colortbl': s.dest = 'colortbl'; s.color = {}; return true;
       case 'stylesheet': s.dest = 'stylesheet'; return true;
       case 'info': s.dest = 'info'; return true;
-      case 'wstbltitle':
+      case 'wstbltitle': case 'wstblstyle':
         if (parentDest === 'skip') return false;
         s.dest = name;
         s.owner = true;
@@ -687,7 +691,17 @@ class RtfReader {
         s.owner = true;
         s.textBuf = '';
         return true;
-      case 'shp': s.shape = { text: false, props: {}, name: '' }; return false;
+      case 'shp':
+        s.shape = { text: false, props: {}, name: '' };
+        if (parentDest === 'background') this.backgroundShape = s.shape;
+        else if ((this.shapes ||= []).length < 200) this.shapes.push(s.shape);
+        return false;
+      case 'wsguttertop': this.page.gutterPos = 'top'; s.dest = 'skip'; return true;
+      case 'background':
+        // the page colour: a shape with a fill (Word)
+        if (parentDest === 'skip') return false;
+        s.dest = 'background';
+        return true;
       case 'sp': s.dest = s.shape && parentDest !== 'skip' ? 'sp' : 'skip'; return true;
       case 'sn': case 'sv':
         if (s.shape && parentDest === 'sp') {
@@ -840,6 +854,9 @@ class RtfReader {
         break;
       case 'wstbltitle':
         if (this.target.rowDef) this.target.rowDef.title = closing.textBuf.trim();
+        break;
+      case 'wstblstyle':
+        if (this.target.rowDef) this.target.rowDef.tableStyle = closing.textBuf.trim();
         break;
       case 'revtbl':
         this.revAuthors = this.revBuf.split(';').map((a) => a.trim());
@@ -1079,12 +1096,12 @@ class RtfReader {
         if (this.revBuf.length < 100000) this.revBuf += str;
         return;
       case 'sn': case 'sv':
-        if (s.textBuf.length < 200) s.textBuf += str;
+        if (s.textBuf.length < 2000) s.textBuf += str;
         return;
       case 'math': case 'mmath':
         if (s.mathNode && s.mathNode.text.length < 10000) s.mathNode.text += str;
         return;
-      case 'wstbltitle': case 'title': case 'author': case 'subject': case 'keywords': case 'bkmkstart': case 'atrfstart': case 'atrfend': case 'atnauthor': case 'atnid': case 'atnref': case 'atndate': case 'atnparent':
+      case 'wstbltitle': case 'wstblstyle': case 'title': case 'author': case 'subject': case 'keywords': case 'bkmkstart': case 'atrfstart': case 'atrfend': case 'atnauthor': case 'atnid': case 'atnref': case 'atndate': case 'atnparent':
         if (s.textBuf.length < 1000) s.textBuf += str;
         return;
       default:
@@ -1299,6 +1316,8 @@ class RtfReader {
     if (pa.sa !== null && pa.sa !== base.sa) s.marginBottom = `${pa.sa / 20}pt`;
     if (pa.sl && pa.sl !== base.sl) {
       if (pa.slmult && pa.sl > 0) s.lineHeight = String(Math.round(pa.sl / 240 * SINGLE_LINE * 1000) / 1000);
+      // a positive height without \\slmult is "at least" (negative: exactly)
+      else if (pa.sl > 0) s.lineHeight = atLeastCss(pa.sl / 20);
       else s.lineHeight = `${Math.abs(pa.sl) / 20}pt`;
     }
     const inList = !!this.listInfo(pa);
@@ -1462,6 +1481,11 @@ class RtfReader {
     table.style.borderCollapse = 'collapse';
     const title = rows.find((r) => r.def.title)?.def.title;
     if (title) table.setAttribute('data-title', title.slice(0, 500));
+    const [styleName, look] = (rows.find((r) => r.def.tableStyle)?.def.tableStyle || '').split('|');
+    if (/^[a-z-]{1,30}$/.test(styleName || '')) {
+      table.setAttribute('data-table-style', styleName);
+      if (/^[a-zA-Z ]{0,100}$/.test(look || '')) table.setAttribute('data-table-look', look || '');
+    }
     if (rows[0].def.center) {
       table.style.marginLeft = 'auto';
       table.style.marginRight = 'auto';
@@ -1525,6 +1549,7 @@ class RtfReader {
         }
         if (cd.shading > 0 && this.colors[cd.shading]) cell.style.backgroundColor = this.colors[cd.shading];
         if (cd.valign) cell.style.verticalAlign = cd.valign;
+        if (cd.textDir) cell.dataset.textDir = cd.textDir;
         const sides = Object.keys(cd.borders);
         if (!sides.length) cell.style.border = 'none';
         for (const [side, b] of Object.entries(cd.borders)) {
@@ -1571,6 +1596,14 @@ class RtfReader {
     if (pict.h > 0) img.setAttribute('height', String(Math.round(pict.h * TWIP_PX * (pict.sy || 100) / 100)));
     const alt = pict.props?.wzDescription || pict.props?.wzName;
     if (pict.props?.wzDescription) img.setAttribute('alt', alt.slice(0, 2000));
+    // an online video with its playback options
+    const info = pict.props?.wsMediaUrl ? parseOnlineVideo(pict.props.wsMediaUrl) : null;
+    if (info) {
+      img.dataset.mediaUrl = info.url;
+      const p = pict.props;
+      setMediaOptions(img, { loop: p.wsMediaLoop || '', start: Number(p.wsMediaStart) || 0, end: Number(p.wsMediaEnd) || 0,
+        volume: p.wsMediaVolume === undefined ? 100 : Number(p.wsMediaVolume), muted: p.wsMediaMuted === '1' });
+    }
     // the wrapping written by Words
     const wrap = pict.props?.wsWrap;
     if (/^(left|right|block|behind|front)$/.test(wrap || '')) {
@@ -1719,6 +1752,23 @@ class RtfReader {
   }
 
   result() {
+    // the page colour
+    const fill = this.backgroundShape?.props;
+    if (fill && fill.fFilled !== '0' && /^\d+$/.test(fill.fillColor || '')) {
+      const n = Number(fill.fillColor);
+      const hex = `#${[n & 255, (n >> 8) & 255, (n >> 16) & 255].map((c) => c.toString(16).padStart(2, '0')).join('')}`;
+      if (hex !== '#ffffff') this.page.color = hex;
+    }
+    // a text watermark: a WordArt shape behind the text of a header (Word)
+    const mark = (this.shapes || []).find((sh) => sh.props.gtextUNICODE && (/watermark/i.test(sh.props.wzName || '') || sh.props.fBehindDocument === '1'));
+    if (mark) {
+      const p = mark.props;
+      const n = Number(p.fillColor);
+      const hex = /^\d+$/.test(p.fillColor || '') ? `#${[n & 255, (n >> 8) & 255, (n >> 16) & 255].map((c) => c.toString(16).padStart(2, '0')).join('')}` : '#c0c0c0';
+      const rotation = Math.round(Number(p.rotation || 0) / 65536) % 180;
+      this.page.watermark = { text: p.gtextUNICODE.replace(/\u00a0/g, ' ').slice(0, 200), font: p.gtextFont && p.gtextFont !== 'Calibri' ? p.gtextFont.slice(0, 100) : '',
+        color: hex, layout: rotation ? 'diagonal' : 'horizontal', semitransparent: Number(p.fillOpacity ?? 65536) < 65536 };
+    }
     // page size
     if (this.pageWidth && this.pageHeight) {
       const w = Math.round(this.pageWidth * TWIP_MM * 10) / 10;

@@ -115,6 +115,9 @@ window.addEventListener('unhandledrejection', (e) => window.__errs.push(`unhandl
     pdfCheck: (id, level) => invoke('pdf_check', { id, level: level || null }),
     print: (html) => invoke('print_document', { html: String(html) }),
     openExternal: (url) => invoke('open_external', { url: String(url) }),
+    audioRecordStart: () => invoke('audio_record_start'),
+    audioRecordLevel: () => invoke('audio_record_level'),
+    audioRecordStop: async () => new Uint8Array(await invoke('audio_record_stop')),
 
     spellLanguages: () => invoke('spell_languages'),
     spellCheck: (langs, words) => invoke('spell_check', { langs, words }),

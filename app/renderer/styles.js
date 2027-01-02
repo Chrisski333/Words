@@ -13,6 +13,19 @@
 // CSS line height of single line spacing (100 %).
 export const SINGLE_LINE = 1.2;
 
+// Line spacing "at least" (Word, Writer): the line is as high as the text needs, at least the
+// given height. In the document: line-height: max(12pt, 1.2em).
+export function atLeastCss(points) {
+  return `max(${Math.round(points * 100) / 100}pt, ${SINGLE_LINE}em)`;
+}
+
+// The height of a line-height "at least" in points, or 0.
+export function atLeastPoints(lineHeight) {
+  // WebKit keeps the value in pixels: max(24px, 1.2em)
+  const m = /^max\(\s*([\d.]+)(pt|px)\s*,/.exec(String(lineHeight || ''));
+  return m ? Math.round(Number(m[1]) * (m[2] === 'px' ? 0.75 : 1) * 100) / 100 : 0;
+}
+
 export const DEFAULT_FONT = 'Calibri, Carlito, "Segoe UI", Arial, sans-serif';
 const HEADING_FONT = 'Calibri Light';
 

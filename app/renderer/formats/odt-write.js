@@ -10,6 +10,7 @@
 import { cellTextFormat } from '../tables.js';
 import { SEQ_NAMES } from '../captions.js';
 import { bakePictureStyle, pictureStyleOf } from '../images.js';
+import { mediaOptions, mimeOf } from '../media.js';
 import { isSection, odtSectionProps, parseColumns } from '../columns.js';
 import { ZipWriter } from './zip.js';
 import { imageToPngBase64, tableGrid, cssColorToHex, cleanProperties } from './txtp.js';
@@ -19,7 +20,7 @@ import { pageSizeMm } from '../pages.js';
 import { sanitizeFragment } from '../sanitize.js';
 import { definitionOf } from '../lists.js';
 import { cleanNoteFormats, customMark, defaultNoteFormats, kindOf } from '../notes.js';
-import { WORD_STYLE_NAMES, isBuiltIn } from '../styles.js';
+import { WORD_STYLE_NAMES, atLeastPoints, isBuiltIn } from '../styles.js';
 import { isTextBox, textBoxProps } from '../textboxes.js';
 import { isMath, toMathml, treeOf } from '../math.js';
 
@@ -98,6 +99,7 @@ function blockProps(block) {
   if (after !== null) p.after = after;
   if (s.lineHeight) {
     if (/^[\d.]+$/.test(s.lineHeight)) p.lineHeight = Math.round(parseFloat(s.lineHeight) / 1.2 * 100);
+    else if (atLeastPoints(s.lineHeight)) p.lineAtLeast = atLeastPoints(s.lineHeight);
     else {
       const v = points(s.lineHeight);
       if (v) p.lineExact = v;
@@ -124,6 +126,7 @@ function paraPropsXml(p) {
   if (p.after !== undefined) a += ` fo:margin-bottom="${pt(p.after)}"`;
   if (p.lineHeight) a += ` fo:line-height="${p.lineHeight}%"`;
   else if (p.lineExact) a += ` fo:line-height="${pt(p.lineExact)}"`;
+  else if (p.lineAtLeast) a += ` style:line-height-at-least="${pt(p.lineAtLeast)}"`;
   if (p.indent !== undefined) a += ` fo:margin-left="${pt(p.indent)}"`;
   if (p.indentRight !== undefined) a += ` fo:margin-right="${pt(p.indentRight)}"`;
   if (p.firstLine !== undefined) a += ` fo:text-indent="${pt(p.firstLine)}"`;
@@ -152,7 +155,8 @@ function paraPropsXml(p) {
         `${x.leader ? ` style:leader-style="${x.leader === 'dot' ? 'dotted' : 'solid'}" style:leader-text="${{ dot: '.', hyphen: '-', underscore: '_' }[x.leader]}"` : ''}/>`).join('')}</style:tab-stops>`;
     }
   }
-  if (p.dropCap) inner += `<style:drop-cap style:lines="${p.dropCap.lines}" style:length="1" style:distance="${pt(p.dropCap.gap)}"/>`;
+  // Writer has no drop cap in the margin: an own attribute keeps it
+  if (p.dropCap) inner += `<style:drop-cap style:lines="${p.dropCap.lines}" style:length="1" style:distance="${pt(p.dropCap.gap)}"${p.dropCap.mode === 'margin' ? ' ws:mode="margin"' : ''}/>`;
   if (!a && !inner) return '';
   return inner ? `<style:paragraph-properties${a}>${inner}</style:paragraph-properties>` : `<style:paragraph-properties${a}/>`;
 }
@@ -211,6 +215,14 @@ function textPropsXml(f, fonts) {
 // and the distance to the text is the border's padding (as LibreOffice).
 function pageMargins(page, top, bottom) {
   const m = { top, bottom, left: page.margins.left, right: page.margins.right };
+  // the gutter: LibreOffice keeps it as loext:margin-gutter (left); at the top it widens the margin
+  const gutter = Math.max(0, Number(page.gutter) || 0);
+  const gutterAttr = gutter && page.gutterPos !== 'top' ? ` loext:margin-gutter="${mm(gutter)}"` : '';
+  if (gutter && page.gutterPos === 'top') m.top += gutter;
+  return pageMarginsInner(page, m) + gutterAttr + (gutter && page.gutterPos === 'top' ? ` ws:gutter-top="${mm(gutter)}"` : '');
+}
+
+function pageMarginsInner(page, m) {
   const b = page.border;
   if (!b || !b.style || b.style === 'none') {
     return `fo:margin-top="${mm(m.top)}" fo:margin-bottom="${mm(m.bottom)}" fo:margin-left="${mm(m.left)}" fo:margin-right="${mm(m.right)}"`;
@@ -226,7 +238,12 @@ function pageMargins(page, top, bottom) {
 }
 
 function pageColor(page) {
-  return /^#[0-9a-f]{6}$/i.test(page.color || '') ? ` fo:background-color="${page.color}"` : '';
+  const m = page.watermark;
+  // the text watermark: Writer has none (its watermark is a Fontwork shape); kept in own attributes
+  const mark = m?.text ? ` ws:watermark-text="${esc(m.text)}"${m.font ? ` ws:watermark-font="${esc(m.font)}"` : ''}` +
+    `${/^#[0-9a-f]{6}$/i.test(m.color || '') ? ` ws:watermark-color="${m.color}"` : ''}${m.layout === 'horizontal' ? ' ws:watermark-layout="horizontal"' : ''}` +
+    `${m.semitransparent === false ? ' ws:watermark-opaque="true"' : ''}` : '';
+  return (/^#[0-9a-f]{6}$/i.test(page.color || '') ? ` fo:background-color="${page.color}"` : '') + mark;
 }
 
 function langAttrs(lang) {
@@ -301,6 +318,7 @@ class OdtWriter {
     this.sequences = new Set();  // the sequences of caption numbers (Figure, Table, Equation)
     this.sequenceCount = 0;
     this.media = [];
+    this.mediaCount = 0;
     this.formulas = [];  // formula objects: {name, xml}
     this.pictureCount = 0;
     this.tableCount = 0;
@@ -691,6 +709,9 @@ class OdtWriter {
     if (bg) a += ` fo:background-color="${bg}"`;
     if (s.verticalAlign === 'middle') a += ' style:vertical-align="middle"';
     else if (s.verticalAlign === 'bottom') a += ' style:vertical-align="bottom"';
+    // text direction (Writer: tb-rl; bottom to top as bt-lr)
+    if (cell.dataset.textDir === 'down') a += ' style:writing-mode="tb-rl"';
+    else if (cell.dataset.textDir === 'up') a += ' style:writing-mode="bt-lr"';
     for (const side of ['top', 'right', 'bottom', 'left']) {
       const cap = side[0].toUpperCase() + side.slice(1);
       const style = s[`border${cap}Style`];
@@ -806,8 +827,31 @@ class OdtWriter {
     if (!baked && st.shadow) gp += ' style:shadow="#808080 0.1cm 0.1cm" draw:shadow-opacity="60%"';
     const style = this.auto('graphic', 'fr', `<style:graphic-properties ${gp}/>`, ' style:parent-style-name="Graphics"');
     const alt = img.getAttribute('alt');
-    return `<draw:frame draw:style-name="${style}" draw:name="Image${n}" text:anchor-type="${anchor}"${position} svg:width="${pt(w * PX_PT)}" svg:height="${pt(h * PX_PT)}" draw:z-index="${n}">` +
-      `<draw:image xlink:href="${name}" xlink:type="simple" xlink:show="embed" xlink:actuate="onLoad"/>${alt ? `<svg:desc>${esc(alt)}</svg:desc>` : ''}</draw:frame>`;
+    const plugin = this.mediaPlugin(img);
+    return `<draw:frame draw:style-name="${style}" draw:name="${plugin ? 'Media' : 'Image'}${n}" text:anchor-type="${anchor}"${position} svg:width="${pt(w * PX_PT)}" svg:height="${pt(h * PX_PT)}" draw:z-index="${n}">` +
+      `${plugin}<draw:image xlink:href="${name}" xlink:type="simple" xlink:show="embed" xlink:actuate="onLoad"/>${alt ? `<svg:desc>${esc(alt)}</svg:desc>` : ''}</draw:frame>`;
+  }
+
+  // Audio, video and online videos as LibreOffice stores them (Insert → Media): a plugin in the
+  // frame, the poster as its replacement picture; trimming and "back and forth" as attributes of Words.
+  mediaPlugin(img) {
+    const item = img.dataset.media ? this.doc.media?.get(img.dataset.media) : null;
+    const url = img.dataset.mediaUrl;
+    if (!item?.data && !url) return '';
+    let href = url || '';
+    if (item?.data) {
+      const ext = (item.name.split('.').pop() || 'bin').toLowerCase().replace(/[^a-z0-9]/g, '') || 'bin';
+      href = `Media/media${++this.mediaCount}.${ext}`;
+      this.media.push({ name: href, data: item.data, type: mimeOf(item.name) });
+    }
+    const o = mediaOptions(img);
+    const param = (name, value) => `<draw:param draw:name="${name}" draw:value="${value}"/>`;
+    const db = o.volume > 0 ? Math.round(20 * Math.log10(o.volume / 100)) : -40;
+    const extra = (o.loop === 'alternate' ? ' ws:media-loop="alternate"' : '') + (o.start ? ` ws:media-start="${o.start}"` : '') +
+      (o.end ? ` ws:media-end="${o.end}"` : '') + (item ? ` ws:media-name="${esc(item.name)}"` : '');
+    return `<draw:plugin xlink:type="simple" xlink:show="embed" xlink:actuate="onLoad" xlink:href="${esc(href)}" draw:mime-type="application/vnd.sun.star.media"${extra}>` +
+      param('Loop', o.loop ? 'true' : 'false') + param('Mute', o.muted ? 'true' : 'false') + param('VolumeDB', String(db)) + param('Zoom', 'fit') +
+      '</draw:plugin>';
   }
 
   async note(mark) {
@@ -943,7 +987,7 @@ class OdtWriter {
       '<manifest:file-entry manifest:full-path="content.xml" manifest:media-type="text/xml"/>' +
       '<manifest:file-entry manifest:full-path="styles.xml" manifest:media-type="text/xml"/>' +
       '<manifest:file-entry manifest:full-path="meta.xml" manifest:media-type="text/xml"/>' +
-      this.media.map((m) => `<manifest:file-entry manifest:full-path="${m.name}" manifest:media-type="image/png"/>`).join('') +
+      this.media.map((m) => `<manifest:file-entry manifest:full-path="${m.name}" manifest:media-type="${m.type || 'image/png'}"/>`).join('') +
       this.formulas.map((f) => `<manifest:file-entry manifest:full-path="${f.name}/" manifest:version="1.3" manifest:media-type="application/vnd.oasis.opendocument.formula"/>` +
         `<manifest:file-entry manifest:full-path="${f.name}/content.xml" manifest:media-type="text/xml"/>`).join('') +
       '</manifest:manifest>';

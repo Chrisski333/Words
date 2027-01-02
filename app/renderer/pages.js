@@ -108,7 +108,12 @@ export class PageView extends EventTarget {
 
   geometry() {
     const [wMm, hMm] = pageSizeMm(this.page);
-    const m = this.page.margins;
+    // the gutter (binding margin) widens the left or the top margin
+    const g = Math.max(0, Math.min(100, Number(this.page.gutter) || 0));
+    const top = this.page.gutterPos === 'top';
+    const m = { ...this.page.margins };
+    if (top) m.top += g;
+    else m.left += g;
     const W = wMm * MM;
     const H = hMm * MM;
     return {

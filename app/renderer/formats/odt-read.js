@@ -14,7 +14,7 @@ import { fxFromFormat, setParagraphOptions } from '../formatting.js';
 import { columnsFromOdt, columnsToString } from '../columns.js';
 import { ZipReader } from './zip.js';
 import { defaultHeaderFooter, defaultPage, PAPER_SIZES } from '../pages.js';
-import { StyleSet, builtInStyles, blankStyle, builtInIdOf, isBuiltIn, SINGLE_LINE } from '../styles.js';
+import { StyleSet, builtInStyles, blankStyle, builtInIdOf, isBuiltIn, SINGLE_LINE, atLeastCss } from '../styles.js';
 import { sanitizeFragment } from '../sanitize.js';
 import { MAX_LEVELS, cleanLevel, defaultLevel, definitionToString } from '../lists.js';
 import { cleanNoteFormats, createMark, defaultNoteFormats } from '../notes.js';
@@ -25,6 +25,7 @@ import { fromMathml, mathFromTree } from '../math.js';
 import { createSeq, fieldSpan, seqKindOf } from '../captions.js';
 import { FormatError, cleanProperties } from './txtp.js';
 import { t } from '../i18n.js';
+import { MAX_MEDIA_SIZE, MediaStore, isVideoFile, onlinePoster, parseOnlineVideo, posterOf, setMediaOptions } from '../media.js';
 
 const MAX_DEPTH = 24;
 const MAX_ELEMENTS = 2_000_000;
@@ -210,9 +211,9 @@ function paraProps(pp) {
     }
   }
   const atLeast = attr(pp, 'line-height-at-least');
-  if (atLeast && !p.lineExact) {
+  if (atLeast && !p.lineExact && !p.lineHeight) {
     const pt = lengthPt(atLeast);
-    if (pt) p.lineExact = pt;
+    if (pt) p.lineAtLeast = pt;
   }
   if (attr(pp, 'break-before') === 'page') p.pageBreakBefore = true;
   if (attr(pp, 'break-after') === 'page') p.pageBreakAfter = true;
@@ -257,7 +258,7 @@ function paraProps(pp) {
   }
   const drop = child(pp, 'drop-cap');
   const lines = parseInt(attr(drop, 'lines') || '0', 10);
-  if (lines > 1) p.dropCap = { mode: 'drop', lines: Math.min(10, lines), gap: Math.max(0, Math.min(30, lengthPt(attr(drop, 'distance') || '0pt') || 0)) };
+  if (lines > 1) p.dropCap = { mode: attr(drop, 'mode') === 'margin' ? 'margin' : 'drop', lines: Math.min(10, lines), gap: Math.max(0, Math.min(30, lengthPt(attr(drop, 'distance') || '0pt') || 0)) };
   return p;
 }
 
@@ -394,6 +395,7 @@ class OdtReader {
     const keywords = meta ? [...meta.getElementsByTagNameNS('*', 'keyword')].map((k) => k.textContent.trim()).filter(Boolean).join(', ') : '';
     return {
       html: clean.innerHTML || '<p><br></p>', page, hf, styles: this.styleSet, noteFormats: this.noteFormats, extras: [],
+      media: this.mediaStore || null,
       comments: this.comments, trackChanges: this.trackChanges, lang: this.defaultLang || '',
       properties: cleanProperties({ title: text('title'), author: text('initial-creator') || text('creator'), subject: text('subject'), keywords }),
     };
@@ -684,6 +686,7 @@ class OdtReader {
     if (direct.after !== undefined) s.marginBottom = `${round(direct.after)}pt`;
     if (direct.lineHeight) s.lineHeight = String(round(direct.lineHeight * SINGLE_LINE / 100, 3));
     else if (direct.lineExact) s.lineHeight = `${round(direct.lineExact)}pt`;
+    else if (direct.lineAtLeast) s.lineHeight = atLeastCss(direct.lineAtLeast);
     if (direct.indent !== undefined && !inList) s.marginLeft = `${round(direct.indent)}pt`;
     if (direct.firstLine !== undefined && !inList) s.textIndent = `${round(direct.firstLine)}pt`;
     if (direct.background) s.backgroundColor = direct.background;
@@ -1041,6 +1044,8 @@ class OdtReader {
 
   async frame(node) {
     const image = child(node, 'image');
+    const plugin = child(node, 'plugin');
+    if (plugin) return this.mediaFrame(node, plugin, image);
     if (!image) {
       // a text box: its first picture, if any
       const box = child(node, 'text-box');
@@ -1105,6 +1110,59 @@ class OdtReader {
     const title = child(node, 'desc') || child(node, 'title');
     if (title?.textContent) img.setAttribute('alt', title.textContent.slice(0, 2000));
     return img;
+  }
+
+  // Audio or video (LibreOffice: draw:plugin, the poster as draw:image after it): the file goes into
+  // the media of the document, an https address becomes an online video.
+  async mediaFrame(node, plugin, image) {
+    const href = attr(plugin, 'href') || '';
+    const WS = 'urn:padoffice:wordspace:1.0';
+    let item = null;
+    let url = '';
+    if (/^https:\/\//i.test(href)) {
+      url = parseOnlineVideo(href)?.url || '';
+    } else if (href && !/^[a-z]+:/i.test(href)) {
+      const path = href.replace(/^\.\//, '');
+      const name = this.zip.find(path);
+      if (name !== null && this.zip.entries.get(name).size <= MAX_MEDIA_SIZE) {
+        const fileName = plugin.getAttributeNS(WS, 'media-name') || path.split('/').pop();
+        item = { name: fileName.slice(0, 255), video: isVideoFile(fileName), data: await this.zip.read(name) };
+      }
+    }
+    if (!item && !url) return image ? this.frame(this.withoutPlugin(node)) : null;
+    let img = image ? await this.frame(this.withoutPlugin(node)) : null;
+    if (!img) {
+      const poster = item ? await posterOf(item) : onlinePoster(parseOnlineVideo(url));
+      img = el('img');
+      img.setAttribute('src', poster.src);
+      const w = lengthPt(attr(node, 'width'));
+      const h = lengthPt(attr(node, 'height'));
+      img.setAttribute('width', String(Math.round(w > 0 && w < 15000 ? w / PX_PT : poster.width * 0.75)));
+      img.setAttribute('height', String(Math.round(h > 0 && h < 15000 ? h / PX_PT : poster.height * 0.75)));
+    }
+    if (item) {
+      this.mediaStore ||= new MediaStore();
+      img.dataset.media = String(this.mediaStore.add(item));
+    } else {
+      img.dataset.mediaUrl = url;
+    }
+    const params = new Map(children(plugin, 'param').map((p) => [attr(p, 'name'), attr(p, 'value')]));
+    const db = Number(params.get('VolumeDB'));
+    setMediaOptions(img, {
+      loop: plugin.getAttributeNS(WS, 'media-loop') === 'alternate' ? 'alternate' : params.get('Loop') === 'true' ? 'loop' : '',
+      start: Number(plugin.getAttributeNS(WS, 'media-start')) || 0,
+      end: Number(plugin.getAttributeNS(WS, 'media-end')) || 0,
+      volume: Number.isFinite(db) && params.has('VolumeDB') ? Math.max(0, Math.min(100, Math.round(100 * 10 ** (db / 20)))) : 100,
+      muted: params.get('Mute') === 'true',
+    });
+    return img;
+  }
+
+  // the frame without its plugin (to read the poster picture as any picture)
+  withoutPlugin(node) {
+    const copy = node.cloneNode(true);
+    for (const p of [...copy.children].filter((c) => c.localName === 'plugin')) p.remove();
+    return copy;
   }
 
   // ---- lists --------------------------------------------------------------
@@ -1331,6 +1389,9 @@ class OdtReader {
         s.paddingRight = `${Math.round((lengthPt(attr(cp, 'padding-right') || left) || 0) / 0.75)}px`;
       }
     }
+    const mode = attr(cp, 'writing-mode');
+    if (mode === 'tb-rl' || mode === 'tb') td.dataset.textDir = 'down';
+    else if (mode === 'bt-lr') td.dataset.textDir = 'up';
     const va = attr(cp, 'vertical-align');
     if (va === 'middle') s.verticalAlign = 'middle';
     else if (va === 'bottom') s.verticalAlign = 'bottom';
@@ -1392,6 +1453,16 @@ class OdtReader {
         }
       }
       for (const [side, v] of Object.entries(margins)) page.margins[side] = Math.max(0, Math.min(200, Math.round(v * 10) / 10));
+      // the gutter (LibreOffice: loext:margin-gutter on the left; Words: ws:gutter-top in the top margin)
+      const gutterLeft = lengthPt(attr(lp, 'margin-gutter') || '') || 0;
+      const gutterTop = lengthPt(attr(lp, 'gutter-top') || '') || 0;
+      if (gutterTop > 0) {
+        page.gutter = Math.min(100, Math.round(gutterTop * 25.4 / 72 * 10) / 10);
+        page.gutterPos = 'top';
+        page.margins.top = Math.max(0, Math.round((page.margins.top - page.gutter) * 10) / 10);
+      } else if (gutterLeft > 0) {
+        page.gutter = Math.min(100, Math.round(gutterLeft * 25.4 / 72 * 10) / 10);
+      }
       const fmt = PAGE_FORMATS[attr(lp, 'num-format') || ''];
       if (fmt) hf.numberFormat = fmt;
       if (this.hyphenate) page.hyphenate = true;
@@ -1399,6 +1470,13 @@ class OdtReader {
       // padding its distance to the text)
       const bg = attr(lp, 'background-color');
       if (bg && bg !== 'transparent' && color(bg) && color(bg) !== '#ffffff') page.color = color(bg);
+      const markText = attr(lp, 'watermark-text');
+      if (markText) {
+        const markColor = attr(lp, 'watermark-color');
+        page.watermark = { text: markText.slice(0, 200), font: (attr(lp, 'watermark-font') || '').slice(0, 100),
+          color: /^#[0-9a-f]{6}$/i.test(markColor || '') ? markColor.toLowerCase() : '#c0c0c0',
+          layout: attr(lp, 'watermark-layout') === 'horizontal' ? 'horizontal' : 'diagonal', semitransparent: attr(lp, 'watermark-opaque') !== 'true' };
+      }
       const border = attr(lp, 'border') || attr(lp, 'border-top');
       if (border && border !== 'none' && !/^0+(\.0+)?[a-z]*(\s|$)/.test(border.trim())) {
         const left = lengthPt(attr(lp, 'margin-left') || '0pt') || 0;
