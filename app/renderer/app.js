@@ -602,6 +602,9 @@ function buildCommands() {
       tip: t('Replaces the picture and keeps its size and format'),
     }),
     savePicture: cmd(t('Save as picture...'), 'savepicture', () => savePictureAs()),
+    removeBackground: cmd(t('Remove background'), 'removebackground', () => changePicture(async (img) => {
+      if (!(await images.removeBackground(img))) toast(t('No plain background found at the edges of the picture.'));
+    }), { tip: t('Makes the plain background around the subject transparent') }),
 
     readAloud: cmd(t('Read aloud'), 'readaloud', () => readAloud(), {
       tip: t('Reads the selected text, or the text from the cursor on, aloud'), shortcut: 'Mod+Alt+Space',
@@ -848,10 +851,12 @@ function buildRibbon() {
     { label: t('Adjust'), items: [
       ribbon.item({ menu: () => correctionsMenu(), icon: 'corrections', label: t('Corrections') }),
       ribbon.item({ menu: () => pictureColorMenu(), icon: 'picturecolor', label: t('Color') }),
+      ribbon.item({ menu: () => artisticEffectsMenu(), icon: 'artisticeffects', label: t('Artistic effects') }),
       { small: [ribbon.item({ menu: () => transparencyMenu(), icon: 'transparency', label: t('Transparency'), large: false }),
-        'changePicture', 'resetPicture'] }, { small: ['savePicture'] }] },
+        'changePicture', 'resetPicture'] }, { small: ['removeBackground', 'savePicture'] }] },
     { label: t('Picture styles'), items: [
-      ribbon.item({ menu: (node) => pictureStylesMenu(node), direct: true, icon: 'picturestyles', label: t('Picture styles') })] },
+      ribbon.item({ menu: (node) => pictureStylesMenu(node), direct: true, icon: 'picturestyles', label: t('Picture styles') }),
+      ribbon.item({ menu: () => pictureEffectsMenu(), icon: 'pictureeffects', label: t('Picture effects') })] },
     { label: t('Arrange'), items: [
       { menu: () => [
         ['inline', t('In line with text'), 'wrapinline'], ['left', t('Left, text on the right'), 'wrapleft'],
@@ -3193,6 +3198,31 @@ function pictureColorMenu() {
     })),
     { separator: true },
     { label: t('Set transparent color'), icon: 'transparentcolor', run: () => pickTransparentColor() },
+  ];
+}
+
+function pictureEffectsMenu() {
+  const run = (fn) => () => changePicture(fn);
+  const accents = [['#4472c4', t('Blue')], ['#ed7d31', t('Orange')], ['#70ad47', t('Green')], ['#ffc000', t('Gold')], ['#a5a5a5', t('Gray')]];
+  return [
+    ...accents.map(([color, name]) => ({ label: `${t('Glow:')} ${name}`, swatch: color, run: run((img) => images.glow(img, color, 8)) })),
+    { separator: true },
+    ...[5, 10, 25].map((px) => ({ label: `${t('Soft edges:')} ${px} pt`, icon: 'softedges', run: run((img) => images.softEdges(img, px * 4 / 3)) })),
+    { separator: true },
+    { label: t('Reflection: tight'), icon: 'reflection', run: run((img) => images.reflection(img, 0.3, 1)) },
+    { label: t('Reflection: half'), icon: 'reflection', run: run((img) => images.reflection(img, 0.5, 3)) },
+    { label: t('Reflection: full'), icon: 'reflection', run: run((img) => images.reflection(img, 1, 5)) },
+  ];
+}
+
+function artisticEffectsMenu() {
+  const run = (kind, amount) => () => changePicture((img) => images.artistic(img, kind, amount));
+  return [
+    { label: t('Blur'), icon: 'soften', run: run('blur', 50) },
+    { label: t('Pencil sketch'), icon: 'artisticeffects', run: run('pencil', 50) },
+    { label: t('Mosaic'), icon: 'transparency', run: run('mosaic', 50) },
+    { label: t('Posterize'), icon: 'picturecolor', run: run('posterize', 60) },
+    { label: t('Emboss'), icon: 'contrastup', run: run('emboss', 50) },
   ];
 }
 

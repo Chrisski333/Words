@@ -23,6 +23,9 @@ export function installTextDrag(editor) {
   let native = null;    // {source, text, dropped}: the drag of the web view, started here
   let target = null;
   let line = null;
+  let pointer = null;   // {x, y}: the last place of the mouse during a drag
+  let frame = 0;        // the animation frame that moves the line and scrolls
+  let dragImage = null; // the small picture of the dragged text at the mouse
 
   const selectionAt = (x, y) => {
     const sel = window.getSelection();
@@ -33,6 +36,21 @@ export function installTextDrag(editor) {
       if (x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom) return r;
     }
     return null;
+  };
+
+  // The line and the scrolling follow the mouse once per frame (the drag events come far more
+  // often, and irregularly); near the top or bottom of the view the document scrolls.
+  const follow = (x, y) => {
+    pointer = { x, y };
+    if (!line) showLine(x, y);   // at once at the start of the drag, then once per frame
+    if (!frame) frame = requestAnimationFrame(tick);
+  };
+  const tick = () => {
+    frame = 0;
+    if (!pointer || (!native && !dragging)) return;
+    const scrolled = autoScroll(root, pointer.y);
+    showLine(pointer.x, pointer.y);
+    if (scrolled) frame = requestAnimationFrame(tick);
   };
 
   const showLine = (x, y) => {
@@ -55,6 +73,11 @@ export function installTextDrag(editor) {
     pending = null;
     dragging = false;
     target = null;
+    pointer = null;
+    if (frame) cancelAnimationFrame(frame);
+    frame = 0;
+    dragImage?.remove();
+    dragImage = null;
     line?.remove();
     line = null;
     root.classList.remove('ws-text-dragging', 'ws-text-copying');
@@ -83,6 +106,19 @@ export function installTextDrag(editor) {
     e.dataTransfer.setData('text/html', html);
     e.dataTransfer.setData('text/plain', source.toString());
     e.dataTransfer.effectAllowed = 'copyMove';
+    // a small, light picture of the text at the mouse (the web view would take a picture of
+    // the whole selection, which is slow and covers the place of the drop)
+    try {
+      dragImage = document.createElement('div');
+      dragImage.className = 'ws-drag-image';
+      const text = source.toString().replace(/\s+/g, ' ').trim();
+      dragImage.textContent = text.length > 60 ? `${text.slice(0, 57)}…` : text;
+      document.body.append(dragImage);
+      e.dataTransfer.setDragImage(dragImage, -12, -4);
+    } catch {
+      dragImage?.remove();
+      dragImage = null;
+    }
     // a drag with the mouse events that began before is replaced
     dragging = false;
     target = null;
@@ -104,7 +140,7 @@ export function installTextDrag(editor) {
     const copy = e.ctrlKey || e.altKey;
     e.dataTransfer.dropEffect = copy ? 'copy' : 'move';
     root.classList.toggle('ws-text-copying', copy);
-    showLine(e.clientX, e.clientY);
+    follow(e.clientX, e.clientY);
   }, true);
 
   root.addEventListener('dragleave', (e) => {
@@ -157,9 +193,10 @@ export function installTextDrag(editor) {
       dragging = true;
       root.classList.add('ws-text-dragging');
     }
-    // the web view would make a new selection: the dragged text stays selected
-    select(pending.source);
-    showLine(e.clientX, e.clientY);
+    // the web view would make a new selection: the dragged text stays selected (set again only
+    // when it changed: every change of the selection updates the ribbon)
+    keepSelected(pending.source);
+    follow(e.clientX, e.clientY);
     root.classList.toggle('ws-text-copying', e.ctrlKey || e.altKey);
   });
 
@@ -180,7 +217,7 @@ export function installTextDrag(editor) {
   const drop = (e) => {
     const { source } = pending;
     const wasDragging = dragging;
-    const at = target || dropPoint(e.clientX, e.clientY);
+    const at = dropPoint(e.clientX, e.clientY) || target;   // where the mouse is now (the line follows a frame later)
     finish();
     if (!wasDragging) return;   // a click into the selection: the web view puts the cursor there
     if (at) moveText(editor, source, at, e.ctrlKey || e.altKey);
@@ -214,6 +251,35 @@ function caretRect(range) {
     return new DOMRect(b.left, b.top, 0, b.height || 16);
   }
   return null;
+}
+
+function keepSelected(range) {
+  const sel = window.getSelection();
+  const r = sel.rangeCount ? sel.getRangeAt(0) : null;
+  if (r && r.startContainer === range.startContainer && r.startOffset === range.startOffset &&
+      r.endContainer === range.endContainer && r.endOffset === range.endOffset) return;
+  select(range);
+}
+
+// Scrolls the view of the document when the mouse is near its top or bottom edge (faster the
+// nearer it is); true while it scrolls.
+function autoScroll(root, y) {
+  let view = root.parentElement;
+  while (view && view !== document.body) {
+    const style = getComputedStyle(view);
+    if (/(auto|scroll)/.test(style.overflowY) && view.scrollHeight > view.clientHeight) break;
+    view = view.parentElement;
+  }
+  if (!view || view === document.body) return false;
+  const rect = view.getBoundingClientRect();
+  const zone = Math.min(48, rect.height / 4);
+  let step = 0;
+  if (y < rect.top + zone) step = -Math.ceil(((rect.top + zone - y) / zone) * 18);
+  else if (y > rect.bottom - zone) step = Math.ceil(((y - (rect.bottom - zone)) / zone) * 18);
+  if (!step) return false;
+  const before = view.scrollTop;
+  view.scrollTop += step;
+  return view.scrollTop !== before;
 }
 
 function select(range) {

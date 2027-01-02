@@ -410,6 +410,7 @@ table.stats td:last-child { text-align: right; font-variant-numeric: tabular-num
 .popup-swatch { width: 16px; height: 16px; flex: none; border: 1px solid var(--border, #8888); border-radius: 2px; box-sizing: border-box; }
 /* Grammar issues (grammar.js), like the blue marks of word processors. */
 ::highlight(ws-inactive-selection) { background-color: rgba(128, 128, 128, .35); color: inherit; }
+:is(.sheet-header, .sheet-footer)::selection, :is(.sheet-header, .sheet-footer) ::selection { background-color: rgba(0, 110, 230, 0.28); color: inherit; -webkit-text-fill-color: currentcolor; }
 ::highlight(ws-grammar) { text-decoration: underline wavy #2f6fd6; text-decoration-skip-ink: none; text-underline-offset: 2px; }
 ::highlight(ws-spell) { text-decoration: underline wavy #d93025; text-decoration-skip-ink: none; text-underline-offset: 2px; }
 .popup-note { max-width: 320px; padding: 6px 10px; color: var(--text); font-size: 12px; white-space: normal; }
@@ -560,7 +561,7 @@ body[data-view="print"] #editor .ws-columns, body[data-view="outline"] #editor .
 .equation-preview { min-height: 48px; padding: 6px; border: 1px solid var(--border, #c8c8c8); background: #fff; color: #000; overflow: auto; }
 
 /* moving text with the mouse (textdrag.js) */
-.ws-drop-caret { position: fixed; width: 2px; margin-left: -1px; background: var(--text, #222); z-index: 300; pointer-events: none; }
+.ws-drop-caret { position: fixed; width: 2px; margin-left: -1px; background: var(--text, #222); z-index: 300; pointer-events: none; will-change: left, top; }
 .ws-text-dragging, .ws-text-dragging * { cursor: default !important; }
 .ws-text-copying, .ws-text-copying * { cursor: copy !important; }
 
@@ -618,3 +619,5 @@ body[data-view="print"] #editor .ws-columns, body[data-view="outline"] #editor .
 .picture-style-item { width: 64px; height: 56px; padding: 6px; border: 1px solid transparent; border-radius: 3px; background: #f3f3f3; cursor: pointer; display: flex; align-items: center; justify-content: center; }
 .picture-style-item:hover, .picture-style-item:focus { border-color: var(--accent, #2b579a); }
 .picture-style-sample { max-width: 46px; max-height: 38px; }
+.ws-drag-image { position: fixed; left: -1000px; top: -1000px; max-width: 320px; padding: 2px 6px; font: 12px system-ui, sans-serif; color: #222;
+  background: rgba(255, 255, 255, .92); border: 1px solid #8aa9d6; border-radius: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; }

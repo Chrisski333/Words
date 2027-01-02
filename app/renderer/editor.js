@@ -20,7 +20,7 @@ import { bookmarkTarget } from './bookmarks.js';
 import { insertTracked, markDeleted, markInserted, mergeAdjacent, revisionOf } from './revisions.js';
 import { History } from './history.js';
 import { installTextDrag } from './textdrag.js';
-import { fxAt, fxTokens, setParagraphOptions } from './formatting.js';
+import { fxAt, fxTokens, layoutTabs, setParagraphOptions } from './formatting.js';
 import { sanitizeFragment, cleanForSave } from './sanitize.js';
 import { numberCaptions } from './captions.js';
 import { updateFormulas } from './tables.js';
@@ -50,7 +50,12 @@ export class Editor extends EventTarget {
     document.execCommand('styleWithCSS', false, false);
 
     root.addEventListener('beforeinput', (e) => this.onBeforeInput(e));
-    root.addEventListener('input', () => this.changed('input'));
+    root.addEventListener('input', (e) => {
+      // the tabs of the paragraph at once (not a frame later): no jump of the line while typing
+      const block = this.tabBlock();
+      if (block && (block.querySelector('span.ws-tab') || (e.data || '').includes('\t') || block.textContent.includes('\t'))) layoutTabs(root, [block]);
+      this.changed('input');
+    });
     root.addEventListener('keydown', (e) => this.onKeyDown(e));
     root.addEventListener('paste', (e) => this.onPaste(e));
     root.addEventListener('copy', (e) => this.onCopy(e, false));
@@ -105,6 +110,16 @@ export class Editor extends EventTarget {
       this.root.append(document.createElement('p'));
       this.root.firstElementChild.append(document.createElement('br'));
     }
+  }
+
+  // The paragraph (or cell) of the caret, for the tabs.
+  tabBlock() {
+    const sel = window.getSelection();
+    if (!sel.rangeCount) return null;
+    let n = sel.anchorNode;
+    if (n && n.nodeType !== Node.ELEMENT_NODE) n = n.parentElement;
+    const block = n?.closest?.('p, h1, h2, h3, h4, h5, h6, li, td, th, blockquote');
+    return block && this.root.contains(block) ? block : null;
   }
 
   changed(reason) {

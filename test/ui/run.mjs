@@ -55,6 +55,9 @@ async function session(args) {
           const e = await req('POST', `/session/${id}/element`, { using: 'css selector', value: css });
           return req('POST', `/session/${id}/element/${Object.values(e)[0]}/value`, { text });
         },
+        // keys typed where the caret is (without moving it, unlike keys())
+        press: (text) => req('POST', `/session/${id}/actions`, { actions: [{ type: 'key', id: 'keyboard',
+          actions: [...text].flatMap((c) => [{ type: 'keyDown', value: c }, { type: 'keyUp', value: c }]) }] }),
         shot: () => req('GET', `/session/${id}/screenshot`),
         // mouse actions: [[x, y, 'down' | 'up' | 'move', duration]]
         mouse: (steps) => req('POST', `/session/${id}/actions`, { actions: [{ type: 'pointer', id: 'mouse', parameters: { pointerType: 'mouse' }, actions: steps.flatMap(([x, y, kind, duration = 0]) => [
@@ -82,7 +85,7 @@ async function test(name, fn) {
     results.push(['ok', name]);
     if (process.env.WORDS_TEST_PROGRESS) console.error('ok', name);
   } catch (err) {
-    results.push(['FAIL', name, err.message]);
+    results.push(['FAIL', name, err.message || String(err?.stack || err)]);
     if (process.env.WORDS_TEST_PROGRESS) console.error('FAIL', name, err.message);
   }
 }
@@ -753,9 +756,11 @@ try {
           header: t2 ? getComputedStyle(t2.querySelector('td, th')).backgroundColor + '' : '',
           alt: im2?.getAttribute('alt') || '', wrap: im2?.dataset.wrap || '', imgAlign: im2?.dataset.align || '',
           border: im2 ? im2.style.border || im2.style.borderStyle || '' : '',
+          tableStyle: t2?.getAttribute('data-table-style') || '',
         };
       }
-      const tex = await lx.writeLatex({ ...doc, html: doc.html + '<p data-tabs="72l">Eins\tZwei</p><p data-toc="figure"></p>' });
+      const side = '<p><img src="' + img.src + '" width="120" height="90" data-wrap="left">Kurz.</p>';
+      const tex = await lx.writeLatex({ ...doc, html: doc.html + '<p data-tabs="72l">Eins\tZwei</p><p data-tabs="150c 300r 400d">A\tMitte\tRechts\t12,50</p>' + side + '<p data-toc="figure"></p>' });
       out.latex = tex.text;
       // picture tools
       const before = img.src;
@@ -765,6 +770,27 @@ try {
       out.changed = img.src !== before && im.hasOriginal(img);
       im.resetPicture(img);
       out.reset = img.src === before;
+      // picture effects: glow and reflection add room, reset brings the size back
+      const w0 = img.getAttribute('width');
+      await im.glow(img, '#ff0000', 8);
+      const grown = Number(img.getAttribute('width')) > Number(w0);
+      await im.reflection(img, 0.5, 2);
+      await im.softEdges(img, 5);
+      for (const kind of ['blur', 'pencil', 'mosaic', 'posterize', 'emboss']) await im.artistic(img, kind, 50);
+      im.resetPicture(img);
+      out.effects = grown && img.src === before && img.getAttribute('width') === w0;
+      // background removal: a blue square on white; the white becomes transparent
+      const bc = document.createElement('canvas');
+      bc.width = 40; bc.height = 40;
+      const bx = bc.getContext('2d');
+      bx.fillStyle = '#ffffff'; bx.fillRect(0, 0, 40, 40);
+      bx.fillStyle = '#2040c0'; bx.fillRect(10, 10, 20, 20);
+      const bimg = document.createElement('img');
+      bimg.src = bc.toDataURL('image/png');
+      const removed = await im.removeBackground(bimg);
+      const check = await new Promise((resolve) => { const i2 = new Image(); i2.onload = () => { const c2 = document.createElement('canvas'); c2.width = 40; c2.height = 40;
+        const x2 = c2.getContext('2d'); x2.drawImage(i2, 0, 0); resolve([x2.getImageData(2, 2, 1, 1).data[3], x2.getImageData(20, 20, 1, 1).data[3]]); }; i2.src = bimg.src; });
+      out.background = removed && check[0] === 0 && check[1] === 255;
       return out;
     `);
     assert.ok(!r.error, r.error);
@@ -776,16 +802,21 @@ try {
       assert.equal(x.formula, '=SUM(ABOVE)|0.00|2,00', f);
       assert.equal(x.seq, 'table:1,figure:1', f);
       assert.equal(x.alt, 'Blaues Feld', f);
-      assert.equal(x.wrap, f === 'rtf' ? x.wrap : 'block', f);
-      if (f !== 'rtf') assert.equal(x.imgAlign, 'center', f);
-      if (f !== 'rtf') assert.equal(x.title, 'Zahlen', f);
+      assert.equal(x.wrap, 'block', f);
+      assert.equal(x.imgAlign, 'center', f);
+      assert.equal(x.title, 'Zahlen', f);
+      if (f !== 'rtf') assert.equal(x.tableStyle, 'gridcolor-green', f);
       assert.equal(x.padding, 9, f);
       assert.notEqual(x.header, 'rgba(0, 0, 0, 0)', f);
     }
-    for (const part of ['\\captionof{table}', '\\tabto{72pt}', '\\listoffigures', '\\usepackage{tabto}', '\\includegraphics']) {
+    if (process.env.WORDS_LATEX_OUT) (await import('node:fs')).writeFileSync(process.env.WORDS_LATEX_OUT, r.latex);
+    for (const part of ['\\captionof{table}', '\\tabto{72pt}', '\\listoffigures', '\\usepackage{tabto}', '\\includegraphics',
+      '\\tabto{150pt}\\makebox[0pt][c]{Mitte}', '\\makebox[0pt][r]{Rechts}', '\\makebox[0pt][r]{12},50', '\\begin{minipage}']) {
       assert.ok(r.latex.includes(part), `LaTeX without ${part}`);
     }
     assert.ok(r.changed && r.reset, 'picture tools');
+    assert.ok(r.effects, 'picture effects');
+    assert.ok(r.background, 'remove background');
   });
   await test('endnotes at the end of the section', async () => {
     const r = await s.run(`
@@ -884,6 +915,41 @@ try {
     // the saved text has its tab characters back
     const saved = await s.run("const m = await import(new URL('sanitize.js', location.href).href); return m.cleanForSave(document.getElementById('editor')).innerHTML");
     assert.ok(saved.includes('Kapitel\t12') && !saved.includes('ws-tab'), saved);
+    // the caret next to a tab is shown and moves over it as over one character
+    await s.exec(`const e = document.getElementById('editor'); e.innerHTML = '<p data-tabs="144l">Name\\tWert</p><p data-tabs="300r">A\\tBetrag</p>';
+      e.focus(); e.dispatchEvent(new InputEvent('input', { bubbles: true })); return 1`);
+    await wait(400);
+    await s.exec(`const t = document.querySelector('#editor p').lastChild; const r = document.createRange(); r.setStart(t, 0); r.collapse(true);
+      getSelection().removeAllRanges(); getSelection().addRange(r); return 1`);
+    await wait(200);
+    const caret = "const sel = getSelection(); const r = sel.getRangeAt(0); const rc = r.getClientRects()[0] || r.getBoundingClientRect(); " +
+      "const p = (sel.anchorNode.nodeType === 1 ? sel.anchorNode : sel.anchorNode.parentElement).closest('p'); " +
+      "return [Math.round(rc.left - p.getBoundingClientRect().left), Math.round(rc.height), !!(sel.anchorNode.nodeType === 1 ? sel.anchorNode : sel.anchorNode.parentElement).closest('.ws-tab')]";
+    const atWert = await s.exec(caret);
+    assert.ok(Math.abs(atWert[0] - 192) < 4 && atWert[1] > 8 && !atWert[2], `caret after the tab: ${atWert}`);
+    await s.press('\uE012');
+    await wait(200);
+    const beforeTab = await s.exec(caret);
+    assert.ok(beforeTab[0] < 80 && beforeTab[1] > 8 && !beforeTab[2], `caret before the tab: ${beforeTab}`);
+    // typing before a right tab keeps the text at the stop, without jumps
+    await s.exec(`const p = document.querySelectorAll('#editor p')[1]; const r = document.createRange(); r.selectNodeContents(p); r.collapse(false);
+      getSelection().removeAllRanges(); getSelection().addRange(r); return 1`);
+    const rightEdge = "const p = document.querySelectorAll('#editor p')[1]; const r = document.createRange(); r.selectNodeContents(p); " +
+      "const rects = [...r.getClientRects()]; return Math.round(Math.max(...rects.map((x) => x.right)) - p.getBoundingClientRect().left)";
+    for (const key of ['1', '2', '\uE003']) {
+      await s.press(key);
+      const right = await s.exec(rightEdge);
+      assert.ok(Math.abs(right - 400) < 3, `right tab after '${key}' ends at ${right}`);
+    }
+    // the Tab key inserts a tab and the caret stays after it
+    await s.press('\uE004');
+    await wait(200);
+    const afterKey = await s.exec("const p = document.querySelectorAll('#editor p')[1]; const sel = getSelection(); const n = sel.anchorNode; " +
+      "const el = n.nodeType === 1 ? n : n.parentElement; return [p.querySelectorAll('.ws-tab').length, !!el.closest('.ws-tab'), " +
+      "(() => { const r = sel.getRangeAt(0).cloneRange(); r.setStart(p, 0); return r.toString().endsWith('\\t'); })()]");
+    assert.deepEqual(afterKey, [2, false, true], `Tab key: ${afterKey}`);
+    // selected text keeps its colour (no white text on the selection)
+    assert.ok(await s.exec("return [...document.querySelectorAll('style')].some((x) => /\\.ws-doc ::selection[^}]*color: inherit/.test(x.textContent))"), 'selection colour');
     // paragraph dialog: keep with next, first line, borders
     await s.exec("const e = document.getElementById('editor'); e.innerHTML = '<p>Absatz eins</p>'; e.focus(); const r = document.createRange(); r.setStart(e.firstChild.firstChild, 2); r.collapse(true); getSelection().removeAllRanges(); getSelection().addRange(r);");
     await s.exec("document.querySelector('button[aria-label=\"Paragraph...\"]').click(); return 1");

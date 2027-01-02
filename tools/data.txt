@@ -1289,3 +1289,18 @@ Updates formulas, caption numbers and tables of figures|Aktualisiert Formeln, Be
 Washout|Ausgewaschen|Délavé|Sbiadito|Vervaagd|Desbotado|Decolorar
 Web (150 ppi)|Web (150 ppi)|Web (150 ppp)|Web (150 ppi)|Web (150 ppi)|Web (150 ppp)|Web (150 ppp)
 White frame with shadow|Weißer Rahmen mit Schatten|Cadre blanc avec ombre|Cornice bianca con ombra|Wit kader met schaduw|Moldura branca com sombra|Marco blanco con sombra
+Artistic effects|Künstlerische Effekte|Effets artistiques|Effetti artistici|Artistieke effecten|Efeitos artísticos|Efectos artísticos
+Blur|Weichzeichner|Flou|Sfocatura|Vervagen|Desfocar|Desenfoque
+Emboss|Prägung|Relief|Rilievo|Reliëf|Relevo|Relieve
+Glow:|Leuchten:|Lumière :|Alone:|Gloed:|Brilho:|Resplandor:
+Makes the plain background around the subject transparent|Macht den einfarbigen Hintergrund um das Motiv durchsichtig|Rend transparent l’arrière-plan uni autour du sujet|Rende trasparente lo sfondo uniforme intorno al soggetto|Maakt de effen achtergrond rond het onderwerp transparant|Torna transparente o fundo liso à volta do motivo|Hace transparente el fondo liso alrededor del motivo
+Mosaic|Mosaik|Mosaïque|Mosaico|Mozaïek|Mosaico|Mosaico
+No plain background found at the edges of the picture.|An den Rändern des Bildes wurde kein einfarbiger Hintergrund gefunden.|Aucun arrière-plan uni n’a été trouvé sur les bords de l’image.|Nessuno sfondo uniforme trovato ai bordi dell’immagine.|Geen effen achtergrond gevonden aan de randen van de afbeelding.|Não foi encontrado um fundo liso nas margens da imagem.|No se encontró un fondo liso en los bordes de la imagen.
+Pencil sketch|Bleistiftskizze|Esquisse au crayon|Schizzo a matita|Potloodschets|Esboço a lápis|Boceto a lápiz
+Picture effects|Bildeffekte|Effets d’image|Effetti immagine|Afbeeldingseffecten|Efeitos de imagem|Efectos de imagen
+Posterize|Tontrennung|Postériser|Posterizza|Posteriseren|Posterizar|Posterizar
+Reflection: full|Spiegelung: ganz|Réflexion : complète|Riflesso: completo|Weerspiegeling: volledig|Reflexo: completo|Reflejo: completo
+Reflection: half|Spiegelung: halb|Réflexion : moitié|Riflesso: metà|Weerspiegeling: half|Reflexo: metade|Reflejo: mitad
+Reflection: tight|Spiegelung: knapp|Réflexion : serrée|Riflesso: stretto|Weerspiegeling: smal|Reflexo: estreito|Reflejo: estrecho
+Remove background|Hintergrund entfernen|Supprimer l’arrière-plan|Rimuovi sfondo|Achtergrond verwijderen|Remover fundo|Quitar fondo
+Soft edges:|Weiche Kanten:|Bordures adoucies :|Bordi sfumati:|Zachte randen:|Margens suaves:|Bordes suaves:

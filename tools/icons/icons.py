@@ -385,6 +385,16 @@ I['grayscale'] = '<rect x="3" y="4" width="14" height="12" rx="1" fill="{bg}" st
 I['transparency'] = ('<rect x="2.5" y="2.5" width="15" height="15" rx="1" fill="{bg}" stroke="{fg}" stroke-width="1.3"/>'
                      '<path d="M2.5 2.5h5v5h-5zM12.5 2.5h5v5h-5zM7.5 7.5h5v5h-5zM2.5 12.5h5v5h-5zM12.5 12.5h5v5h-5z" fill="{fg}" fill-opacity=".35"/>')
 I['transparentcolor'] = PIC + '<path d="M13 17l5-5M16.5 10.5l2 2-1 1-2-2z" ' + A + '/>'
+# ---- 0.5.4: picture effects
+I['pictureeffects'] = ('<rect x="1.5" y="2.5" width="14" height="12" rx="2" fill="{ac}" fill-opacity=".3"/>' + PIC
+                       + '<path d="M15.5 12.5l.9 2.1 2.1.9-2.1.9-.9 2.1-.9-2.1-2.1-.9 2.1-.9z" fill="{ac}"/>')
+I['artisticeffects'] = (PIC + '<path d="M11.5 17.5l6-6-1.5-1.5-6 6-.5 2z" fill="{bg}" stroke="{ac}" stroke-width="1.2" stroke-linejoin="round"/>')
+I['softedges'] = ('<rect x="3" y="4" width="14" height="12" rx="1" fill="{ac}" fill-opacity=".15"/>'
+                  '<rect x="4.5" y="5.5" width="11" height="9" rx="1" fill="{ac}" fill-opacity=".3"/><rect x="6.5" y="7.5" width="7" height="5" fill="{ac}"/>')
+I['reflection'] = ('<rect x="4.5" y="2.5" width="11" height="8" rx="1" fill="{bg}" stroke="{fg}" stroke-width="1.3"/>'
+                   '<path d="M5 12.5h10v3H5z" fill="{fg}" fill-opacity=".3"/><path d="M5 16h10v1.5H5z" fill="{fg}" fill-opacity=".12"/>')
+I['removebackground'] = ('<path d="M2.5 2.5h5v5h-5zM12.5 2.5h5v5h-5zM7.5 7.5h5v5h-5zM2.5 12.5h5v5h-5zM12.5 12.5h5v5h-5z" fill="{fg}" fill-opacity=".2"/>'
+                         '<path d="M10 4c2.5 0 4 2 4 4.5S12 14 10 16c-2-2-4-5-4-7.5S7.5 4 10 4z" fill="{ac}" stroke="{fg}" stroke-width="1"/>')
 I['picturestyles'] = ('<rect x="2.5" y="2.5" width="15" height="15" rx="3" fill="{ac}" fill-opacity=".25"/>'
                       '<rect x="4.5" y="4.5" width="11" height="10" rx="2" fill="{bg}" stroke="{fg}" stroke-width="1.3"/>'
                       '<path d="M5 13l3-3 2 2 2-2 3 3" fill="none" stroke="{fg}" stroke-width="1.1"/>')

@@ -675,6 +675,12 @@ class RtfReader {
       case 'colortbl': s.dest = 'colortbl'; s.color = {}; return true;
       case 'stylesheet': s.dest = 'stylesheet'; return true;
       case 'info': s.dest = 'info'; return true;
+      case 'wstbltitle':
+        if (parentDest === 'skip') return false;
+        s.dest = name;
+        s.owner = true;
+        s.textBuf = '';
+        return true;
       case 'title': case 'author': case 'subject': case 'keywords': case 'bkmkstart':
         if (parentDest === 'skip' || (name !== 'bkmkstart' && parentDest !== 'info')) return false;
         s.dest = name;
@@ -831,6 +837,9 @@ class RtfReader {
         break;
       case 'title': case 'author': case 'subject': case 'keywords':
         this.properties[closing.dest] = closing.textBuf;
+        break;
+      case 'wstbltitle':
+        if (this.target.rowDef) this.target.rowDef.title = closing.textBuf.trim();
         break;
       case 'revtbl':
         this.revAuthors = this.revBuf.split(';').map((a) => a.trim());
@@ -1075,7 +1084,7 @@ class RtfReader {
       case 'math': case 'mmath':
         if (s.mathNode && s.mathNode.text.length < 10000) s.mathNode.text += str;
         return;
-      case 'title': case 'author': case 'subject': case 'keywords': case 'bkmkstart': case 'atrfstart': case 'atrfend': case 'atnauthor': case 'atnid': case 'atnref': case 'atndate': case 'atnparent':
+      case 'wstbltitle': case 'title': case 'author': case 'subject': case 'keywords': case 'bkmkstart': case 'atrfstart': case 'atrfend': case 'atnauthor': case 'atnid': case 'atnref': case 'atndate': case 'atnparent':
         if (s.textBuf.length < 1000) s.textBuf += str;
         return;
       default:
@@ -1451,6 +1460,8 @@ class RtfReader {
     if (!rows.length) return;
     const table = el('table');
     table.style.borderCollapse = 'collapse';
+    const title = rows.find((r) => r.def.title)?.def.title;
+    if (title) table.setAttribute('data-title', title.slice(0, 500));
     if (rows[0].def.center) {
       table.style.marginLeft = 'auto';
       table.style.marginRight = 'auto';
@@ -1560,6 +1571,16 @@ class RtfReader {
     if (pict.h > 0) img.setAttribute('height', String(Math.round(pict.h * TWIP_PX * (pict.sy || 100) / 100)));
     const alt = pict.props?.wzDescription || pict.props?.wzName;
     if (pict.props?.wzDescription) img.setAttribute('alt', alt.slice(0, 2000));
+    // the wrapping written by Words
+    const wrap = pict.props?.wsWrap;
+    if (/^(left|right|block|behind|front)$/.test(wrap || '')) {
+      img.dataset.wrap = wrap;
+      if (/^(left|center|right)$/.test(pict.props.wsAlign || '')) img.dataset.align = pict.props.wsAlign;
+      for (const [name, key] of [['wsOffsetX', 'offsetX'], ['wsOffsetY', 'offsetY']]) {
+        const v = parseInt(pict.props[name], 10);
+        if (Number.isFinite(v) && Math.abs(v) < 20000) img.dataset[key] = String(v);
+      }
+    }
     this.inline(img);
   }
 

@@ -156,8 +156,12 @@ export function drawShape({ kind, width, height, fill, fillColor, outline, outli
 
 const originals = new Map();  // src after a change → the original src
 
+const originalSizes = new Map();  // src after a change that grew the picture → its size before
+
 function remember(oldSrc, newSrc) {
   originals.set(newSrc, originals.get(oldSrc) || oldSrc);
+  if (originalSizes.has(oldSrc)) originalSizes.set(newSrc, originalSizes.get(oldSrc));
+  if (originalSizes.size > 40) originalSizes.delete(originalSizes.keys().next().value);
   // keep the memory small: only the last pictures
   if (originals.size > 40) originals.delete(originals.keys().next().value);
 }
@@ -169,6 +173,15 @@ export function hasOriginal(img) {
 export function resetPicture(img) {
   const original = originals.get(img.src);
   if (!original) return false;
+  const size = originalSizes.get(img.src);
+  if (size) {
+    for (const [name, value] of [['width', size.width], ['height', size.height]]) {
+      if (value === null) img.removeAttribute(name);
+      else img.setAttribute(name, value);
+    }
+    img.style.width = size.styleWidth;
+    img.style.height = size.styleHeight;
+  }
   img.src = original;
   return true;
 }
@@ -264,6 +277,264 @@ export async function recolor(img, mode, value) {
   }
   ctx.putImageData(data, 0, 0);
   replace(img, canvas);
+}
+
+// ---------------------------------------------------------------------------
+// Picture effects (Word's Picture Effects and Artistic Effects, Pages' shadow and reflection)
+// ---------------------------------------------------------------------------
+// Like the adjustments they are drawn into the pixels (PNG, so that the edges can be
+// transparent); "Reset picture" brings the original back.
+
+function newCanvas(w, h) {
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.max(1, Math.round(w));
+  canvas.height = Math.max(1, Math.round(h));
+  return { canvas, ctx: canvas.getContext('2d', { willReadFrequently: true }) };
+}
+
+// The size of an effect in pixels of the picture for a size in CSS pixels on the page.
+function scaleOf(img, image) {
+  const shown = img.width || Number(img.getAttribute('width')) || image.naturalWidth;
+  return shown > 0 ? image.naturalWidth / shown : 1;
+}
+
+// A glow of a colour around the picture (size: CSS pixels, 0 removes nothing: reset does).
+export async function glow(img, color = '#4472c4', size = 8) {
+  const image = await load(img.src);
+  const k = scaleOf(img, image);
+  const pad = Math.ceil(size * k * 1.6);
+  const w = image.naturalWidth;
+  const h = image.naturalHeight;
+  const { canvas, ctx } = newCanvas(w + pad * 2, h + pad * 2);
+  ctx.shadowColor = color;
+  ctx.shadowBlur = size * k;
+  // several passes make the glow as strong as Word's
+  for (let i = 0; i < 3; i++) ctx.drawImage(image, pad, pad);
+  ctx.shadowColor = 'transparent';
+  ctx.drawImage(image, pad, pad);
+  growSize(img, (w + pad * 2) / w, (h + pad * 2) / h);
+  replace(img, canvas, true);
+}
+
+// Soft edges: the picture fades out over size CSS pixels at its edges.
+export async function softEdges(img, size = 10) {
+  const { canvas, ctx, data } = await pixels(img);
+  const image = { naturalWidth: canvas.width };
+  const r = Math.max(1, size * scaleOf(img, image));
+  const w = canvas.width;
+  const h = canvas.height;
+  const d = data.data;
+  for (let y = 0; y < h; y++) {
+    const dy = Math.min(y + 0.5, h - y - 0.5);
+    for (let x = 0; x < w; x++) {
+      const dist = Math.min(x + 0.5, w - x - 0.5, dy);
+      if (dist >= r) continue;
+      const t = dist / r;
+      d[(y * w + x) * 4 + 3] *= t * t * (3 - 2 * t);
+    }
+  }
+  ctx.putImageData(data, 0, 0);
+  replace(img, canvas, true);
+}
+
+// A reflection below the picture (part: share of the height, 0.2 … 1; gap in CSS pixels).
+export async function reflection(img, part = 0.5, gap = 2) {
+  const image = await load(img.src);
+  const k = scaleOf(img, image);
+  const w = image.naturalWidth;
+  const h = image.naturalHeight;
+  const rh = Math.round(h * Math.max(0.1, Math.min(1, part)));
+  const g = Math.round(gap * k);
+  const { canvas, ctx } = newCanvas(w, h + g + rh);
+  ctx.drawImage(image, 0, 0);
+  // the mirrored picture, fading out
+  const { canvas: m, ctx: mc } = newCanvas(w, rh);
+  mc.save();
+  mc.scale(1, -1);
+  mc.drawImage(image, 0, -h);
+  mc.restore();
+  mc.globalCompositeOperation = 'destination-in';
+  const grad = mc.createLinearGradient(0, 0, 0, rh);
+  grad.addColorStop(0, 'rgba(0,0,0,0.5)');
+  grad.addColorStop(1, 'rgba(0,0,0,0)');
+  mc.fillStyle = grad;
+  mc.fillRect(0, 0, w, rh);
+  ctx.drawImage(m, 0, h + g);
+  growSize(img, 1, (h + g + rh) / h);
+  replace(img, canvas, true);
+}
+
+// The shown size grows with the canvas (glow and reflection add room around the picture).
+function growSize(img, fx, fy) {
+  if (!originalSizes.has(img.src)) {
+    originalSizes.set(img.src, { width: img.getAttribute('width'), height: img.getAttribute('height'),
+      styleWidth: img.style.width, styleHeight: img.style.height });
+  }
+  const w = Number(img.getAttribute('width')) || parseFloat(img.style.width) || 0;
+  const h = Number(img.getAttribute('height')) || parseFloat(img.style.height) || 0;
+  if (w) {
+    if (img.hasAttribute('width')) img.setAttribute('width', String(Math.round(w * fx)));
+    else img.style.width = `${Math.round(w * fx)}px`;
+  }
+  if (h) {
+    if (img.hasAttribute('height')) img.setAttribute('height', String(Math.round(h * fy)));
+    else img.style.height = `${Math.round(h * fy)}px`;
+  }
+}
+
+// Artistic effects: blur | pencil (a pencil sketch) | mosaic | posterize | emboss.
+export async function artistic(img, kind, amount = 50) {
+  const { canvas, ctx, data } = await pixels(img);
+  const w = canvas.width;
+  const h = canvas.height;
+  const d = data.data;
+  const src = new Uint8ClampedArray(d);
+  const at = (x, y, c) => src[(Math.min(h - 1, Math.max(0, y)) * w + Math.min(w - 1, Math.max(0, x))) * 4 + c];
+  const luma = (x, y) => 0.299 * at(x, y, 0) + 0.587 * at(x, y, 1) + 0.114 * at(x, y, 2);
+  switch (kind) {
+    case 'blur': {
+      // two box blurs (horizontal, vertical) come close to a Gaussian blur
+      const r = Math.max(1, Math.round(Math.min(w, h) * amount / 2000));
+      const tmp = new Float32Array(w * h * 4);
+      for (let y = 0; y < h; y++) {
+        for (let x = 0; x < w; x++) {
+          for (let c = 0; c < 4; c++) {
+            let sum = 0;
+            for (let i = -r; i <= r; i++) sum += at(x + i, y, c);
+            tmp[(y * w + x) * 4 + c] = sum / (r * 2 + 1);
+          }
+        }
+      }
+      for (let y = 0; y < h; y++) {
+        for (let x = 0; x < w; x++) {
+          for (let c = 0; c < 4; c++) {
+            let sum = 0;
+            for (let i = -r; i <= r; i++) sum += tmp[(Math.min(h - 1, Math.max(0, y + i)) * w + x) * 4 + c];
+            d[(y * w + x) * 4 + c] = sum / (r * 2 + 1);
+          }
+        }
+      }
+      break;
+    }
+    case 'pencil': {
+      // the edges (Sobel) as dark strokes on white paper
+      for (let y = 0; y < h; y++) {
+        for (let x = 0; x < w; x++) {
+          const gx = luma(x + 1, y - 1) + 2 * luma(x + 1, y) + luma(x + 1, y + 1) - luma(x - 1, y - 1) - 2 * luma(x - 1, y) - luma(x - 1, y + 1);
+          const gy = luma(x - 1, y + 1) + 2 * luma(x, y + 1) + luma(x + 1, y + 1) - luma(x - 1, y - 1) - 2 * luma(x, y - 1) - luma(x + 1, y - 1);
+          const v = 255 - Math.min(255, Math.hypot(gx, gy) * (0.5 + amount / 100));
+          const i = (y * w + x) * 4;
+          d[i] = d[i + 1] = d[i + 2] = v;
+        }
+      }
+      break;
+    }
+    case 'mosaic': {
+      const size = Math.max(2, Math.round(Math.min(w, h) * amount / 1500));
+      for (let by = 0; by < h; by += size) {
+        for (let bx = 0; bx < w; bx += size) {
+          const sum = [0, 0, 0, 0];
+          let n = 0;
+          for (let y = by; y < Math.min(h, by + size); y++) {
+            for (let x = bx; x < Math.min(w, bx + size); x++) {
+              for (let c = 0; c < 4; c++) sum[c] += src[(y * w + x) * 4 + c];
+              n++;
+            }
+          }
+          for (let y = by; y < Math.min(h, by + size); y++) {
+            for (let x = bx; x < Math.min(w, bx + size); x++) {
+              for (let c = 0; c < 4; c++) d[(y * w + x) * 4 + c] = sum[c] / n;
+            }
+          }
+        }
+      }
+      break;
+    }
+    case 'posterize': {
+      const levels = Math.max(2, Math.round(8 - amount / 20));
+      const step = 255 / (levels - 1);
+      for (let i = 0; i < d.length; i += 4) {
+        for (let c = 0; c < 3; c++) d[i + c] = Math.round(d[i + c] / step) * step;
+      }
+      break;
+    }
+    case 'emboss': {
+      for (let y = 0; y < h; y++) {
+        for (let x = 0; x < w; x++) {
+          const v = 128 + (luma(x + 1, y + 1) - luma(x - 1, y - 1)) * (1 + amount / 50);
+          const i = (y * w + x) * 4;
+          d[i] = d[i + 1] = d[i + 2] = Math.max(0, Math.min(255, v));
+        }
+      }
+      break;
+    }
+    default:
+      return;
+  }
+  ctx.putImageData(data, 0, 0);
+  replace(img, canvas);
+}
+
+// Removes the background (Word's "Remove Background", Pages' "Instant Alpha" for a plain
+// background): the area of colours like those at the edges of the picture, reached from the
+// edges, becomes transparent; its border is softened a little.
+export async function removeBackground(img, tolerance = 40) {
+  const { canvas, ctx, data } = await pixels(img);
+  const w = canvas.width;
+  const h = canvas.height;
+  const d = data.data;
+  // the colour of the background: the most frequent colour on the edges (in steps of 16)
+  const counts = new Map();
+  const edge = [];
+  for (let x = 0; x < w; x++) edge.push([x, 0], [x, h - 1]);
+  for (let y = 1; y < h - 1; y++) edge.push([0, y], [w - 1, y]);
+  for (const [x, y] of edge) {
+    const i = (y * w + x) * 4;
+    if (d[i + 3] < 16) continue;
+    const key = ((d[i] >> 4) << 8) | ((d[i + 1] >> 4) << 4) | (d[i + 2] >> 4);
+    counts.set(key, (counts.get(key) || 0) + 1);
+  }
+  if (!counts.size) return false;
+  const top = [...counts.entries()].sort((a, b) => b[1] - a[1])[0][0];
+  const bg = [((top >> 8) & 15) * 16 + 8, ((top >> 4) & 15) * 16 + 8, (top & 15) * 16 + 8];
+  const dist = (i) => Math.hypot(d[i] - bg[0], d[i + 1] - bg[1], d[i + 2] - bg[2]);
+  const tol = tolerance + 12;
+  // flood fill from the edges
+  const seen = new Uint8Array(w * h);
+  const stack = [];
+  for (const [x, y] of edge) {
+    const p = y * w + x;
+    if (!seen[p] && dist(p * 4) <= tol) {
+      seen[p] = 1;
+      stack.push(p);
+    }
+  }
+  let removed = 0;
+  while (stack.length) {
+    const p = stack.pop();
+    removed++;
+    const x = p % w;
+    const y = (p - x) / w;
+    for (const q of [x > 0 ? p - 1 : -1, x < w - 1 ? p + 1 : -1, y > 0 ? p - w : -1, y < h - 1 ? p + w : -1]) {
+      if (q < 0 || seen[q] || dist(q * 4) > tol) continue;
+      seen[q] = 1;
+      stack.push(q);
+    }
+  }
+  if (!removed || removed > w * h * 0.98) return false;
+  for (let p = 0; p < w * h; p++) {
+    if (seen[p]) {
+      d[p * 4 + 3] = 0;
+      continue;
+    }
+    // pixels next to the removed area: partly transparent by their likeness to the background
+    const x = p % w;
+    const near = (x > 0 && seen[p - 1]) || (x < w - 1 && seen[p + 1]) || (p >= w && seen[p - w]) || (p < w * (h - 1) && seen[p + w]);
+    if (near) d[p * 4 + 3] = Math.min(d[p * 4 + 3], Math.max(0, Math.min(255, (dist(p * 4) - tol) * 6 + 96)));
+  }
+  ctx.putImageData(data, 0, 0);
+  replace(img, canvas, true);
+  return true;
 }
 
 // Transparency of the whole picture (0 … 100 %): stored in the pixels (PNG).

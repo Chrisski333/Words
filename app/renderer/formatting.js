@@ -213,61 +213,129 @@ export function tabsToString(tabs) {
     .map((t) => `${round(t.pos)}${align[t.align] || 'l'}${leader[t.leader] || ''}`).join(' ');
 }
 
-// The tabs of the text as spans of their width (Word's tab stops; the web view only knows tabs
-// of a fixed width). Each tab character gets <span class="ws-tab" contenteditable="false">, a
-// helper that cleanForSave() removes again. With "only" only these blocks are laid out.
+// The tabs of the text (Word's tab stops; the web view only knows tabs of a fixed width). Each
+// tab character gets <span class="ws-tab">, an ordinary editable text span (the caret and the
+// arrow keys treat the tab as one character), whose CSS tab-size puts the next tab stop exactly at
+// the position of Word's stop: tab stops repeat every tab-size from the content edge of the block,
+// so a tab-size equal to the position of the stop ends the tab there. Only changed sizes are
+// written, so typing does not make the line jump.
 export function layoutTabs(root, only = null) {
   const blocks = new Set();
-  if (only) {
-    for (const b of only) blocks.add(b);
-  } else {
-    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
-      acceptNode: (n) => (n.data.includes('\t') ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP),
-    });
-    const wrap = [];
-    for (let n = walker.nextNode(); n; n = walker.nextNode()) {
-      if (n.parentElement?.classList.contains('ws-tab') && n.data === '\t') continue;
-      if (n.parentElement?.closest('pre, .ws-math, [contenteditable="false"]')) continue;
-      wrap.push(n);
-    }
-    for (const n of wrap) wrapTabs(n);
-    for (const tab of root.querySelectorAll('span.ws-tab')) {
-      const block = tab.parentElement?.closest('p, h1, h2, h3, h4, h5, h6, li, td, th, blockquote, div');
+  const scope = only ? [...only] : [root];
+  for (const container of scope) {
+    normalizeTabs(container);
+    for (const tab of container.querySelectorAll('span.ws-tab')) {
+      const block = blockOf(tab);
       if (block) blocks.add(block);
     }
+    if (only && container.matches?.(BLOCKS)) blocks.add(container);
   }
   for (const block of blocks) layoutBlock(block);
 }
 
-function wrapTabs(node) {
+const BLOCKS = 'p, h1, h2, h3, h4, h5, h6, li, td, th, blockquote, div';
+
+function blockOf(node) {
+  return (node.nodeType === Node.ELEMENT_NODE ? node : node.parentElement)?.closest(BLOCKS) || null;
+}
+
+// Every tab character in a span of its own, and every such span with nothing but the tab (text
+// typed at the end of a tab span goes into the span; an emptied span goes away). The caret stays.
+function normalizeTabs(container) {
   const sel = window.getSelection();
-  const caret = sel.rangeCount && sel.anchorNode === node ? sel.anchorOffset : -1;
-  const parts = node.data.split(/(\t)/).filter(Boolean);
-  const frag = document.createDocumentFragment();
-  let offset = 0;
-  let caretPoint = null;
-  for (const part of parts) {
-    let piece;
-    if (part === '\t') {
-      piece = document.createElement('span');
-      piece.className = 'ws-tab';
-      piece.contentEditable = 'false';
-      piece.textContent = '\t';
-    } else {
-      piece = document.createTextNode(part);
+  let caret = sel.rangeCount && sel.isCollapsed ? { node: sel.anchorNode, offset: sel.anchorOffset } : null;
+  let moved = false;
+  // WebKit's own tab spans (execCommand insertText with a tab): their content in their place
+  for (const apple of [...container.querySelectorAll('span.Apple-tab-span')]) {
+    if (caret && caret.node === apple) {
+      const kids = apple.childNodes;
+      caret = caret.offset > 0 && kids[caret.offset - 1] ? { after: kids[caret.offset - 1] } : kids[0] ? { before: kids[0] } : null;
+      moved = true;
+    } else if (caret && apple.contains(caret.node)) {
+      moved = true;
     }
-    frag.append(piece);
-    if (caret >= offset && caret <= offset + part.length && !caretPoint) {
-      caretPoint = part === '\t' ? { node: piece, after: caret > offset } : { node: piece, offset: caret - offset };
-    }
-    offset += part.length;
+    if (apple.childNodes.length) apple.replaceWith(...apple.childNodes);
+    else apple.remove();
   }
-  node.replaceWith(frag);
-  if (caretPoint) {
+  // spans that are no longer exactly one tab: their text back into the paragraph
+  for (const tab of [...container.querySelectorAll('span.ws-tab')]) {
+    if (tab.childNodes.length === 1 && tab.firstChild.nodeType === Node.TEXT_NODE && tab.firstChild.data === '\t') {
+      if (tab.isContentEditable === false && tab.contentEditable === 'false') tab.removeAttribute('contenteditable');
+      continue;
+    }
+    if (tab.hasAttribute('contenteditable')) tab.removeAttribute('contenteditable');
+    const text = tab.textContent;
+    const node = document.createTextNode(text);
+    if (caret && tab.contains(caret.node)) {
+      // the caret's offset in the span's text
+      const r = document.createRange();
+      r.setStart(tab, 0);
+      r.setEnd(caret.node, caret.offset);
+      caret = { node, offset: r.toString().length };
+      moved = true;
+    } else if (caret && caret.node === tab.parentNode) {
+      const index = [...tab.parentNode.childNodes].indexOf(tab);
+      if (caret.offset > index) caret = { node: tab.parentNode, offset: caret.offset };
+    }
+    tab.replaceWith(node);
+  }
+  // text with tabs: each tab in a span
+  const walker = document.createTreeWalker(container, NodeFilter.SHOW_TEXT, {
+    acceptNode: (n) => (n.data.includes('\t') ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP),
+  });
+  const wrap = [];
+  for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+    if (n.parentElement?.classList.contains('ws-tab')) continue;
+    if (n.parentElement?.closest('pre, .ws-math, [contenteditable="false"]')) continue;
+    wrap.push(n);
+  }
+  for (const n of wrap) {
+    const parts = n.data.split(/(\t)/).filter(Boolean);
+    const frag = document.createDocumentFragment();
+    let offset = 0;
+    let point = null;
+    for (const part of parts) {
+      let piece;
+      if (part === '\t') {
+        piece = document.createElement('span');
+        piece.className = 'ws-tab';
+        piece.textContent = '\t';
+      } else {
+        piece = document.createTextNode(part);
+      }
+      frag.append(piece);
+      if (caret && caret.node === n && !point && caret.offset >= offset && caret.offset <= offset + part.length) {
+        // after a tab: in the text after it (or after the span), never inside the span
+        if (part !== '\t') point = { node: piece, offset: caret.offset - offset };
+        else if (caret.offset === offset) point = { before: piece };
+        else if (caret.offset === offset + 1 && parts.length > 1 && offset + 1 < n.data.length) point = null;
+        else point = { after: piece };
+      }
+      offset += part.length;
+    }
+    const first = frag.firstChild;
+    const last = frag.lastChild;
+    n.replaceWith(frag);
+    if (caret && caret.after === n) caret = { after: last };
+    if (caret && caret.before === n) caret = { before: first };
+    if (caret && caret.node === n) {
+      moved = true;
+      caret = point;
+    }
+  }
+  // the caret never inside a tab span (typed text would go into it): before or after it
+  if (!moved && caret?.node) {
+    const inTab = (caret.node.nodeType === Node.TEXT_NODE ? caret.node.parentElement : caret.node)?.closest?.('span.ws-tab');
+    if (inTab && container.contains(inTab)) {
+      caret = caret.offset === 0 && caret.node !== inTab.parentNode ? { before: inTab } : { after: inTab };
+      moved = true;
+    }
+  }
+  if (moved && caret) {
     const r = document.createRange();
-    if (caretPoint.node.nodeType === Node.TEXT_NODE) r.setStart(caretPoint.node, caretPoint.offset);
-    else if (caretPoint.after) r.setStartAfter(caretPoint.node);
-    else r.setStartBefore(caretPoint.node);
+    if (caret.before) r.setStartBefore(caret.before);
+    else if (caret.after) r.setStartAfter(caret.after);
+    else r.setStart(caret.node, Math.min(caret.offset, caret.node.nodeType === Node.TEXT_NODE ? caret.node.data.length : caret.node.childNodes.length));
     r.collapse(true);
     sel.removeAllRanges();
     sel.addRange(r);
@@ -282,39 +350,54 @@ function columnLeft(block) {
 }
 
 function layoutBlock(block) {
-  const tabs = [...block.querySelectorAll('span.ws-tab')].filter((t) => t.parentElement.closest('p, h1, h2, h3, h4, h5, h6, li, td, th, blockquote, div') === block);
+  const tabs = [...block.querySelectorAll('span.ws-tab')].filter((t) => blockOf(t.parentNode) === block || t.parentElement.closest(BLOCKS) === block);
   if (!tabs.length) return;
+  const cs = getComputedStyle(block);
   const stops = parseTabs(block.closest('[data-tabs]')?.dataset.tabs);
-  const rtl = getComputedStyle(block).direction === 'rtl';
+  const rtl = cs.direction === 'rtl';
+  const rect = block.getBoundingClientRect();
   // the scale of the page view (transform) between client pixels and CSS pixels
-  const zoom = block.getBoundingClientRect().width / (block.offsetWidth || 1) || 1;
-  const left = columnLeft(block);
+  const zoom = rect.width / (block.offsetWidth || 1) || 1;
   const pt = 96 / 72;
+  const defaultPx = DEFAULT_TAB * pt;
+  // tab-size counts from the content edge of the block; the stops from the column
+  const contentLeft = rect.left + ((parseFloat(cs.borderLeftWidth) || 0) + (parseFloat(cs.paddingLeft) || 0)) * zoom;
+  const shift = (contentLeft - columnLeft(block)) / zoom;   // CSS pixels
   for (const tab of tabs) {
-    tab.style.width = '0px';
-    tab.removeAttribute('data-leader');
-  }
-  for (const tab of tabs) {
-    const rect = tab.getBoundingClientRect();
-    if (rtl) {
-      tab.style.width = `${DEFAULT_TAB * pt}px`;
-      continue;
-    }
-    const x = (rect.left - left) / zoom / pt;   // points from the column edge
-    const stop = stops.find((s) => s.pos > x + 0.5);
-    let width;
-    if (!stop) {
-      width = (Math.floor(x / DEFAULT_TAB) + 1) * DEFAULT_TAB - x;
-    } else {
-      width = stop.pos - x;
-      if (stop.align !== 'left') {
-        const follow = followingWidth(tab, stop.align === 'decimal') / zoom / pt;
-        width -= stop.align === 'center' ? follow / 2 : follow;
+    let size = defaultPx;
+    let leader = '';
+    if (!rtl && stops.length) {
+      // the start of the tab in CSS pixels from the content edge, and half a character (a tab
+      // shorter than that would reach the next multiple of tab-size)
+      const x = (tab.getClientRects()[0]?.left ?? tab.getBoundingClientRect().left) / zoom - contentLeft / zoom;
+      const em = parseFloat(getComputedStyle(tab).fontSize) || 16;
+      const min = x + em * 0.32 + 0.5;
+      const stop = stops.find((s) => s.pos * pt - shift > x + 0.75);
+      if (stop) {
+        let target = stop.pos * pt - shift;
+        if (stop.align !== 'left') {
+          const follow = followingWidth(tab, stop.align === 'decimal') / zoom;
+          target -= stop.align === 'center' ? follow / 2 : follow;
+        }
+        size = Math.max(target, min);
+        leader = stop.leader || '';
+      } else if (x < 0) {
+        size = defaultPx;
+      } else {
+        // after the last stop: Word's default stops (every 1.25 cm from the margin)
+        const next = (Math.floor((x + shift) / defaultPx) + 1) * defaultPx - shift;
+        size = Math.max(next, min);
       }
-      if (width < 0) width = 0;
-      if (stop.leader) tab.dataset.leader = stop.leader;
     }
-    tab.style.width = `${Math.max(0, width) * pt}px`;
+    const value = `${Math.round(size * 100) / 100}px`;
+    if (tab.style.tabSize !== value) {
+      tab.style.tabSize = value;
+      tab.style.setProperty('-moz-tab-size', value);
+    }
+    if ((tab.dataset.leader || '') !== leader) {
+      if (leader) tab.dataset.leader = leader;
+      else tab.removeAttribute('data-leader');
+    }
   }
 }
 
@@ -448,7 +531,7 @@ export const FORMATTING_CSS = `
 .ws-doc [data-fx~="emph-circle"] { -webkit-text-emphasis-style: open circle; text-emphasis-style: open circle; }
 .ws-doc [data-fx~="emph-disc"] { -webkit-text-emphasis-style: filled circle; text-emphasis-style: filled circle; }
 .ws-doc [data-fx~="emph-accent"] { -webkit-text-emphasis-style: filled sesame; text-emphasis-style: filled sesame; }
-.ws-doc span.ws-tab { display: inline-block; white-space: pre; overflow: hidden; position: relative; vertical-align: baseline; text-indent: 0; line-height: 1; }
+.ws-doc span.ws-tab { white-space: pre; position: relative; tab-size: ${DEFAULT_TAB}pt; }
 .ws-doc span.ws-tab[data-leader="dot"] { background: radial-gradient(circle, currentcolor 0.06em, transparent 0.075em) 0 100% / 0.33em 0.4em repeat-x; }
 .ws-doc span.ws-tab[data-leader="hyphen"] { background: linear-gradient(90deg, currentcolor 55%, transparent 55%) 0 70% / 0.5em 0.06em repeat-x; }
 .ws-doc span.ws-tab[data-leader="underscore"] { border-bottom: 0.06em solid currentcolor; }

@@ -9,6 +9,9 @@ import { FORMATTING_CSS } from './formatting.js';
 
 export const CONTENT_CSS = `
 .ws-doc { color: #000; counter-reset: ws-foot ws-end; overflow-wrap: break-word; }
+/* the selection as in Word: a light background, the text keeps its own colour (WebKit's default
+   turns some text white and leaves other text, e.g. under highlights, in its colour) */
+.ws-doc::selection, .ws-doc ::selection { background-color: rgba(0, 110, 230, 0.28); color: inherit; -webkit-text-fill-color: currentcolor; }
 .ws-doc p, .ws-doc h1, .ws-doc h2, .ws-doc h3, .ws-doc h4, .ws-doc h5, .ws-doc h6, .ws-doc pre, .ws-doc blockquote { margin-left: 0; margin-right: 0; }
 .ws-doc ul, .ws-doc ol { margin: 0 0 8pt; padding-left: var(--wsl-pad, 24pt); }
 .ws-doc li[data-marker] { list-style-type: none !important; }

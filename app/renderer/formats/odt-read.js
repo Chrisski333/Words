@@ -638,6 +638,8 @@ class OdtReader {
             const def = columnsFromOdt(child(props, 'columns'), (e, n) => attr(e, n));
             if (def) {
               def.balance = attr(props, 'dont-balance-text-columns') !== 'true';
+              // endnotes collected at the end of the section
+              if (children(props, 'notes-configuration').some((c) => attr(c, 'note-class') === 'endnote')) this.noteFormats.endPos = 'section';
               const div = el('div');
               div.className = 'ws-columns';
               div.dataset.columns = columnsToString(def);
@@ -1242,6 +1244,12 @@ class OdtReader {
     }
     const title = child(node, 'title')?.textContent.trim();
     if (title) table.setAttribute('data-title', title.slice(0, 500));
+    const WS = 'urn:padoffice:wordspace:1.0';
+    const wsStyle = node.getAttributeNS(WS, 'table-style');
+    if (/^[a-z]+(-[a-z]+)?$/.test(wsStyle || '')) {
+      table.setAttribute('data-table-style', wsStyle);
+      table.setAttribute('data-table-look', (node.getAttributeNS(WS, 'table-look') || '').replace(/[^a-zA-Z ]/g, '').slice(0, 100));
+    }
     const columns = [];
     const rows = [];
     const collect = (parent, header) => {

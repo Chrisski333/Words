@@ -361,7 +361,7 @@ class OdtWriter {
       if (isSection(node) && depth === 0 && !context.inNote) {
         // A section with text columns.
         const def = parseColumns(node.dataset.columns);
-        const style = this.auto('section', 'Sect', odtSectionProps(def));
+        const style = this.auto('section', 'Sect', odtSectionProps(def, cleanNoteFormats(this.doc.noteFormats || {}).endPos === 'section'));
         this.sectionCount = (this.sectionCount || 0) + 1;
         out += `<text:section text:style-name="${style}" text:name="Section${this.sectionCount}">` +
           `${await this.blocks(node, 0, context)}</text:section>`;
@@ -627,7 +627,10 @@ class OdtWriter {
     else tp += ' table:align="left"';
     if (pageBreak) tp += ' fo:break-before="page"';
     const tableStyle = this.auto('table', 'Table', `<style:table-properties ${tp}/>`);
-    let xml = `<table:table table:name="Table${n}" table:style-name="${tableStyle}">`;
+    // the table style of Words (the cells carry its look; ODF has no such styles of Word)
+    const wsStyle = /^[a-z]+(-[a-z]+)?$/.test(table.getAttribute('data-table-style') || '')
+      ? ` ws:table-style="${table.getAttribute('data-table-style')}" ws:table-look="${esc(table.getAttribute('data-table-look') || '')}"` : '';
+    let xml = `<table:table table:name="Table${n}" table:style-name="${tableStyle}"${wsStyle}>`;
     const title = table.getAttribute('data-title');
     if (title) xml += `<table:title>${esc(title)}</table:title>`;
     for (const w of widths) {

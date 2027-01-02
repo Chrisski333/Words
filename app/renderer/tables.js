@@ -325,6 +325,43 @@ function mix(hex, amount) {
   return `#${ch.map((c) => c.toString(16).padStart(2, '0')).join('')}`;
 }
 
+// Word's built-in table styles for ours (the colours are Office's accents 1–6): written as the
+// style of the table in DOCX, so that Word shows its name; read back from Word's names.
+const WORD_ACCENTS = { blue: 1, orange: 2, gray: 3, gold: 4, teal: 5, green: 6 };
+const WORD_FAMILIES = {
+  light: ['GridTable1Light', 'Grid Table 1 Light'], list: ['ListTable3', 'List Table 3'],
+  gridcolor: ['GridTable4', 'Grid Table 4'], dark: ['GridTable5Dark', 'Grid Table 5 Dark'],
+};
+
+export function wordTableStyle(id) {
+  if (id === 'grid') return { id: 'TableGrid', name: 'Table Grid' };
+  if (id === 'plain') return { id: 'PlainTable1', name: 'Plain Table 1' };
+  if (id === 'simple') return { id: 'TableSimple1', name: 'Table Simple 1' };
+  const [family, color] = String(id || '').split('-');
+  const w = WORD_FAMILIES[family];
+  const n = WORD_ACCENTS[color];
+  if (!w || !n) return null;
+  return { id: `${w[0]}-Accent${n}`, name: `${w[1]} Accent ${n}` };
+}
+
+// Our style for the style of a Word table (its id or name, e.g. "GridTable4-Accent1",
+// "Grid Table 4 Accent 1", older "Light Shading Accent 1"); null for plain or unknown styles.
+export function tableStyleFromWord(idOrName) {
+  const key = String(idOrName || '').replace(/[\s_-]+/g, '').toLowerCase();
+  if (!key || key === 'tablegrid' || key === 'normaltable' || key === 'tablenormal') return null;
+  if (/^plaintable\d/.test(key)) return 'plain';
+  if (/^tablesimple\d/.test(key)) return 'simple';
+  const accent = /accent(\d)$/.exec(key);
+  const color = accent ? Object.keys(WORD_ACCENTS).find((c) => WORD_ACCENTS[c] === Number(accent[1])) || 'blue' : 'gray';
+  const base = key.replace(/accent\d$/, '');
+  let family = null;
+  if (/^(gridtable|listtable)[12]light|^(gridtable|listtable)2|^lightshading|^lightlist|^lightgrid/.test(base)) family = 'light';
+  else if (/^listtable[34]|^mediumshading|^mediumlist/.test(base)) family = 'list';
+  else if (/^gridtable[34]|^mediumgrid/.test(base)) family = 'gridcolor';
+  else if (/^(gridtable|listtable)[567]|^darklist|^colorful/.test(base)) family = 'dark';
+  return family ? `${family}-${color}` : null;
+}
+
 export function tableLook(table) {
   const raw = table?.getAttribute('data-table-look');
   if (raw === null || raw === undefined) return [...DEFAULT_LOOK];

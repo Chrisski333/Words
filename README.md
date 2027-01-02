@@ -1,4 +1,4 @@
-# AUTEVICO Bureau Words 0.5.3
+# AUTEVICO Bureau Words 0.5.4
 
 **AUTEVICO Bureau Words** (kurz **Words**) ist die Textverarbeitung von **AUTEVICO Bureau**. Die
 Oberfläche ist in HTML und JavaScript geschrieben, das Programm darum herum in Rust mit
@@ -6,7 +6,7 @@ Oberfläche ist in HTML und JavaScript geschrieben, das Programm darum herum in 
 werden vorbereitet. Words ist der Nachfolger von WordSpace (Electron) und TextPAD (C++/Qt) und
 liest deren Dateien. Lizenz: GNU General Public License v3 oder neuer.
 
-> **Status:** Version 0.5.3 (frühe Entwicklungsversion). Funktionen und Oberfläche entsprechen
+> **Status:** Version 0.5.4 (frühe Entwicklungsversion). Funktionen und Oberfläche entsprechen
 > WordSpace 0.3.2; was noch fehlt, steht unter „Noch offen“.
 
 ## Starten und bauen
@@ -80,7 +80,7 @@ Vordergrund- und Monochrom-Ebene sowie rundem Symbol, iOS randlos ohne Transpare
 Akzentfarbe der Oberfläche ist das dunklere Grün `#00853a` (ausreichender Kontrast für weiße
 Schrift), im dunklen Design `#00cc66`.
 
-## Funktionen (Stand 0.5.3)
+## Funktionen (Stand 0.5.4)
 
 | Bereich | Stand |
 |---|---|
@@ -144,6 +144,7 @@ Schrift), im dunklen Design `#00cc66`.
 | Export als LaTeX (Datei → Als LaTeX exportieren): `.tex`-Datei für pdfLaTeX, XeLaTeX und LuaLaTeX oder ZIP-Archiv mit den Bildern (z. B. für Overleaf) – Seitenformat und Ränder, Sprache (babel), Überschriften mit der Nummerierung des Dokuments, Zeichen- und Absatzformat, Listen mit ihren Zahlenformaten, Tabellen mit verbundenen Zellen und Zellfarben, Bilder, Links und Textmarken, Fuß- und Endnoten mit ihren Optionen, Formeln, Textspalten, Textfelder, Initialen, Inhaltsverzeichnis, Kopf- und Fußzeile mit Seitenzahlen, Wasserzeichen, Seitenfarbe und Dokumenteigenschaften; seit 0.5.3 auch Bilder in allen Formaten (umgewandelt in PNG, mit Bildformatvorlage), Textumfluss (`wrapfig`), Beschriftungen und Abbildungsverzeichnisse, Tabstopps (`tabto`), Kommentare am Rand (`marginnote`), Änderungsverfolgung mit Autoren (`changes`), Zeicheneffekte und Schriftarten (XeLaTeX/LuaLaTeX) | umgesetzt (0.5.2; Erweiterungen 0.5.3) |
 | Tabellen wie in Word, Writer und Pages (0.5.3): **Tabellenformatvorlagen** (Kontext-Tab *Tabelle* → Tabellenformatvorlagen: Tabellenraster, einfache Tabellen sowie *Hell*, *Liste*, *Gitternetz* und *Dunkel* in sechs Farben, mit Vorschau) und **Optionen** Kopfzeile, Ergebniszeile, gebänderte Zeilen und Spalten, erste und letzte Spalte; **Tabelleneigenschaften** (Ausrichtung links/zentriert/rechts, Einzug, bevorzugte Breite, Zellenbegrenzungen, „Zeilenwechsel auf Seiten zulassen“, Alternativtext/Titel); **AutoAnpassen** (an Inhalt, an Fenster, feste Spaltenbreite), Zeilen und Spalten gleichmäßig verteilen, Tabelle teilen und löschen; Menü **Rahmenlinien** für Zellen (alle, außen, innen, je Seite, keine); **Text in Tabelle** und **Tabelle in Text** umwandeln (Tabstopps, Semikolons, Kommas, Absatzmarken oder eigenes Zeichen); **Formeln** in Zellen wie in Word (`=SUM(ABOVE)`, `AVERAGE`, `MIN`, `MAX`, `COUNT`, `PRODUCT`, `ABS`, `ROUND`, `INT`, Bezüge wie `A1:B3`, LEFT/RIGHT/BELOW, Zahlenformate) mit **Felder aktualisieren** (F9); alles in `.wsd`/`.txtp`, DOCX (Tabellenformat als Zellformat, `w:jc`, `w:tblInd`, `w:tblLayout`, `w:tblCellMar`, `w:tblLook`, `w:tblCaption`, `w:cantSplit`, Formeln als `=`-Felder), ODT und RTF | umgesetzt (0.5.3) |
 | Bilder wie in Word, Writer und Pages (0.5.3): Kontext-Tab *Bild* mit **Korrekturen** (Helligkeit, Kontrast, Schärfen und Weichzeichnen), **Farbe** (Graustufen, Sepia, Ausgewaschen, Schwarzweiß, Sättigung, Einfärben), **Transparenz** und **transparente Farbe bestimmen**, **Bild ändern** (Größe und Format bleiben), **Bild zurücksetzen**, **Als Bild speichern**; **Bildformatvorlagen** (Rahmen dünn/einfach/dick/weiß mit Schatten, abgerundete Ecken, weicher Schatten, Oval, Akzentrahmen), **Bildrahmen** (Linie, Breite, Farbe); **Auf Form zuschneiden** (Ellipse, abgerundetes Rechteck, Dreieck, Raute, Sechseck); Dialog **Größe** (Höhe, Breite, Skalierung, Seitenverhältnis sperren, Originalgröße); Textumfluss **oben und unten** und **Position** (links, zentriert, rechts); **Alternativtext** (mit „Als dekorativ markieren“); **Bilder komprimieren** (E-Mail 96, Web 150, Druck 220 ppi, ein Bild oder alle) | umgesetzt (0.5.3) |
+| Überarbeitung 0.5.4: **Tabulatoren** – der Cursor bleibt neben und zwischen Tabulatoren sichtbar, die Pfeiltasten überspringen einen Tabulator wie ein Zeichen, beim Tippen vor zentrierten, rechten und dezimalen Tabstopps springt der Text nicht mehr, die Tab-Taste setzt den Cursor hinter den neuen Tabulator; **Markierung** – markierter Text behält seine Farbe (kein Wechsel zwischen Original und Weiß); **Verschieben mit der Maus** – die Einfügelinie folgt der Maus ruckelfrei, am Fensterrand wird automatisch gescrollt, ein kleines Ziehbild statt eines großen Abbilds; **Bildeffekte** (Bild → Bildeffekte): Leuchten in fünf Farben, weiche Kanten, Spiegelung; **künstlerische Effekte** (Weichzeichner, Bleistiftskizze, Mosaik, Tontrennung, Prägung); **Hintergrund entfernen** (einfarbiger Hintergrund wird durchsichtig); Tabellenformatvorlagen in DOCX unter Words Namen (z. B. „Grid Table 4 Accent 6“) und zurückgelesen, auch aus ODT; RTF speichert Tabellentitel und Umfluss/Position von Bildern; LaTeX setzt zentrierte, rechte und dezimale Tabstopps richtig und kurze Absätze neben ein umflossenes Bild | umgesetzt (0.5.4) |
 | Beschriftungen und Verzeichnisse (Verweise → Beschriftungen): **Beschriftung einfügen** für Abbildungen, Tabellen und Formeln (Bezeichnung, Nummernformat 1/A/a/I/i, Position über oder unter dem Element, Bezeichnung weglassen) mit automatischer Nummerierung; **Abbildungsverzeichnis** (Abbildungen, Tabellen oder Formeln, mit Seitenzahlen, wird mit F9 aktualisiert); gespeichert als `SEQ`-Felder in DOCX und RTF, als `text:sequence` in ODT | umgesetzt (0.5.3) |
 | Mobile Geräte: Oberfläche für Touch und schmale Bildschirme (Menüband scrollt, Seite in Seitenbreite, sichere Bereiche bei Notch und Home-Indikator), Dateien über die Dateiauswahl des Systems | vorbereitet (0.4.0; noch nicht auf Geräten erprobt) |
 
@@ -170,17 +171,16 @@ Schrift), im dunklen Design `#00cc66`.
   „mindestens“ (wird als „genau“ behandelt), Bundsteg und gespiegelte Ränder, gedrehter oder
   vertikaler Text, Bild-Wasserzeichen und Effektrahmen (ClipArt-Seitenränder)
 - Noten: Endnoten „am Ende des Abschnitts“ stehen am Ende ihres Spaltenabschnitts (Words kennt keine
-  anderen Abschnitte); „unterhalb des Textes“ und „Abschnittsende“ speichert ODT mit eigenen
-  Attributen (LibreOffice zeigt dort Fußnoten am Seitenende und Endnoten am Dokumentende)
-- LaTeX-Export: zentrierte und dezimale Tabstopps werden wie linke gesetzt; Zeicheneffekte werden
-  angenähert (Kontur, Schatten und Relief mit `contour`, Betonungszeichen als Unterstreichung);
-  eigene Schriftarten nur mit XeLaTeX/LuaLaTeX und wenn sie installiert sind; Absätze, die kürzer als
-  ein umflossenes Bild sind, stehen neben dem Bild nicht, sondern darunter
-- Tabellen und Bilder: Tabellenformatvorlagen werden beim Speichern als Zellformat geschrieben (Word
-  und Writer zeigen sie richtig, kennen aber nicht die Vorlage); abgerundete Ecken und ovale Bilder
-  werden in ODT, RTF und LaTeX in das Bild gerechnet; RTF speichert weder Tabellentitel noch die
-  Position eines Bildes mit Umfluss oben und unten; Bildeffekte wie Leuchten, 3D-Drehung, künstlerische
-  Effekte und Freistellen fehlen
+  anderen Abschnitte); ODT speichert sie zusätzlich in den Abschnitten mit Spalten
+  (`text:notes-configuration`), „unterhalb des Textes“ nur mit einem eigenen Attribut
+- LaTeX-Export: Zeicheneffekte werden angenähert (Kontur, Schatten und Relief mit `contour`,
+  Betonungszeichen als Unterstreichung); eigene Schriftarten nur mit XeLaTeX/LuaLaTeX und wenn sie
+  installiert sind; ein Tabstopp mit Formatierung im Text dahinter wird wie ein linker gesetzt
+- Tabellen und Bilder: Writer kennt die Tabellenformatvorlagen nicht (das Aussehen steht in den
+  Zellen); RTF speichert die Vorlage nicht, Tabellentitel und Bildumfluss nur mit eigenen Angaben, die
+  andere Programme übergehen; abgerundete Ecken und ovale Bilder werden in ODT, RTF und LaTeX in das
+  Bild gerechnet, Bildeffekte in allen Formaten; „Hintergrund entfernen“ erkennt nur einfarbige
+  Hintergründe (keine Motiverkennung wie in Word); 3D-Drehung fehlt
 - Ziehen von Text: der automatische UI-Test kann das Ablegen der Web-Ansicht nicht auslösen
   (WebDriver); geprüft werden die Ereignisse einzeln
 - Linux-Pakete (DEB, RPM, AppImage) werden nicht signiert

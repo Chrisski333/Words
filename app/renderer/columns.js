@@ -476,7 +476,7 @@ export function columnsFromDocx(cols, attrOf) {
 }
 
 // The section style of ODF (inside <style:style style:family="section">).
-export function odtSectionProps(def) {
+export function odtSectionProps(def, endnotesHere = false) {
   const half = (def.gap / 2).toFixed(2);
   let xml = `<style:section-properties text:dont-balance-text-columns="${def.balance ? 'false' : 'true'}">` +
     `<style:columns fo:column-count="${def.count}" fo:column-gap="${def.gap.toFixed(2)}mm">`;
@@ -484,7 +484,10 @@ export function odtSectionProps(def) {
   def.widths.forEach((w, i) => {
     xml += `<style:column style:rel-width="${Math.round(w * 100)}*" fo:start-indent="${i ? half : '0.00'}mm" fo:end-indent="${i < def.count - 1 ? half : '0.00'}mm"/>`;
   });
-  return xml + '</style:columns></style:section-properties>';
+  xml += '</style:columns>';
+  // the endnotes of the section at its end (ODF: a notes configuration of the section)
+  if (endnotesHere) xml += '<text:notes-configuration text:note-class="endnote"/>';
+  return xml + '</style:section-properties>';
 }
 
 // The definition of a <style:columns> element of ODF (null for one column).

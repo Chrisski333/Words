@@ -539,6 +539,8 @@ ${rest}`;
     for (let r = 0; r < grid.rows; r++) {
       let def = `\\trowd\\trgaph60\\trleft${left}${center ? '\\trqc' : right ? '\\trqr' : ''}${r < headerRows ? '\\trhdr' : ''}${padding}`;
       if (rows[r]?.style.breakInside === 'avoid') def += '\\trkeep';
+      // the title of the table (alternative text): a destination of Words, skipped by others
+      if (r === 0 && table.getAttribute('data-title')) def += `{\\*\\wstbltitle ${rtfText(table.getAttribute('data-title'))}}`;
       const h = parseFloat(rows[r]?.style.height);
       if (h) def += `\\trrh${Math.round(h * PX_TWIPS)}`;
       let x = left / PX_TWIPS;
@@ -688,8 +690,21 @@ ${rest}`;
     }
     const nw = baked ? w : img.naturalWidth || w;
     const nh = baked ? h : img.naturalHeight || h;
+    // the alternative text, and the wrapping of the picture as properties of Words (other
+    // programs ignore them and show the picture in the line)
     const alt = img.getAttribute('alt');
-    const props = alt ? `{\\*\\picprop{\\sp{\\sn wzDescription}{\\sv ${rtfText(alt)}}}}` : '';
+    const sp = (name, value) => `{\\sp{\\sn ${name}}{\\sv ${value}}}`;
+    let pp = alt ? sp('wzDescription', rtfText(alt)) : '';
+    const wrap = img.dataset.wrap;
+    if (wrap && wrap !== 'inline' && /^(left|right|block|behind|front)$/.test(wrap)) {
+      pp += sp('wsWrap', wrap);
+      if (img.dataset.align && /^(left|center|right)$/.test(img.dataset.align)) pp += sp('wsAlign', img.dataset.align);
+      for (const [key, name] of [['offsetX', 'wsOffsetX'], ['offsetY', 'wsOffsetY']]) {
+        const v = Math.round(Number(img.dataset[key]));
+        if (Number.isFinite(v) && v) pp += sp(name, v);
+      }
+    }
+    const props = pp ? `{\\*\\picprop${pp}}` : '';
     return `{\\*\\shppict{\\pict${props}\\pngblip\\picw${Math.round(nw)}\\pich${Math.round(nh)}\\picwgoal${Math.round(w * PX_TWIPS)}\\pichgoal${Math.round(h * PX_TWIPS)}\n${hex}}}`;
   }
 

@@ -27,6 +27,7 @@ import { FormatError, cleanProperties } from './txtp.js';
 import { THICK_LINE, underlineCss } from './docx-write.js';
 import { t } from '../i18n.js';
 import { fieldInstruction, fieldSpan } from '../captions.js';
+import { applyTableStyle, tableStyleFromWord } from '../tables.js';
 
 const MAX_DEPTH = 16;
 const MAX_ELEMENTS = 2_000_000;
@@ -1428,7 +1429,36 @@ class DocxReader {
     }
     if (thead.rows.length) table.append(thead);
     table.append(tbody);
+    this.tableStyle(table, tblPr);
     return table;
+  }
+
+  // A table style of Word that Words knows (Grid Table 4 Accent 1, …): the table gets it, with
+  // its options (tblLook); shading set on cells themselves stays.
+  tableStyle(table, tblPr) {
+    const id = val(tblPr, 'tblStyle');
+    if (!id) return;
+    const name = val(this.rawStyle(id), 'name');
+    const ours = tableStyleFromWord(id) || tableStyleFromWord(name);
+    if (!ours) return;
+    const lookEl = child(tblPr, 'tblLook');
+    const flag = (name2, bit) => {
+      const v = attr(lookEl, name2);
+      if (v !== null && v !== undefined) return v === '1' || v === 'true' || v === 'on';
+      const hex = parseInt(attr(lookEl, 'val') || '', 16);
+      return Number.isFinite(hex) ? (hex & bit) !== 0 : null;
+    };
+    const look = [];
+    if (flag('firstRow', 0x20) ?? true) look.push('header');
+    if (flag('lastRow', 0x40)) look.push('total');
+    if (!(flag('noHBand', 0x200) ?? false)) look.push('banded');
+    if (flag('firstColumn', 0x80) ?? true) look.push('first');
+    if (flag('lastColumn', 0x100)) look.push('last');
+    if ((flag('noVBand', 0x400) ?? true) === false) look.push('bandedColumns');
+    const cells = [...table.querySelectorAll('td, th')];
+    const own = cells.map((c) => c.style.backgroundColor);
+    applyTableStyle(table, ours, look);
+    cells.forEach((c, i) => { if (own[i]) c.style.backgroundColor = own[i]; });
   }
 
   // Whether the table has visible borders (its own or those of its style).

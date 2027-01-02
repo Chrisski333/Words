@@ -251,6 +251,29 @@ class LatexWriter {
         cmd = { dot: '\\dotfill{}', hyphen: '\\leaders\\hbox to 0.6em{\\hss-\\hss}\\hfill{}', underscore: '\\hrulefill{}' }[stop.leader] || '\\hfill{}';
       } else {
         cmd = `\\tabto{${round(stop.pos)}pt}`;
+        // centred, right and decimal stops: the text up to the next tab in a box of no width
+        // at the stop, centred on it or ending there (at the decimal separator)
+        const seg = parts[i];
+        const balanced = seg && [...seg].reduce((d, c) => (d < 0 ? d : d + (c === '{' ? 1 : c === '}' ? -1 : 0)), 0) === 0;
+        if (balanced && stop.align === 'center') {
+          out += `${cmd}\\makebox[0pt][c]{${seg}}`;
+          continue;
+        }
+        if (balanced && stop.align === 'right') {
+          out += `${cmd}\\makebox[0pt][r]{${seg}}`;
+          continue;
+        }
+        if (balanced && stop.align === 'decimal') {
+          const m = /^([^{}\\]*?\d)([.,]\d[^{}\\]*)$/.exec(seg);
+          if (m) {
+            out += `${cmd}\\makebox[0pt][r]{${m[1]}}${m[2]}`;
+            continue;
+          }
+          if (/^[^{}\\]*\d[^{}\\]*$/.test(seg)) {
+            out += `${cmd}\\makebox[0pt][r]{${seg}}`;
+            continue;
+          }
+        }
       }
       out += cmd + parts[i];
     }
@@ -288,6 +311,12 @@ class LatexWriter {
         const chars = (img.closest('p, li, h1, h2, h3, h4, h5, h6')?.textContent || '').trim().length;
         const textLines = chars * 5.2 / Math.max(40, this.textWidth - w - 8);
         if (textLines < lines) {
+          // the paragraph beside the picture in two boxes side by side (paragraph())
+          const para = img.closest('p');
+          if (para && para === this.sidePara && !this.sideImage) {
+            this.sideImage = { graphic, width: w, side: img.dataset.wrap };
+            return '';
+          }
           const env = img.dataset.wrap === 'left' ? 'flushleft' : 'flushright';
           return `\n\\begin{${env}}\n${graphic}\n\\end{${env}}\n`;
         }
@@ -514,7 +543,12 @@ class LatexWriter {
         if (estimate < lines) this.afterDrop = `\\par\\vspace*{${lines - estimate}\\baselineskip}`;
       }
     }
-    if (!text) text = this.inline(p);
+    if (!text) {
+      this.sidePara = p;
+      this.sideImage = null;
+      text = this.inline(p);
+      this.sidePara = null;
+    }
     text = this.tabs(text, p);
     text = text.replace(/(\\\\\n)+$/, '').trim();
     if (this.afterDrop) {
@@ -523,6 +557,15 @@ class LatexWriter {
     }
     let before = '';
     if (s.breakBefore === 'page' || s.pageBreakBefore === 'always') before = '\\newpage\n';
+    if (this.sideImage) {
+      // a short paragraph beside a wrapped picture: picture and text as two minipages
+      const { graphic, width, side } = this.sideImage;
+      this.sideImage = null;
+      const pic = `\\begin{minipage}[t]{${round(width)}pt}\\vspace{0pt}\\centering ${graphic}\\end{minipage}`;
+      const body = `\\begin{minipage}[t]{\\dimexpr\\linewidth-${round(width + 12)}pt\\relax}\\vspace{0pt}${text}\\end{minipage}`;
+      const after2 = s.breakAfter === 'page' || s.pageBreakAfter === 'always' ? '\n\\newpage' : '';
+      return `${before}\\par\\noindent ${side === 'left' ? `${pic}\\hfill ${body}` : `${body}\\hfill ${pic}`}\\par\\medskip\n\n${after2}`;
+    }
     const after = s.breakAfter === 'page' || s.pageBreakAfter === 'always' ? '\n\\newpage' : '';
     if (!text) return `${before}\\medskip\n\n${after}`;
     switch (p.dataset.style) {

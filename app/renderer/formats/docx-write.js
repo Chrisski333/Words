@@ -7,7 +7,7 @@
 // as PNG in word/media. Footnotes, endnotes, headers and footers (with PAGE and NUMPAGES fields),
 // the page setup and the paragraph styles are written as well.
 
-import { cellTextFormat, tableLook } from '../tables.js';
+import { cellTextFormat, tableLook, wordTableStyle } from '../tables.js';
 import { fieldInstruction } from '../captions.js';
 import { pictureStyleOf } from '../images.js';
 import { docxCols, sectionGroups } from '../columns.js';
@@ -546,7 +546,10 @@ class DocxWriter {
     if (table.style.width?.endsWith('%')) tblW = `<w:tblW w:w="${Math.round(parseFloat(table.style.width) * 50)}" w:type="pct"/>`;
     else if (table.style.width?.endsWith('px')) tblW = `<w:tblW w:w="${twips(parseFloat(table.style.width))}" w:type="dxa"/>`;
     const border = (side) => hasBorder ? `<w:${side} w:val="single" w:sz="${sz}" w:space="0" w:color="${borderColor}"/>` : `<w:${side} w:val="nil"/>`;
-    let xml = `<w:tbl><w:tblPr><w:tblStyle w:val="TableGrid"/>${tblW}` +
+    // the table style under Word's name (the look of the cells is also written to the cells)
+    const wordStyle = wordTableStyle(table.getAttribute('data-table-style'));
+    if (wordStyle && wordStyle.id !== 'TableGrid') (this.tableStyles ||= new Map()).set(wordStyle.id, wordStyle.name);
+    let xml = `<w:tbl><w:tblPr><w:tblStyle w:val="${wordStyle ? wordStyle.id : 'TableGrid'}"/>${tblW}` +
       (jc ? `<w:jc w:val="${jc}"/>` : '') +
       `<w:tblBorders>${['top', 'left', 'bottom', 'right', 'insideH', 'insideV'].map(border).join('')}</w:tblBorders>` +
       `${indent}<w:tblLayout w:type="${ts.tableLayout === 'fixed' || !ts.width || ts.width !== 'auto' ? 'fixed' : 'autofit'}"/>` +
@@ -866,7 +869,7 @@ class DocxWriter {
     zip.add('docProps/app.xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/extended-properties"><Application>Words</Application></Properties>');
     zip.add('word/document.xml', documentXml);
     zip.add('word/_rels/document.xml.rels', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${rels}</Relationships>`);
-    zip.add('word/styles.xml', stylesXml(doc.styles, this.lang));
+    zip.add('word/styles.xml', stylesXml(doc.styles, this.lang, this.tableStyles));
     zip.add('word/settings.xml', settingsXml(hf, formats, doc.trackChanges, doc.page));
     zip.add('word/numbering.xml', this.numberingXml());
     if (this.picBullets?.length) {
@@ -1109,7 +1112,7 @@ function styleXml(s) {
     `${quick}<w:pPr>${pPr}</w:pPr><w:rPr>${rPr}</w:rPr></w:style>`;
 }
 
-function stylesXml(styles, lang) {
+function stylesXml(styles, lang, tableStyles = null) {
   const normal = styles.get('normal');
   const font = esc(normal.family || 'Calibri');
   let xml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<w:styles ${NS}>` +
@@ -1120,6 +1123,11 @@ function stylesXml(styles, lang) {
   xml += '<w:style w:type="character" w:default="1" w:styleId="DefaultParagraphFont"><w:name w:val="Default Paragraph Font"/><w:uiPriority w:val="1"/><w:semiHidden/></w:style>' +
     '<w:style w:type="table" w:default="1" w:styleId="TableNormal"><w:name w:val="Normal Table"/><w:tblPr><w:tblInd w:w="0" w:type="dxa"/><w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:left w:w="108" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/><w:right w:w="108" w:type="dxa"/></w:tblCellMar></w:tblPr></w:style>' +
     '<w:style w:type="table" w:styleId="TableGrid"><w:name w:val="Table Grid"/><w:basedOn w:val="TableNormal"/><w:pPr><w:spacing w:after="0" w:line="240" w:lineRule="auto"/></w:pPr></w:style>';
+  // the table styles used (Word's built-in ones by name; the cells carry their look)
+  for (const [id, name] of tableStyles || []) {
+    xml += `<w:style w:type="table" w:styleId="${esc(id)}"><w:name w:val="${esc(name)}"/><w:basedOn w:val="TableNormal"/><w:uiPriority w:val="49"/>` +
+      '<w:pPr><w:spacing w:after="0" w:line="240" w:lineRule="auto"/></w:pPr></w:style>';
+  }
   return xml + '</w:styles>';
 }
 
